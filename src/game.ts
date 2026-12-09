@@ -13,7 +13,23 @@ import { combatPing } from './music';
 // Camera projection. 'top' = straight down (live game). 'iso' = 2:1 isometric mock-up: the map is turned 45 degrees and
 // tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
 // Toggle with ?view=iso in the URL or the V key. The sim never sees any of this: it is camera + drawing only.
-export const VIEW = { iso: typeof location !== 'undefined' && /[?&]view=iso/.test(location.search), tilt: 0.5 };
+// The choice is remembered on the device (Camera button in the start and pause menus); ?view=iso / ?view=top in the URL override it.
+const VKEY = 'brinkline.view';
+function savedView() {
+  if (typeof location !== 'undefined') { const m = /[?&]view=(iso|top)/.exec(location.search); if (m) return m[1] === 'iso'; }
+  try { return localStorage.getItem(VKEY) === 'iso'; } catch { return false; }
+}
+export const VIEW = { iso: savedView(), tilt: 0.5 };
+// how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
+export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
+export function liftOf(e: Ent) {
+  if (!VIEW.iso) return 0;
+  if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return c === 'air' ? 46 : c === 'inf' ? 6 : e.kind === 'warden' ? 12 : e.kind === 'scout' ? 7 : 9; }
+  if (e.type === 'tower') return 30;
+  return 0;
+}
+export function setIso(on: boolean) { VIEW.iso = on; try { localStorage.setItem(VKEY, on ? 'iso' : 'top'); } catch { /* private mode */ } }
 export const ISO_K = Math.SQRT1_2;
 export function proj(x: number, y: number) { return VIEW.iso ? { x: (x - y) * ISO_K, y: (x + y) * ISO_K * VIEW.tilt } : { x, y }; }
 export function unproj(x: number, y: number) {
@@ -211,7 +227,15 @@ export class Game {
     let best: Ent | null = null, bs = 1e18;
     for (const e of this.world.ents.values()) {
       const r = e.radius + tol;
-      const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      let d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      // iso: a tall thing also covers the screen above its footprint (walls and roof), which unprojects to a
+      // point further back on the ground. Test the whole segment from footprint to roof.
+      const H = liftOf(e);
+      if (H) {
+        const c = H / (2 * ISO_K * VIEW.tilt); // roof centre sits (c, c) world px behind the footprint
+        const t = Math.max(0, Math.min(1, ((e.x - x) + (e.y - y)) / (2 * c))); // 0 = footprint, 1 = roof
+        const rx = e.x - c * t, ry = e.y - c * t; d = (rx - x) * (rx - x) + (ry - y) * (ry - y);
+      }
       if (d > r * r) continue;
       // own units win ties, then anything closer
       const score = d - (e.type === 'unit' ? 1e5 : 0);
@@ -284,8 +308,10 @@ export class Game {
         break;
       }
       case 'box': {
-        const x0 = Math.min(ac.x0, ac.x1), x1 = Math.max(ac.x0, ac.x1), y0 = Math.min(ac.y0, ac.y1), y1 = Math.max(ac.y0, ac.y1);
-        const ids = this.ownUnits().filter(u => u.x + u.radius >= x0 && u.x - u.radius <= x1 && u.y + u.radius >= y0 && u.y - u.radius <= y1).map(u => u.id);
+        // the box was dragged on screen: test on screen, so it works the same in the top-down and iso views
+        const a = this.w2s(ac.x0, ac.y0), b = this.w2s(ac.x1, ac.y1), z = this.cam.zoom;
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+        const ids = this.ownUnits().filter(u => { const p = this.w2s(u.x, u.y), r = u.radius * z, py = p.y - liftOf(u) * z; return p.x + r >= x0 && p.x - r <= x1 && py + r >= y0 && py - r <= y1; }).map(u => u.id);
         if (ids.length || !ac.add) this.setSel(ids, ac.add);
         break;
       }

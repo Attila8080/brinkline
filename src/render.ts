@@ -3,7 +3,7 @@
 // Every shape here is drawn in code. Assets.teamSprite(key, owner) replaces any of them with art.
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
-import { Game, VIEW, ISO_K, proj } from './game';
+import { Game, VIEW, ISO_K, proj, liftOf } from './game';
 import { Ent } from './sim';
 import { UNITS, BLDS, RULES, TEAM_COLORS } from './data';
 import { Assets } from './assets';
@@ -623,12 +623,7 @@ function upright(ctx: CanvasRenderingContext2D, x: number, y: number, lift = 0) 
   ctx.translate(p.x - x, p.y - lift - y);
 }
 
-const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
-function bldH(b: Ent) {
-  if (!VIEW.iso) return 0;
-  const H = BLD_H[b.kind] ?? 20;
-  return b.built ? H : 3 + H * 0.85 * Math.min(1, b.prog / (BLDS[b.kind].time * 20));
-}
+const bldH = liftOf;
 function unitH(u: Ent) {
   if (!VIEW.iso) return 0;
   const c = UNITS[u.kind].cls;
@@ -646,11 +641,52 @@ function footprint(ctx: CanvasRenderingContext2D, b: Ent, ox = 0, oy = 0) {
   } else if (b.kind === 'turret') { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
   else { const k = b.kind === 'pad' ? r * 1.05 : r; ctx.roundRect(x - k, y - k, k * 2, k * 2, 4); }
 }
-// a wall gradient across the screen: lit on the left face, darker on the right
-function wallGrad(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, lit: string, dark: string) {
-  const gr = ctx.createLinearGradient(x - r, y + r, x + r, y - r);
-  gr.addColorStop(0, lit); gr.addColorStop(0.5, lit); gr.addColorStop(0.5001, dark); gr.addColorStop(1, dark);
-  return gr;
+// convex outlines as world points (counter-clockwise on screen does not matter: normals are checked per edge)
+type Pt = { x: number; y: number };
+function fpPoints(b: Ent): Pt[] {
+  const r = b.radius, x = b.x, y = b.y;
+  if (b.kind === 'hq' || b.kind === 'outpost') return [0, 1, 2, 3, 4, 5].map(i => { const a = Math.PI / 6 + (i * Math.PI) / 3; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; });
+  if (b.kind === 'turret') return Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; });
+  const k = b.kind === 'pad' ? r * 1.05 : r;
+  return rectPts(x - k, y - k, k * 2, k * 2);
+}
+function rectPts(x: number, y: number, w: number, h: number): Pt[] { return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]; }
+function centroid(pts: Pt[]) { let x = 0, y = 0; for (const p of pts) { x += p.x; y += p.y; } return { x: x / pts.length, y: y / pts.length }; }
+// screen-space (before zoom, camera-relative) position of a world point lifted l
+function scr(x: number, y: number, l = 0) { const p = proj(x - RS.cx, y - RS.cy); return { x: p.x, y: p.y - l }; }
+function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z); }
+// walls of a convex outline raised H: one quad per camera-facing edge, lit on the left, dark on the right
+function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)') {
+  screenT(ctx);
+  const c = centroid(pts), n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const mx = (a.x + b.x) / 2 - c.x, my = (a.y + b.y) / 2 - c.y; // outward-ish
+    let nx = b.y - a.y, ny = -(b.x - a.x); if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
+    if (nx + ny <= 0) continue; // faces away from the camera
+    const A = scr(a.x, a.y), B = scr(b.x, b.y);
+    ctx.fillStyle = nx - ny < 0 ? lit : dark;
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(B.x, B.y - H); ctx.lineTo(A.x, A.y - H); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.stroke(); // closes hairline seams between faces
+    ctx.strokeStyle = base; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+  }
+}
+// shadow of an outline raised H: convex hull of the outline and its copy pushed along the sun
+function castShadow(ctx: CanvasRenderingContext2D, pts: Pt[], H: number) {
+  const all = pts.concat(pts.map(p => ({ x: p.x + SUN.x * H, y: p.y + SUN.y * H })));
+  const h = hull(all); ctx.beginPath(); h.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+}
+function hull(ps: Pt[]): Pt[] {
+  const p = ps.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const cr = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lo: Pt[] = [], up: Pt[] = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function unitPts(u: Ent, x: number, y: number): Pt[] {
+  const r = u.radius, a = Math.atan2(u.fy, u.fx), c = Math.cos(a), s = Math.sin(a);
+  return [[-r, -r * 0.8], [r, -r * 0.8], [r, r * 0.8], [-r, r * 0.8]].map(([dx, dy]) => ({ x: x + dx * c - dy * s, y: y + dx * s + dy * c }));
 }
 function slices(ctx: CanvasRenderingContext2D, H: number, fill: (lift: number) => void, minStep = 1) {
   const step = Math.max(minStep, 1.2 / RS.z);
@@ -662,8 +698,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   const towers = ents.filter(e => e.type === 'tower' && vis(e)), crates = ents.filter(e => e.type === 'crate' && vis(e));
   // ---- shadows, all on the ground, unioned per object so they never stack darker
   ground(ctx); ctx.fillStyle = PAL.shadow;
-  for (const r of m.rocks) { ctx.beginPath(); for (let k = 0; k <= 1; k += 0.25) ctx.roundRect(r.x + SUN.x * ROCK_H * k, r.y + SUN.y * ROCK_H * k, r.w, r.h, 16); ctx.fill(); }
-  for (const b of blds) { const H = bldH(b); ctx.beginPath(); for (let k = 0; k <= 1; k += 0.2) footprint(ctx, b, SUN.x * H * k, SUN.y * H * k); ctx.fill(); }
+  for (const r of m.rocks) castShadow(ctx, rectPts(r.x, r.y, r.w, r.h), ROCK_H);
+  for (const b of blds) castShadow(ctx, fpPoints(b), bldH(b));
   for (const t of towers) {
     const L = MAST_H * (t.value > 1 ? 1.3 : 1);
     ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill();
@@ -673,19 +709,19 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
   // ---- rock plateaus: extruded cliffs, lit top (drawn first: they are low and mostly behind things)
   for (const r of m.rocks) {
-    slices(ctx, ROCK_H, l => { ctx.fillStyle = wallGrad(ctx, r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) / 2, l < 2 ? '#4a3622' : '#8c6c47', l < 2 ? '#3a2a1a' : '#6a4f32'); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill(); }, 2.5);
+    walls(ctx, rectPts(r.x, r.y, r.w, r.h), ROCK_H, '#8c6c47', '#6a4f32', 'rgba(40,28,15,0.6)');
     ground(ctx, ROCK_H);
     const gr = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h); gr.addColorStop(0, PAL.rockTop); gr.addColorStop(1, PAL.rock);
-    ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill();
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.fill();
     ctx.strokeStyle = 'rgba(60,42,25,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,235,200,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.x + 16, r.y + r.h); ctx.lineTo(r.x + 4, r.y + r.h); ctx.lineTo(r.x, r.y + r.h - 6); ctx.lineTo(r.x, r.y + 16); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,235,200,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.x + 16, r.y + r.h); ctx.lineTo(r.x + 4, r.y + r.h); ctx.lineTo(r.x, r.y + r.h); ctx.lineTo(r.x, r.y + 16); ctx.stroke();
   }
 
   // ---- everything standing on the ground, back to front
   type Item = { d: number; f: () => void };
   const items: Item[] = [];
   for (const t of towers) items.push({ d: t.x + t.y, f: () => drawTowerIso(ctx, t) });
-  for (const c of crates) items.push({ d: c.x + c.y, f: () => { slices(ctx, 9, l => { ctx.fillStyle = l < 1 ? '#3d3420' : '#6a5a30'; ctx.fillRect(c.x - 11, c.y - 11, 22, 22); }); ground(ctx, 9); drawCrate(ctx, c); } });
+  for (const c of crates) items.push({ d: c.x + c.y, f: () => { walls(ctx, rectPts(c.x - 11, c.y - 11, 22, 22), 9, '#7a6a3a', '#5a4c28'); ground(ctx, 9); drawCrate(ctx, c); } });
   for (const b of blds) items.push({ d: b.x + b.y, f: () => drawBldIso(ctx, b) });
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: p.x + p.y, f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
   items.sort((a, b) => a.d - b.d);
@@ -701,10 +737,7 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   const built = b.built;
   const lit = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#9a9483' : p.light) : '#8a8472';
   const dark = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#6e695c' : p.dark) : '#5d594e';
-  slices(ctx, H, l => {
-    ctx.fillStyle = l < 1.5 ? '#2b2a25' : wallGrad(ctx, b.x, b.y, r, lit, dark);
-    ctx.beginPath(); footprint(ctx, b); ctx.fill();
-  });
+  walls(ctx, fpPoints(b), H, lit, dark);
   // a team-colour band round the wall, a third of the way up
   if (built && H > 10) { ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); }
   if (!built) { // scaffold poles at the corners
@@ -717,7 +750,8 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
 
 function drawUnitIso(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const H = unitH(u), p = palFor(u.owner);
-  slices(ctx, H, l => unitSil(ctx, u, x, y, 1, l < 1 ? '#22231f' : l < H * 0.5 ? p.tread : p.dark));
+  if (UNITS[u.kind].cls === 'inf') slices(ctx, H, l => unitSil(ctx, u, x, y, 1, l < 1 ? '#22231f' : p.dark), 2);
+  else walls(ctx, unitPts(u, x, y), H, p.tread, '#2c2d28');
   ground(ctx, H); drawUnit(ctx, u, x, y);
 }
 
