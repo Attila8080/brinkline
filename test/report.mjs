@@ -3,6 +3,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })).newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
+await page.tap('#b-press'); await page.waitForTimeout(150);
 await page.tap('[data-start="normal"]'); await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/r0.png' });
 await page.tap('[data-a="selectAll"]');

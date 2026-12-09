@@ -163,8 +163,8 @@ function sprite(ctx: CanvasRenderingContext2D, key: string, owner: number, x: nu
 
 // ---------- map objects ----------
 function drawSite(ctx: CanvasRenderingContext2D, e: Ent) {
-  if (sprite(ctx, 'site', -1, e.x, e.y, 90)) return;
   const s = 38;
+  if (sprite(ctx, 'site', -1, e.x, e.y, 90)) { siteLabel(ctx, e); return; }
   ctx.fillStyle = 'rgba(120,112,95,0.55)'; roundRect(ctx, e.x - s, e.y - s, s * 2, s * 2, 6); ctx.fill();
   ctx.strokeStyle = 'rgba(70,62,50,0.6)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = 'rgba(90,82,70,0.55)';
@@ -173,8 +173,12 @@ function drawSite(ctx: CanvasRenderingContext2D, e: Ent) {
   for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     ctx.beginPath(); ctx.moveTo(e.x + sx * s, e.y + sy * (s - 12)); ctx.lineTo(e.x + sx * s, e.y + sy * s); ctx.lineTo(e.x + sx * (s - 12), e.y + sy * s); ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(255,250,230,0.85)'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('EXPAND', e.x, e.y);
+  siteLabel(ctx, e);
+}
+function siteLabel(ctx: CanvasRenderingContext2D, e: Ent) {
+  ctx.fillStyle = 'rgba(255,250,230,0.9)'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('EXPAND', e.x, e.y - 8);
+  ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#ffe066'; ctx.fillText(`${BLDS.outpost.s}`, e.x, e.y + 8);
 }
 
 function drawTowerZone(ctx: CanvasRenderingContext2D, t: Ent) {
@@ -269,6 +273,13 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
   }
   if (!sprite(ctx, b.kind, b.owner, b.x, b.y, b.radius * 2.4, 0, b.kind === 'turret' || b.kind === 'hq' || b.kind === 'outpost' ? v.tur : undefined)) bldBody(ctx, b, p, v);
   if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
+  if (b.sellT > 0) { // being dismantled: red hatching that fills as the refund comes in
+    const r = b.radius, k = 1 - b.sellT / RULES.sellTime;
+    ctx.save(); roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.clip();
+    ctx.strokeStyle = `rgba(230,80,60,${0.35 + k * 0.4})`; ctx.lineWidth = 3;
+    for (let i = -r * 2; i < r * 2; i += 9) { ctx.beginPath(); ctx.moveTo(b.x + i, b.y + r); ctx.lineTo(b.x + i + r * 2, b.y - r); ctx.stroke(); }
+    ctx.restore();
+  }
 }
 
 function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
@@ -569,7 +580,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     const x = e.x * s, y = e.y * s;
     if (e.type === 'tower') { ctx.fillStyle = e.owner >= 0 ? TEAM_COLORS[e.owner] : '#eee'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
     else if (e.type === 'crate') { ctx.fillStyle = '#ffd34a'; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
-    else if (e.type === 'site' && !e.taken) { ctx.strokeStyle = '#e8e0c8'; ctx.lineWidth = 1; ctx.strokeRect(x - 3, y - 3, 6, 6); }
+    else if (e.type === 'site' && !e.taken) { ctx.strokeStyle = '#e8c440'; ctx.lineWidth = 2; ctx.strokeRect(x - 4, y - 4, 8, 8); ctx.fillStyle = 'rgba(232,196,64,0.35)'; ctx.fillRect(x - 4, y - 4, 8, 8); }
     else if (e.type === 'bld') { ctx.fillStyle = TEAM_COLORS[e.owner]; const k = e.kind === 'hq' ? 5 : 3; ctx.fillRect(x - k, y - k, k * 2, k * 2); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'unit') { ctx.fillStyle = TEAM_COLORS[e.owner]; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
   }

@@ -4,8 +4,8 @@
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, sec } from './data';
-import { AI, AiLevel } from './ai';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec } from './data';
+import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
@@ -39,7 +39,7 @@ export type Action =
   | { a: 'home' } | { a: 'alert' } | { a: 'cycleBase' } | { a: 'cycleArmy' }
   | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
   | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' }
-  | { a: 'powers' } | { a: 'pause' } | { a: 'overview' };
+  | { a: 'powers' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' };
 
 export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
 export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null }
@@ -82,7 +82,11 @@ export class Game {
     this.world = new World(mapFor(n, setup.mode), n, setup.seed, setup.players.map(p => p.name), setup.teams);
     this.session = new Session(this.world);
     resetVfx();
-    setup.players.forEach((p, i) => { if (p.ai) this.ais.push(new AI(i, p.ai, aiSeed(setup.seed, i))); });
+    setup.players.forEach((p, i) => {
+      if (!p.ai) return;
+      this.ais.push(new AI(i, p.ai, aiSeed(setup.seed, i)));
+      this.world.incomeMul[i] = AI_PROFILES[p.ai].income; // easier levels earn less (part of the setup, so every client agrees)
+    });
     if (setup.sandbox) {
       this.world.sandbox = true;
       this.world.players[this.me].supply = 5000; this.world.players[this.me].power = 2000;
@@ -119,6 +123,7 @@ export class Game {
     s.pump(); // send the next frame straight away so nobody waits on us
     this.handleEvents(ev);
     for (const id of [...this.sel]) if (!this.world.get(id)) this.sel.delete(id);
+    if (this.pendingOutpost && this.world.tick % 5 === 0) this.checkPendingOutpost();
     if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
     if (!this.pl.alive && !this.eliminated && this.world.winTeam < 0) { this.eliminated = true; this.sel.clear(); this.selBld = 0; this.radial = null; sfx('lose'); }
     if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); }
@@ -141,7 +146,9 @@ export class Game {
           break;
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
-        case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked`); sfx('tier_up'); } break;
+        case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
+        case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
+        case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
         case 'crate': this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 30, max: 30, color: '#ffe066', text: `+${RULES.crateValue}` }); if (e.owner === this.me) sfx('crate'); break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
@@ -358,6 +365,7 @@ export class Game {
       }
       case 'radialConfirm': this.radialConfirm(); break;
       case 'radialBack': this.radialBack(); break;
+      case 'sell': this.sellSelected(); break;
       case 'pan': this.cam.x += ac.dx; this.cam.y += ac.dy; this.clampCam(); break;
       case 'zoom': {
         const before = ac.sx !== undefined ? this.s2w(ac.sx, ac.sy!) : null;
@@ -412,20 +420,71 @@ export class Game {
     sfx('ui_radial');
     if (e.type === 'site') { this.radial = this.siteRadial(e); return; }
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
-    if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build')] }; return; }
-    if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); return; }
-    this.radial = null;
-    this.toast(`${BLDS[e.kind].name}${BLDS[e.kind].income ? `: +${BLDS[e.kind].income} supply per second` : ': shoots ground and air in range'}`);
+    if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
+    if (e.owner !== this.me) { this.radial = null; return; }
+    if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.sellItem(e, this.radial)); return; }
+    const r: Radial = { title: BLDS[e.kind].name, wx: e.x, wy: e.y, hi: 0, parent: null, items: [] };
+    r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${BLDS[e.kind].income} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
+    r.items.push(this.sellItem(e, r));
+    this.radial = r;
   }
 
-  cancelItem(b: Ent, label: string): RItem {
-    return { label, sub: 'refund', enabled: () => !!this.world.get(b.id), run: () => { this.issue({ t: 'cancel', bld: b.id }); this.closeRadial(); this.selBld = 0; } };
+  // ----- selling -----
+  sellRate() { return this.pl.salvage ? 1 : RULES.sellRefund; }
+  sellValue(b: Ent) { const d = BLDS[b.kind]; const r = b.built ? this.sellRate() : 1; return { s: Math.floor(d.s * r), p: Math.floor(d.p * r) }; }
+  sellBlock(b: Ent): string {
+    if (!this.world.get(b.id)) return 'Gone';
+    if (b.kind === 'hq') return 'The Command base cannot be sold';
+    if (b.sellT > 0) return 'Already being sold';
+    if (b.built && this.world.tick - b.hitT < RULES.sellHitLock) return 'Under fire: wait 5 seconds after the last hit';
+    if (b.kind === 'outpost' && b.slots.some(x => x)) return 'Sell the buildings on this outpost first';
+    return '';
+  }
+  sellItem(b: Ent, parent: Radial): RItem {
+    const it: RItem = {
+      label: 'Sell', info: `Dismantle for a refund (3 s). Finished buildings return ${Math.round(this.sellRate() * 100)}%${this.pl.salvage ? '' : `, 100% with ${SALVAGE.name}`}.`,
+      enabled: () => !this.sellBlock(b), reason: () => this.sellBlock(b),
+      progress: () => b.sellT > 0 ? 1 - b.sellT / RULES.sellTime : 0,
+      run: () => { this.radial = this.confirmSell(b, parent); },
+    };
+    liveSub(it, () => b.sellT > 0 ? 'selling…' : '+' + this.costText(this.sellValue(b).s, this.sellValue(b).p));
+    return it;
+  }
+  confirmSell(b: Ent, parent: Radial | null): Radial {
+    const v = this.sellValue(b);
+    return { title: `Sell ${BLDS[b.kind].name}?`, wx: b.x, wy: b.y, hi: 0, parent, items: [
+      { label: 'Confirm sell', sub: '+' + this.costText(v.s, v.p), info: 'Dismantles in 3 seconds', enabled: () => !this.sellBlock(b), reason: () => this.sellBlock(b),
+        run: () => { this.sellNow(b); } },
+      { label: 'Keep it', sub: 'back', enabled: () => true, run: () => { this.radial = parent; } },
+    ] };
+  }
+  sellNow(b: Ent) {
+    const why = this.sellBlock(b);
+    if (why) { this.toast(why); sfx('ui_error'); return false; }
+    this.issue(b.built ? { t: 'sell', bld: b.id } : { t: 'cancel', bld: b.id });
+    this.radial = null; this.selBld = 0;
+    this.toast(b.built ? `Selling ${BLDS[b.kind].name}` : `${BLDS[b.kind].name} cancelled, full refund`);
+    return true;
+  }
+  // Delete key: sell the selected building (asks once through the confirm radial)
+  sellSelected() {
+    const b = this.selBld ? this.world.get(this.selBld) : undefined;
+    if (!b || b.type !== 'bld' || b.owner !== this.me) { this.toast('Select one of your buildings to sell'); return; }
+    if (this.radial && this.radial.title.startsWith('Sell ')) { this.sellNow(b); return; }
+    const why = this.sellBlock(b);
+    if (why) { this.toast(why); sfx('ui_error'); return; }
+    this.radial = this.confirmSell(b, null);
+    sfx('ui_radial');
+  }
+
+  cancelItem(b: Ent, label: string, sub = 'refund'): RItem {
+    return { label, sub, enabled: () => !!this.world.get(b.id), run: () => { this.issue({ t: 'cancel', bld: b.id }); this.closeRadial(); this.selBld = 0; } };
   }
 
   costText(s: number, p: number) { return p ? `${s} · ${p}⚡` : `${s}`; }
   afford(s: number, p: number) { return this.pl.supply >= s && this.pl.power >= p; }
   shortReason(s: number, p: number, tier = 1) {
-    if (tier > this.pl.tier) return `Needs tier ${tier}`;
+    if (tier > this.pl.tier) return `Needs Tier ${tier}: tech up at your Command base`;
     if (this.pl.supply < s) return `Need ${Math.ceil(s - this.pl.supply)} more supply`;
     if (this.pl.power < p) return `Need ${Math.ceil(p - this.pl.power)} more power (hold signal masts)`;
     return 'Not available';
@@ -441,11 +500,11 @@ export class Game {
     const groups: [string, string][] = [['Infantry', 'barracks'], ['Vehicles', 'garage'], ['Air', 'airpad']];
     for (const [label, kind] of groups) {
       r.items.push({ label, sub: BLDS[kind].name, info: `Train from your ${BLDS[kind].name}`, enabled: () => this.myBlds(kind).length > 0,
-        reason: () => `Build a ${BLDS[kind].name} first`, badge: () => { const q = this.myBlds(kind).reduce((s, b) => s + b.queue.length, 0); return q ? String(q) : ''; },
+        reason: () => `Build ${/^[AEIOU]/.test(BLDS[kind].name) ? "an" : "a"} ${BLDS[kind].name} first`, badge: () => { const q = this.myBlds(kind).reduce((s, b) => s + b.queue.length, 0); return q ? String(q) : ''; },
         run: () => { this.radial = this.trainRadial(kind, null, r, base.x, base.y); } });
     }
     if (base.kind === 'hq') {
-      r.items.push({ label: 'Tech up', sub: '', info: 'Unlock the next tier of units and structures',
+      r.items.push({ label: 'Tech up', sub: '', info: '',
         enabled: () => { const p = this.pl; if (p.tier >= 3 || p.tierProg > 0) return false; const t = TIERS[p.tier + 1]!; return this.afford(t.s, t.p); },
         reason: () => { const p = this.pl; if (p.tier >= 3) return 'Max tier reached'; if (p.tierProg) return 'Already researching'; const t = TIERS[p.tier + 1]!; return this.shortReason(t.s, t.p); },
         badge: () => this.pl.tier >= 3 ? 'T3' : this.pl.tierProg ? `${Math.floor(100 * this.pl.tierProg / sec(TIERS[this.pl.tier + 1]!.time))}%` : `T${this.pl.tier + 1}`,
@@ -453,7 +512,18 @@ export class Game {
         run: () => { this.issue({ t: 'tier', base: base.id }); } });
       // live sub-label
       Object.defineProperty(r.items[r.items.length - 1], 'sub', { get: () => { const p = this.pl; if (p.tier >= 3) return 'Max'; const t = TIERS[p.tier + 1]!; return `Tier ${p.tier + 1}: ${this.costText(t.s, t.p)}`; } });
-    }
+      Object.defineProperty(r.items[r.items.length - 1], 'info', { get: () => this.pl.tier >= 3 ? 'Everything unlocked' : `Unlocks ${tierUnlocks(this.pl.tier + 1).join(', ')}` });
+      const sv: RItem = { label: 'Salvage', info: `${SALVAGE.name}: finished buildings sell for 100% instead of 75%`,
+        enabled: () => !this.pl.salvage && !this.pl.salvageProg && this.pl.tier >= SALVAGE.tier && this.afford(SALVAGE.s, SALVAGE.p),
+        reason: () => this.pl.salvage ? 'Already researched' : this.pl.salvageProg ? 'Already researching' : this.shortReason(SALVAGE.s, SALVAGE.p, SALVAGE.tier),
+        badge: () => this.pl.salvage ? '✓' : this.pl.salvageProg ? `${Math.floor(100 * this.pl.salvageProg / sec(SALVAGE.time))}%` : this.pl.tier < SALVAGE.tier ? '🔒' : '',
+        progress: () => this.pl.salvageProg ? this.pl.salvageProg / sec(SALVAGE.time) : 0,
+        run: () => { this.issue({ t: 'research', base: base.id, kind: 'salvage' }); this.toast(`Researching ${SALVAGE.name}`); } };
+      liveSub(sv, () => this.pl.salvage ? 'done' : this.pl.tier < SALVAGE.tier ? `🔒 T${SALVAGE.tier}` : this.costText(SALVAGE.s, SALVAGE.p));
+      r.items.push(sv);
+      r.items.push({ label: 'Expand', sub: `outpost ${BLDS.outpost.s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
+        reason: () => 'No free expansion sites left', run: () => { const s = this.nearestSite(base)!; this.lookAt(s.x, s.y); this.selBld = s.id; this.radial = this.siteRadial(s); } });
+    } else r.items.push(this.sellItem(base, r));
     r.items.push({ label: 'Rally', sub: 'set point', info: 'Where new units gather. Tap or press X on the map.', enabled: () => true,
       run: () => { this.radial = null; this.targetMode = { label: 'Choose rally point', run: (x, y) => this.setRally(base, x, y) }; } });
     return r;
@@ -464,11 +534,13 @@ export class Game {
       const d = BLDS[k];
       return {
         label: d.name, sub: this.costText(d.s, d.p), info: bldInfo(k),
+        badge: () => d.tier > this.pl.tier ? '🔒' : '',
         enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && !base.slots[slot],
         reason: () => (base.slots[slot] ? 'Slot taken' : this.shortReason(d.s, d.p, d.tier)),
         run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${d.name}`); },
       };
     });
+    items.forEach((it, i) => { const d = BLDS[SLOT_BUILDS[i]]; liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.costText(d.s, d.p)); });
     return { title: `Build (slot ${slot + 1})`, items, wx: this.world.slotPos(base, slot).x, wy: this.world.slotPos(base, slot).y, hi: 0, parent };
   }
 
@@ -483,32 +555,60 @@ export class Game {
         label: d.name.replace(' (super unit)', ''), sub: this.costText(d.s, d.p), info: unitInfo(k),
         enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && this.pl.pop + d.pop <= this.pl.popCap && !!pickBld() && pickBld()!.queue.length < 5 && !(d.unique && this.world.countUnits(this.me, k, true) > 0),
         reason: () => {
-          if (d.tier > this.pl.tier) return `Needs tier ${d.tier}`;
+          if (d.tier > this.pl.tier) return `Needs Tier ${d.tier}: tech up at your Command base`;
           if (d.unique && this.world.countUnits(this.me, k, true) > 0) return 'Only one at a time';
           if (this.pl.pop + d.pop > this.pl.popCap) return 'Population cap reached';
           if (pickBld() && pickBld()!.queue.length >= 5) return 'Queue full';
           return this.shortReason(d.s, d.p);
         },
-        badge: () => { const n = (only ? [only] : this.myBlds(kind)).reduce((s, b) => s + b.queue.filter(q => q === k).length, 0); return n ? '×' + n : ''; },
+        badge: () => { if (d.tier > this.pl.tier) return '🔒'; const n = (only ? [only] : this.myBlds(kind)).reduce((s, b) => s + b.queue.filter(q => q === k).length, 0); return n ? '×' + n : ''; },
         progress: () => { const b = (only ? [only] : this.myBlds(kind)).find(b => b.queue[0] === k); return b ? b.prodT / sec(d.time) : 0; },
         run: () => { const b = pickBld(); if (b) this.issue({ t: 'train', bld: b.id, kind: k }); },
       };
     });
+    BLDS[kind].trains!.forEach((k, i) => { const d = UNITS[k]; liveSub(items[i], () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.costText(d.s, d.p)); });
     if (only) items.push(this.cancelItem(only, 'Cancel last'));
     else items.push({ label: 'Cancel last', sub: 'refund', enabled: () => this.myBlds(kind).some(b => b.queue.length > 0),
       run: () => { const b = this.myBlds(kind).filter(b => b.queue.length).sort((a, b) => b.queue.length - a.queue.length)[0]; if (b) this.issue({ t: 'cancel', bld: b.id }); } });
     return { title: `Train: ${BLDS[kind].name}`, items, wx, wy, hi: 0, parent };
   }
 
+  nearestSite(from: Ent) {
+    let best: Ent | undefined, bd = 1e18;
+    for (const e of this.world.ents.values()) if (e.type === 'site' && !e.taken) { const d = (e.x - from.x) ** 2 + (e.y - from.y) ** 2; if (d < bd) { bd = d; best = e; } }
+    return best;
+  }
   siteRadial(site: Ent): Radial {
     const d = BLDS.outpost;
-    const near = () => this.ownUnits().some(u => (u.x - site.x) ** 2 + (u.y - site.y) ** 2 < 260 * 260);
+    const R = RULES.outpostRange;
+    const near = () => this.ownUnits().some(u => (u.x - site.x) ** 2 + (u.y - site.y) ** 2 < R * R);
+    const ground = () => this.ownUnits();
     return { title: 'Expansion site', wx: site.x, wy: site.y, hi: 0, parent: null, items: [
-      { label: 'Build outpost', sub: this.costText(d.s, 0), info: `Adds ${RULES.outpostSlots} build slots and +${d.income} supply/s. Needs one of your units nearby.`,
-        enabled: () => !site.taken && this.afford(d.s, 0) && near(),
-        reason: () => site.taken ? 'Already built on' : !near() ? 'Move a unit next to the site first' : this.shortReason(d.s, 0),
-        run: () => { this.issue({ t: 'outpost', site: site.id }); this.radial = null; this.selBld = 0; this.toast('Building outpost'); } },
+      { label: 'Build outpost', sub: this.costText(d.s, 0), info: `Adds ${RULES.outpostSlots} build slots and +${d.income} supply/s. Your nearest unit goes there if none is close.`,
+        enabled: () => !site.taken && this.afford(d.s, 0) && (near() || ground().length > 0),
+        reason: () => site.taken ? 'Already built on' : !ground().length ? 'You need a unit to send there' : this.shortReason(d.s, 0),
+        run: () => {
+          this.radial = null; this.selBld = 0;
+          if (near()) { this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost'); return; }
+          const u = ground().sort((a, b) => ((a.x - site.x) ** 2 + (a.y - site.y) ** 2) - ((b.x - site.x) ** 2 + (b.y - site.y) ** 2))[0];
+          this.issue({ t: 'move', ids: [u.id], x: site.x + (u.x < site.x ? -70 : 70), y: site.y });
+          this.pendingOutpost = { site: site.id, unit: u.id };
+          this.toast(`${UNITS[u.kind].name.replace(' (super unit)', '')} on the way, outpost starts on arrival`);
+        } },
     ] };
+  }
+  // an outpost order waiting for its unit to arrive (client side; the build itself is a normal command)
+  pendingOutpost: { site: number; unit: number } | null = null;
+  checkPendingOutpost() {
+    const po = this.pendingOutpost; if (!po) return;
+    const site = this.world.get(po.site), u = this.world.get(po.unit);
+    if (!site || site.taken || !u) { this.pendingOutpost = null; if (site && !site.taken) this.toast('Outpost order lost its unit'); return; }
+    const R = RULES.outpostRange - 40;
+    if ((u.x - site.x) ** 2 + (u.y - site.y) ** 2 < R * R) {
+      this.pendingOutpost = null;
+      if (!this.afford(BLDS.outpost.s, 0)) { this.toast(this.shortReason(BLDS.outpost.s, 0) + ' for the outpost'); return; }
+      this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost');
+    }
   }
 
   // interpolated draw position
@@ -546,4 +646,10 @@ export function bldInfo(k: string) {
   return '';
 }
 export { TICK_HZ };
+// what a tier unlocks, by name (Tech up info and the unlock toast)
+export function tierUnlocks(t: number) {
+  return [...Object.values(UNITS).filter(d => d.tier === t).map(d => d.name.replace(' (super unit)', '')), ...SLOT_BUILDS.filter(k => BLDS[k].tier === t).map(k => BLDS[k].name)];
+}
+// a radial sub-label that is re-read every frame (it changes with tier, money, selling)
+export function liveSub(it: RItem, f: () => string) { Object.defineProperty(it, 'sub', { get: f, configurable: true }); }
 export const aiSeed = (seed: number, pid: number) => (seed ^ (0x5eed + pid * 7919)) >>> 0;
