@@ -3,6 +3,12 @@
 // which IEEE-754 makes identical in every browser, so lockstep multiplayer stays in sync.
 
 export const TICK_HZ = 20;
+
+// Game speed: how many sim ticks run per real second (TICK_HZ * speed). The sim itself never
+// changes, so every speed stays deterministic for lockstep. The host picks it online.
+export const SPEEDS = { slow: 0.75, normal: 1, fast: 1.25 } as const;
+export type SpeedKey = keyof typeof SPEEDS;
+export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', normal: 'Normal', fast: 'Fast (1.25×)' };
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
@@ -20,29 +26,29 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<string, UnitDef> = {
-  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 130, dmg: 7, range: 140, cd: sec(0.6), speed: 165,
-    s: 60, p: 0, pop: 1, time: 6, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 11, from: 'garage',
+  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 170, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
+    s: 60, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 11, from: 'garage',
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
-  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 170, dmg: 9, range: 150, cd: sec(0.7), speed: 72,
-    s: 75, p: 0, pop: 2, time: 7, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks',
+  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 9, range: 150, cd: sec(0.7), speed: 58,
+    s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks',
     ability: { kind: 'grenade', name: 'Grenade', cd: 18, dur: 0 } },
-  rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 150, dmg: 20, range: 175, cd: sec(1.4), speed: 66,
-    s: 95, p: 0, pop: 2, time: 8, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks',
+  rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 195, dmg: 20, range: 175, cd: sec(1.4), speed: 53,
+    s: 95, p: 0, pop: 2, time: 10, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks',
     ability: { kind: 'rate', name: 'Lock-on', cd: 18, dur: 4 } },
-  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 440, dmg: 32, range: 185, cd: sec(1.3), speed: 72,
-    s: 210, p: 40, pop: 4, time: 13, strong: ['inf'], weak: ['air'], capMul: 1, radius: 16, from: 'garage',
+  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 570, dmg: 32, range: 185, cd: sec(1.3), speed: 58,
+    s: 210, p: 40, pop: 4, time: 17, strong: ['inf'], weak: ['air'], capMul: 1, radius: 16, from: 'garage',
     ability: { kind: 'armor', name: 'Harden', cd: 20, dur: 4 } },
-  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 270, dmg: 19, range: 165, cd: sec(0.8), speed: 125,
-    s: 190, p: 60, pop: 3, time: 12, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 15, from: 'airpad',
+  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 350, dmg: 19, range: 165, cd: sec(0.8), speed: 100,
+    s: 190, p: 60, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 15, from: 'airpad',
     ability: { kind: 'speed', name: 'Afterburner', cd: 15, dur: 3 } },
-  engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 120, dmg: 0, range: 0, cd: sec(1), speed: 75,
-    s: 110, p: 20, pop: 1, time: 7, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
+  engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 60,
+    s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
     ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
-  artillery: { key: 'artillery', name: 'Artillery', short: 'ART', cls: 'veh', tier: 3, hp: 230, dmg: 60, range: 390, minRange: 110, cd: sec(3), speed: 55,
-    s: 300, p: 110, pop: 4, time: 17, strong: [], weak: ['inf', 'veh', 'air'], noAir: true, aoe: 55, vsBld: 2, capMul: 1, radius: 16, from: 'garage',
+  artillery: { key: 'artillery', name: 'Artillery', short: 'ART', cls: 'veh', tier: 3, hp: 300, dmg: 60, range: 390, minRange: 110, cd: sec(3), speed: 44,
+    s: 300, p: 110, pop: 4, time: 22, strong: [], weak: ['inf', 'veh', 'air'], noAir: true, aoe: 55, vsBld: 2, capMul: 1, radius: 16, from: 'garage',
     ability: { kind: 'rate', name: 'Barrage', cd: 25, dur: 4 } },
-  warden: { key: 'warden', name: 'Warden (super unit)', short: 'WDN', cls: 'veh', tier: 3, hp: 2400, dmg: 70, range: 220, cd: sec(1.5), speed: 46,
-    s: 900, p: 380, pop: 12, time: 40, strong: ['inf', 'veh', 'air'], weak: [], vsBld: 1.5, capMul: 2, radius: 26, from: 'garage', unique: true,
+  warden: { key: 'warden', name: 'Warden (super unit)', short: 'WDN', cls: 'veh', tier: 3, hp: 3120, dmg: 70, range: 220, cd: sec(1.5), speed: 37,
+    s: 900, p: 380, pop: 12, time: 52, strong: ['inf', 'veh', 'air'], weak: [], vsBld: 1.5, capMul: 2, radius: 26, from: 'garage', unique: true,
     ability: { kind: 'dmg', name: 'Overdrive', cd: 30, dur: 6 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
@@ -53,21 +59,21 @@ export interface BldDef {
 }
 
 export const BLDS: Record<string, BldDef> = {
-  hq: { key: 'hq', name: 'Command base', short: 'HQ', hp: 5000, s: 0, p: 0, time: 0, radius: 46, tier: 1, income: 4, gun: { dmg: 16, range: 230, cd: sec(0.8) } },
-  outpost: { key: 'outpost', name: 'Outpost', short: 'OUT', hp: 1400, s: 350, p: 0, time: 30, radius: 36, tier: 1, income: 1, gun: { dmg: 8, range: 190, cd: sec(1) } },
-  pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 12, radius: 20, tier: 1, income: 4 },
-  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 15, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
-  garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 18, radius: 22, tier: 1, trains: ['scout', 'tank', 'artillery', 'warden'] },
-  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 50, time: 18, radius: 22, tier: 2, trains: ['gunship'] },
-  turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 12, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
+  hq: { key: 'hq', name: 'Command base', short: 'HQ', hp: 5000, s: 0, p: 0, time: 0, radius: 46, tier: 1, income: 3.4, gun: { dmg: 16, range: 230, cd: sec(0.8) } },
+  outpost: { key: 'outpost', name: 'Outpost', short: 'OUT', hp: 1400, s: 350, p: 0, time: 38, radius: 36, tier: 1, income: 0.85, gun: { dmg: 8, range: 190, cd: sec(1) } },
+  pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
+  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
+  garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'tank', 'artillery', 'warden'] },
+  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 50, time: 22, radius: 22, tier: 2, trains: ['gunship'] },
+  turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
 };
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret'];
 
 export const TIERS = [
   null,
   null,
-  { s: 250, p: 80, time: 30 }, // to tier 2
-  { s: 450, p: 200, time: 45 }, // to tier 3
+  { s: 250, p: 80, time: 45 }, // to tier 2
+  { s: 450, p: 200, time: 60 }, // to tier 3
 ];
 
 export const RULES = {
@@ -76,12 +82,12 @@ export const RULES = {
   popCap: 60,
   upkeepAbove: 40, upkeepMul: 0.9,
   underdogMul: 1.2,
-  towerPower: 1.0, towerSupply: 0.5, // per second
-  towerRadius: 70, captureTicks: sec(10),
-  crateValue: 100, crateEvery: sec(25), crateMax: 5, crateRadius: 28,
+  towerPower: 0.85, towerSupply: 0.425, // per second
+  towerRadius: 70, captureTicks: sec(14),
+  crateValue: 100, crateEvery: sec(35), crateMax: 5, crateRadius: 28,
   counterMul: 1.5, counteredMul: 0.67,
   vetKills: [2, 5, 9], vetBonus: 0.1,
-  scoreWinShare: 0.6, scoreWinTicks: sec(180),
+  scoreWinShare: 0.6, scoreWinTicks: sec(240),
   inputDelay: 2, // ticks between a command being issued and executed (lockstep buffer)
   hqSlots: 6, outpostSlots: 3,
   outpostRange: 400, // a unit this close to an expansion site lets you build the outpost
@@ -90,7 +96,7 @@ export const RULES = {
 };
 
 // Command base research. Salvage Protocols: finished buildings sell for 100%.
-export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 25, tier: 2 };
+export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tier: 2 };
 
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
 export const TEAM_NAMES = ['Cobalt Accord', 'Freeholders', 'Green', 'Yellow'];

@@ -1,6 +1,6 @@
 import { World, Cmd } from '../src/sim';
 import { mapFor } from '../src/map';
-import { RULES, BLDS, sec } from '../src/data';
+import { RULES, BLDS, SALVAGE, TIERS, sec } from '../src/data';
 const w = new World(mapFor(2, 'ffa'), 2, 7, ['A', 'B'], [0, 1]);
 const P = w.players[0]; P.supply = 5000; P.power = 2000;
 const run = (cs: any[], n = 1) => { for (let i = 0; i < n; i++) w.step(i === 0 ? cs.map(c => ({ tick: w.tick, player: 0, c })) : []); };
@@ -9,15 +9,15 @@ let ok = true; const check = (name: string, c: boolean) => { console.log((c ? 'P
 run([{ t: 'build', base: hq.id, slot: 0, kind: 'barracks' }]);
 const bk = [...w.ents.values()].find(e => e.kind === 'barracks')!;
 let s0 = P.supply; run([{ t: 'cancel', bld: bk.id }]); check('unfinished cancel 100%', !w.get(bk.id) && Math.abs(P.supply - s0 - 150) < 10);
-run([{ t: 'build', base: hq.id, slot: 0, kind: 'garage' }], sec(20));
+run([{ t: 'build', base: hq.id, slot: 0, kind: 'garage' }], sec(BLDS.garage.time + 1));
 const gr = [...w.ents.values()].find(e => e.kind === 'garage')!; check('garage built', gr.built);
 s0 = P.supply; run([{ t: 'sell', bld: gr.id }], 2); check('selling started', gr.sellT > 0);
 run([], RULES.sellTime); console.log('delta', P.supply - s0); check('sold 75%', !w.get(gr.id) && P.supply - s0 >= 150 && P.supply - s0 < 185);
 s0 = P.supply; run([{ t: 'sell', bld: hq.id }], 2); check('HQ not sellable', hq.sellT === 0 && !!w.get(hq.id));
 run([{ t: 'research', base: hq.id, kind: 'salvage' }], 2); check('salvage needs T2', !P.salvage && !P.salvageProg);
-run([{ t: 'tier', base: hq.id }], sec(31)); check('tier 2', P.tier === 2);
-run([{ t: 'research', base: hq.id, kind: 'salvage' }], sec(26)); check('salvage done', P.salvage);
-run([{ t: 'build', base: hq.id, slot: 1, kind: 'pad' }], sec(13));
+run([{ t: 'tier', base: hq.id }], sec(TIERS[2]!.time + 1)); check('tier 2', P.tier === 2);
+run([{ t: 'research', base: hq.id, kind: 'salvage' }], sec(SALVAGE.time + 1)); check('salvage done', P.salvage);
+run([{ t: 'build', base: hq.id, slot: 1, kind: 'pad' }], sec(BLDS.pad.time + 1));
 const pad = [...w.ents.values()].find(e => e.kind === 'pad')!;
 pad.hitT = w.tick; run([{ t: 'sell', bld: pad.id }], 2); check('hit lock', pad.sellT === 0);
 run([], sec(5)); s0 = P.supply; run([{ t: 'sell', bld: pad.id }], RULES.sellTime + 2); check('sold 100% w/ salvage', !w.get(pad.id) && P.supply - s0 >= 100);

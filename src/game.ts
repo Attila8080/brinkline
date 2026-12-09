@@ -48,10 +48,11 @@ export interface Setup {
   seed: number;
   mode: 'ffa' | '2v2';
   label: string; // shown in the report: 'easy', 'online FFA', ...
+  speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number): Setup {
-  return { players: [{ name: TEAM_NAMES[0], human: true }, { name: TEAM_NAMES[1], ai: level }], teams: [0, 1], me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
+export function soloSetup(level: AiLevel, seed: number, speed = 1): Setup {
+  return { speed, players: [{ name: TEAM_NAMES[0], human: true }, { name: TEAM_NAMES[1], ai: level }], teams: [0, 1], me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
 }
 
 // ---------- Actions: the shared vocabulary of every input device ----------
@@ -100,6 +101,9 @@ export class Game {
   selections = 0; // selection actions, part of APM
   deviceUse: Record<InputMode, number> = { touch: 0, mouse: 0, gamepad: 0 };
   mainDevice(): InputMode { return (Object.entries(this.deviceUse).sort((a, b) => b[1] - a[1])[0][0]) as InputMode; }
+
+  get speed() { return this.setup.speed || 1; }
+  get hz() { return TICK_HZ * this.speed; } // ticks per real second
 
   constructor(setup: Setup) {
     this.setup = setup;

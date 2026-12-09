@@ -730,7 +730,7 @@ export class World {
       const members = alive.filter(p => this.teams[p.id] === team);
       if (n >= need) {
         for (const pl of members) pl.holdT++;
-        if (members[0].holdT >= RULES.scoreWinTicks) { this.winTeam = team; this.winReason = `Held ${need} of ${towers.length} signal masts for 3 minutes`; }
+        if (members[0].holdT >= RULES.scoreWinTicks) { this.winTeam = team; this.winReason = `Held ${need} of ${towers.length} signal masts for ${RULES.scoreWinTicks / TICK_HZ / 60} minutes`; }
       } else for (const pl of members) pl.holdT = 0;
     }
     if (this.winTeam >= 0) {
