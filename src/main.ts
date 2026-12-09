@@ -8,7 +8,7 @@ import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS } from './data';
 import { AiLevel } from './ai';
 import { playMusic } from './assets';
-import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug } from './music';
+import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -42,7 +42,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg'];
+const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg'];
 function show(id: string | null) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   menuIdx = 0; focusMenu();
@@ -350,13 +350,15 @@ function drawRadial(g: Game) {
 $('#radial-back').addEventListener('pointerdown', e => { e.preventDefault(); game?.closeRadial(); });
 
 // ---------- loop ----------
-let acc = 0, last = performance.now(), fps = 60, hudT = 0;
+let acc = 0, last = performance.now(), fps = 60, hudT = 0, sndT = 0;
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
   fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
   input.update(dt);
   const g = game;
   updateMusic(dt, g ? 'match' : 'menu');
+  sndT -= dt;
+  if (sndT <= 0) { sndT = 0.5; const s = soundStatus(); document.querySelectorAll<HTMLElement>('.snd-status').forEach(e => { if (e.textContent !== s.text) e.textContent = s.text; e.classList.toggle('bad', s.bad); }); }
   if (g) {
     if (match) {
       // online: the match never pauses; menus open on top while the simulation keeps pace with everyone
@@ -389,7 +391,10 @@ function frame(now: number) {
   }
   requestAnimationFrame(frame);
 }
-show('#start');
+// first screen: one press (A, tap, click or key) that also lets the browser start sound
+$('#b-press').addEventListener('click', () => { unlock(); show('#start'); });
+show('#press');
 requestAnimationFrame(frame);
 (window as any).__game = () => game; // for automated tests
 (window as any).__music = musicDebug;
+(window as any).__forceMedia = forceMedia;

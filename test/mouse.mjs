@@ -3,6 +3,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
+await page.click('#b-press'); await page.waitForTimeout(150);
 await page.click('[data-start="passive"]'); await page.waitForTimeout(300);
 const g = (f) => page.evaluate(f);
 const hq = await g(() => { const g = window.__game(); const h = g.world.get(g.pl.hq); return g.w2s(h.x, h.y); });

@@ -82,6 +82,8 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .mb{min-height:48px;padding:0 18px;border-radius:8px;background:#1e2619;border:1.5px solid #4f6a45;font-weight:700;cursor:pointer;font-size:16px}
 .mb.primary{background:#173a6b;border-color:var(--me)}
 .mb.focus,.mb:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+.snd-status{font-size:12px;opacity:.8;margin-top:10px}.snd-status.bad{color:#ffb35c;opacity:1;font-weight:600}
+.press{text-align:center}.press .mbs{justify-content:center}
 .mb small{display:block;font-weight:500;font-size:11px;color:var(--dim)}
 .help{display:none;margin-top:16px}
 .help.open{display:block}
@@ -182,6 +184,12 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>Esc</b> back</div>
 </div>
 
+<div class="overlay" id="press"><div class="panel press">
+  <h1>BRINK<span>LINE</span></h1>
+  <div class="mbs"><button class="mb primary" id="b-press">Press A to start<small>or tap, click, or press Enter</small></button></div>
+  <p class="sub snd-status"></p>
+</div></div>
+
 <div class="overlay" id="start"><div class="panel">
   <h1>BRINK<span>LINE</span></h1>
   <p class="sub">Prototype 0.3 · play online with friends (Xbox, PC and phone together) or against the AI. Capture signal masts, build up your base, and destroy enemy command bases.</p>
@@ -194,6 +202,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" data-help>Controls and rules</button>
     <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
   </div>
+  <p class="sub snd-status"></p>
   <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
   <div class="help scrollable">
     <div class="cols">

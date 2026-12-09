@@ -8,6 +8,7 @@ page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.tex
 await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/s1-start.png' });
+await page.tap('#b-press'); await page.waitForTimeout(150);
 await page.tap('[data-start="normal"]');
 await page.waitForTimeout(800);
 await page.screenshot({ path: '/tmp/s2-game.png' });

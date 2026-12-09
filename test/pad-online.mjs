@@ -5,7 +5,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const url = 'file:///home/user/brinkline/dist/index.html?relay=ws://localhost:8787';
 const errs = [];
 const host = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-await host.goto(url); await host.click('#b-online'); await host.click('#b-create'); await host.waitForSelector('#lobby.show');
+await host.goto(url); await host.click('#b-press'); await host.click('#b-online'); await host.click('#b-create'); await host.waitForSelector('#lobby.show');
 const code = (await host.textContent('#lb-code')).trim();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 const page = await ctx.newPage();
@@ -30,6 +30,7 @@ async function goTo(t) { // press the D-pad like a person would until the wanted
 await page.goto(url);
 await page.waitForTimeout(300);
 await press(13); // wake the pad (any button)
+await press(0); // 'Press A to start' screen
 await goTo('Play online'); await press(0);
 await goTo('Join with code'); await press(0);
 for (const ch of code) { await goTo(ch); await press(0); }
