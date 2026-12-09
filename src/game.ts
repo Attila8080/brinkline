@@ -7,6 +7,7 @@ import { Session } from './lockstep';
 import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, sec } from './data';
 import { AI, AiLevel } from './ai';
 import { sfx } from './assets';
+import { onEvents, resetVfx } from './vfx';
 
 // The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
 export { Session };
@@ -79,6 +80,7 @@ export class Game {
     const n = setup.players.length;
     this.world = new World(mapFor(n, setup.mode), n, setup.seed, setup.players.map(p => p.name), setup.teams);
     this.session = new Session(this.world);
+    resetVfx();
     setup.players.forEach((p, i) => { if (p.ai) this.ais.push(new AI(i, p.ai, aiSeed(setup.seed, i))); });
     if (setup.sandbox) {
       this.world.sandbox = true;
@@ -125,15 +127,14 @@ export class Game {
 
   handleEvents(ev: SimEvent[]) {
     const col = (o: number) => (o >= 0 ? ['#7fb6ff', '#ffa07f', '#8fe6b0', '#f2dc7a'][o] || '#fff' : '#ddd');
+    onEvents(this.world, ev, col); // visual effects only (vfx.ts never touches the simulation)
     for (const e of ev) {
       switch (e.t) {
         case 'shot':
-          this.fx.push({ t: 'shot', x: e.x, y: e.y, x2: e.x2!, y2: e.y2!, life: 5, max: 5, color: col(e.owner), cls: e.cls });
           if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4);
           break;
-        case 'boom': this.fx.push({ t: 'boom', x: e.x, y: e.y, x2: e.x2 || 40, y2: 0, life: 10, max: 10, color: '#ffcf6a' }); if (this.onScreen(e.x, e.y)) sfx('boom', 0.6); break;
+        case 'boom': if (this.onScreen(e.x, e.y)) sfx('boom', 0.6); break;
         case 'death':
-          this.fx.push({ t: 'boom', x: e.x, y: e.y, x2: e.cls === 'bld' ? 70 : 26, y2: 0, life: 14, max: 14, color: '#ff8a3d' });
           if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, 0.6);
           break;
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); this.lastAlert = { x: e.x, y: e.y }; } break;
