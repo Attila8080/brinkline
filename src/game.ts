@@ -10,6 +10,33 @@ import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 
+// Camera projection. 'top' = straight down (live game). 'iso' = 2:1 isometric mock-up: the map is turned 45 degrees and
+// tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
+// Toggle with ?view=iso in the URL or the V key. The sim never sees any of this: it is camera + drawing only.
+// The choice is remembered on the device (Camera button in the start and pause menus); ?view=iso / ?view=top in the URL override it.
+const VKEY = 'brinkline.view';
+function savedView() {
+  if (typeof location !== 'undefined') { const m = /[?&]view=(iso|top)/.exec(location.search); if (m) return m[1] === 'iso'; }
+  try { return localStorage.getItem(VKEY) === 'iso'; } catch { return false; }
+}
+export const VIEW = { iso: savedView(), tilt: 0.5 };
+// how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
+export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
+export function liftOf(e: Ent) {
+  if (!VIEW.iso) return 0;
+  if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return c === 'air' ? 46 : c === 'inf' ? 6 : e.kind === 'warden' ? 12 : e.kind === 'scout' ? 7 : 9; }
+  if (e.type === 'tower') return 30;
+  return 0;
+}
+export function setIso(on: boolean) { VIEW.iso = on; try { localStorage.setItem(VKEY, on ? 'iso' : 'top'); } catch { /* private mode */ } }
+export const ISO_K = Math.SQRT1_2;
+export function proj(x: number, y: number) { return VIEW.iso ? { x: (x - y) * ISO_K, y: (x + y) * ISO_K * VIEW.tilt } : { x, y }; }
+export function unproj(x: number, y: number) {
+  if (!VIEW.iso) return { x, y };
+  const a = x / ISO_K, b = y / (ISO_K * VIEW.tilt); return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
 // The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
 export { Session };
 
@@ -181,11 +208,11 @@ export class Game {
   }
 
   // ----- camera helpers -----
-  w2s(x: number, y: number) { return { x: (x - this.cam.x) * this.cam.zoom + this.view.w / 2, y: (y - this.cam.y) * this.cam.zoom + this.view.h / 2 }; }
-  s2w(x: number, y: number) { return { x: (x - this.view.w / 2) / this.cam.zoom + this.cam.x, y: (y - this.view.h / 2) / this.cam.zoom + this.cam.y }; }
+  w2s(x: number, y: number) { const p = proj(x - this.cam.x, y - this.cam.y); return { x: p.x * this.cam.zoom + this.view.w / 2, y: p.y * this.cam.zoom + this.view.h / 2 }; }
+  s2w(x: number, y: number) { const p = unproj((x - this.view.w / 2) / this.cam.zoom, (y - this.view.h / 2) / this.cam.zoom); return { x: p.x + this.cam.x, y: p.y + this.cam.y }; }
   onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
   // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
-  minZoom() { const m = this.world.map; return Math.max(this.view.w / (m.w * 0.55), this.view.h / (m.h * 0.7)); }
+  minZoom() { const m = this.world.map; const pw = VIEW.iso ? (m.w + m.h) * ISO_K : m.w, ph = VIEW.iso ? (m.w + m.h) * ISO_K * VIEW.tilt : m.h; return Math.max(this.view.w / (pw * 0.55), this.view.h / (ph * 0.7)); }
   clampCam() {
     // the camera centre may reach every point of the map, so a centre-screen cursor (controller) can touch everything
     const m = this.world.map; this.cam.zoom = Math.max(this.minZoom(), Math.min(2, this.cam.zoom));
@@ -200,7 +227,15 @@ export class Game {
     let best: Ent | null = null, bs = 1e18;
     for (const e of this.world.ents.values()) {
       const r = e.radius + tol;
-      const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      let d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      // iso: a tall thing also covers the screen above its footprint (walls and roof), which unprojects to a
+      // point further back on the ground. Test the whole segment from footprint to roof.
+      const H = liftOf(e);
+      if (H) {
+        const c = H / (2 * ISO_K * VIEW.tilt); // roof centre sits (c, c) world px behind the footprint
+        const t = Math.max(0, Math.min(1, ((e.x - x) + (e.y - y)) / (2 * c))); // 0 = footprint, 1 = roof
+        const rx = e.x - c * t, ry = e.y - c * t; d = (rx - x) * (rx - x) + (ry - y) * (ry - y);
+      }
       if (d > r * r) continue;
       // own units win ties, then anything closer
       const score = d - (e.type === 'unit' ? 1e5 : 0);
@@ -273,8 +308,10 @@ export class Game {
         break;
       }
       case 'box': {
-        const x0 = Math.min(ac.x0, ac.x1), x1 = Math.max(ac.x0, ac.x1), y0 = Math.min(ac.y0, ac.y1), y1 = Math.max(ac.y0, ac.y1);
-        const ids = this.ownUnits().filter(u => u.x + u.radius >= x0 && u.x - u.radius <= x1 && u.y + u.radius >= y0 && u.y - u.radius <= y1).map(u => u.id);
+        // the box was dragged on screen: test on screen, so it works the same in the top-down and iso views
+        const a = this.w2s(ac.x0, ac.y0), b = this.w2s(ac.x1, ac.y1), z = this.cam.zoom;
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+        const ids = this.ownUnits().filter(u => { const p = this.w2s(u.x, u.y), r = u.radius * z, py = p.y - liftOf(u) * z; return p.x + r >= x0 && p.x - r <= x1 && py + r >= y0 && py - r <= y1; }).map(u => u.id);
         if (ids.length || !ac.add) this.setSel(ids, ac.add);
         break;
       }
@@ -366,7 +403,7 @@ export class Game {
       case 'radialConfirm': this.radialConfirm(); break;
       case 'radialBack': this.radialBack(); break;
       case 'sell': this.sellSelected(); break;
-      case 'pan': this.cam.x += ac.dx; this.cam.y += ac.dy; this.clampCam(); break;
+      case 'pan': { const d = unproj(ac.dx, ac.dy); this.cam.x += d.x; this.cam.y += d.y; this.clampCam(); break; }
       case 'zoom': {
         const before = ac.sx !== undefined ? this.s2w(ac.sx, ac.sy!) : null;
         this.cam.zoom *= ac.f; this.clampCam();
