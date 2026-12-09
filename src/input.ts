@@ -32,10 +32,10 @@ export class Input {
     const c = this.canvas;
     const pts = new Map<number, { x: number; y: number; sx: number; sy: number }>();
     let gesture: 'none' | 'pending' | 'pan' | 'box' | 'pinch' | 'mouseLeft' | 'mouseBox' | 'mousePan' = 'none';
-    let longTimer = 0; let pinch = { d: 0, mx: 0, my: 0 };
+    let longTimer = 0; let pinch = { d: 0, mx: 0, my: 0, ang: 0 };
     let lastTap = { t: 0, x: 0, y: 0 };
 
-    const pinchState = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
+    const pinchState = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, ang: Math.atan2(b.y - a.y, b.x - a.x) }; };
 
     c.addEventListener('contextmenu', e => e.preventDefault());
     c.addEventListener('pointerdown', e => {
@@ -81,6 +81,9 @@ export class Input {
         const n = pinchState();
         if (pinch.d > 0) this.act({ a: 'zoom', f: n.d / pinch.d, sx: n.mx, sy: n.my });
         this.act({ a: 'pan', dx: -(n.mx - pinch.mx) / g.cam.zoom, dy: -(n.my - pinch.my) / g.cam.zoom });
+        // two-finger twist turns the camera (the map follows the fingers)
+        let da = n.ang - pinch.ang; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
+        if (Math.abs(da) < 0.5) this.act({ a: 'rotate', d: da });
         pinch = n;
       }
     });
@@ -150,7 +153,7 @@ export class Input {
       const map: Record<string, Action> = {
         q: { a: 'selectScreen' }, e: { a: 'selectAll' }, tab: { a: 'cycleType' }, f: { a: 'ability' }, x: { a: 'stop' },
         h: { a: 'home' }, ' ': { a: 'alert' }, b: { a: 'cycleBase' }, g: { a: 'cycleArmy' }, m: { a: 'overview' }, t: { a: 'powers' },
-        '=': { a: 'zoom', f: 1.2 }, '+': { a: 'zoom', f: 1.2 }, '-': { a: 'zoom', f: 1 / 1.2 }, '0': { a: 'zoomReset' },
+        n: { a: 'north' }, '=': { a: 'zoom', f: 1.2 }, '+': { a: 'zoom', f: 1.2 }, '-': { a: 'zoom', f: 1 / 1.2 }, '0': { a: 'zoomReset' },
       };
       if (k === 'escape') { if (g.radial || g.sel.size || g.selBld || g.targetMode) this.act({ a: 'cancel' }); else this.act({ a: 'pause' }); e.preventDefault(); return; }
       if (k === 'p') { this.act({ a: 'pause' }); return; }
@@ -174,6 +177,8 @@ export class Input {
       if (this.keys.has('a') || this.keys.has('arrowleft')) dx -= sp;
       if (this.keys.has('d') || this.keys.has('arrowright')) dx += sp;
       if (dx || dy) this.act({ a: 'pan', dx, dy });
+      const rot = (this.keys.has('z') ? 1 : 0) - (this.keys.has('c') ? 1 : 0); // Z / C turn the camera left / right (the world turns the other way)
+      if (rot) this.act({ a: 'rotate', d: rot * 1.6 * dt });
     }
     this.pollPad(dt);
   }
@@ -220,7 +225,9 @@ export class Input {
         const speed = (260 + 900 * ls.m * ls.m) * sticky / g.cam.zoom * dt;
         this.act({ a: 'pan', dx: ls.x / ls.m * speed, dy: ls.y / ls.m * speed });
       }
-      if (Math.abs(rs.y) > 0) this.act({ a: 'zoom', f: Math.exp(-rs.y * 1.6 * dt), sx: g.view.w / 2, sy: g.view.h / 2 });
+      // right stick: up/down zooms, left/right turns the camera (whichever way it is pushed more)
+      if (Math.abs(rs.x) > Math.abs(rs.y) * 0.7) this.act({ a: 'rotate', d: -rs.x * Math.abs(rs.x) * 2.2 * dt }); // push right = camera turns right
+      else if (Math.abs(rs.y) > 0) this.act({ a: 'zoom', f: Math.exp(-rs.y * 1.6 * dt), sx: g.view.w / 2, sy: g.view.h / 2 });
       const c = g.s2w(g.view.w / 2, g.view.h / 2);
       if (pressed(0)) {
         const now = performance.now();
@@ -245,6 +252,7 @@ export class Input {
       if (pressed(14)) this.act({ a: 'cycleBase' });
       if (pressed(15)) this.act({ a: 'cycleArmy' });
       if (pressed(11)) this.act({ a: 'zoomReset' });
+      if (pressed(10)) this.act({ a: 'north' }); // left stick click: face north again
       if (pressed(8)) this.act({ a: 'overview' });
     }
     if (pressed(9)) this.act({ a: 'pause' });

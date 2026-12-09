@@ -3,7 +3,7 @@
 // Every shape here is drawn in code. Assets.teamSprite(key, owner) replaces any of them with art.
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
-import { Game, VIEW, ISO_K, proj, liftOf } from './game';
+import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent } from './sim';
 import { UNITS, BLDS, RULES, TEAM_COLORS } from './data';
 import { Assets } from './assets';
@@ -34,6 +34,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const { w, h } = g.view; const z = g.cam.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
+  tickView(dt);
   RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y };
   const ISO = VIEW.iso;
   ground(ctx);
@@ -613,14 +614,15 @@ let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0 };
 function ground(ctx: CanvasRenderingContext2D, lift = 0) {
   ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
   if (VIEW.iso) { if (lift) ctx.translate(0, -lift); ctx.transform(ISO_K, ISO_K * VIEW.tilt, -ISO_K, ISO_K * VIEW.tilt, 0, 0); }
+  if (VIEW.rot) ctx.rotate(VIEW.rot); // must match proj() in game.ts
   ctx.translate(-RS.cx, -RS.cy);
 }
 // screen-upright drawing (text, bars, pips) anchored at world (x, y), lifted `lift`; call with world coords as before
 function upright(ctx: CanvasRenderingContext2D, x: number, y: number, lift = 0) {
-  if (!VIEW.iso) { ground(ctx); return; }
-  const p = proj(x - RS.cx, y - RS.cy);
+  if (!VIEW.iso && !VIEW.rot) { ground(ctx); return; }
+  const p = proj(x - RS.cx, y - RS.cy), L = VIEW.iso ? lift : 0;
   ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
-  ctx.translate(p.x - x, p.y - lift - y);
+  ctx.translate(p.x - x, p.y - L - y);
 }
 
 const bldH = liftOf;
@@ -654,6 +656,7 @@ function rectPts(x: number, y: number, w: number, h: number): Pt[] { return [{ x
 function centroid(pts: Pt[]) { let x = 0, y = 0; for (const p of pts) { x += p.x; y += p.y; } return { x: x / pts.length, y: y / pts.length }; }
 // screen-space (before zoom, camera-relative) position of a world point lifted l
 function scr(x: number, y: number, l = 0) { const p = proj(x - RS.cx, y - RS.cy); return { x: p.x, y: p.y - l }; }
+function depth(x: number, y: number) { return proj(x - RS.cx, y - RS.cy).y; }
 function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z); }
 // walls of a convex outline raised H: one quad per camera-facing edge, lit on the left, dark on the right
 function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)') {
@@ -663,9 +666,10 @@ function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string,
     const a = pts[i], b = pts[(i + 1) % n];
     const mx = (a.x + b.x) / 2 - c.x, my = (a.y + b.y) / 2 - c.y; // outward-ish
     let nx = b.y - a.y, ny = -(b.x - a.x); if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
-    if (nx + ny <= 0) continue; // faces away from the camera
     const A = scr(a.x, a.y), B = scr(b.x, b.y);
-    ctx.fillStyle = nx - ny < 0 ? lit : dark;
+    const sn = proj(nx, ny); if (sn.y <= 0) continue; // faces away from the camera
+    // the sun is fixed to the world, so turning the camera shows lit and shaded sides
+    ctx.fillStyle = (nx * -SUN.x + ny * -SUN.y) / Math.hypot(nx, ny) > -0.5 ? lit : dark;
     ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(B.x, B.y - H); ctx.lineTo(A.x, A.y - H); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.stroke(); // closes hairline seams between faces
     ctx.strokeStyle = base; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
@@ -720,10 +724,10 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   // ---- everything standing on the ground, back to front
   type Item = { d: number; f: () => void };
   const items: Item[] = [];
-  for (const t of towers) items.push({ d: t.x + t.y, f: () => drawTowerIso(ctx, t) });
-  for (const c of crates) items.push({ d: c.x + c.y, f: () => { walls(ctx, rectPts(c.x - 11, c.y - 11, 22, 22), 9, '#7a6a3a', '#5a4c28'); ground(ctx, 9); drawCrate(ctx, c); } });
-  for (const b of blds) items.push({ d: b.x + b.y, f: () => drawBldIso(ctx, b) });
-  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: p.x + p.y, f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
+  for (const t of towers) items.push({ d: depth(t.x, t.y), f: () => drawTowerIso(ctx, t) });
+  for (const c of crates) items.push({ d: depth(c.x, c.y), f: () => { walls(ctx, rectPts(c.x - 11, c.y - 11, 22, 22), 9, '#7a6a3a', '#5a4c28'); ground(ctx, 9); drawCrate(ctx, c); } });
+  for (const b of blds) items.push({ d: depth(b.x, b.y), f: () => drawBldIso(ctx, b) });
+  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: depth(p.x, p.y), f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
   items.sort((a, b) => a.d - b.d);
   for (const it of items) it.f();
 

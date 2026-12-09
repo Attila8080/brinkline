@@ -19,7 +19,19 @@ function savedView() {
   if (typeof location !== 'undefined') { const m = /[?&]view=(iso|top)/.exec(location.search); if (m) return m[1] === 'iso'; }
   try { return localStorage.getItem(VKEY) === 'iso'; } catch { return false; }
 }
-export const VIEW = { iso: savedView(), tilt: 0.5 };
+// Rotation: free smooth turning (right stick, Z/C, two-finger twist). It can be switched off in the menus, which
+// is the plan once painted sprites arrive (they only work at one fixed angle). The setting is kept per device.
+const RKEY = 'brinkline.rotate';
+function savedRot() { try { return localStorage.getItem(RKEY) !== 'off'; } catch { return true; } }
+export const VIEW = { iso: savedView(), tilt: 0.5, rot: 0, rotOn: savedRot(), goNorth: false };
+export function setRotOn(on: boolean) { VIEW.rotOn = on; if (!on) { VIEW.rot = 0; VIEW.goNorth = false; } try { localStorage.setItem(RKEY, on ? 'on' : 'off'); } catch { /* private mode */ } }
+// called once per frame: eases the camera back to north after "north" was asked for
+export function tickView(dt: number) {
+  if (!VIEW.goNorth) return;
+  VIEW.rot = Math.atan2(Math.sin(VIEW.rot), Math.cos(VIEW.rot));
+  VIEW.rot -= VIEW.rot * Math.min(1, dt * 9);
+  if (Math.abs(VIEW.rot) < 0.002) { VIEW.rot = 0; VIEW.goNorth = false; }
+}
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
 export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
 export function liftOf(e: Ent) {
@@ -31,10 +43,14 @@ export function liftOf(e: Ent) {
 }
 export function setIso(on: boolean) { VIEW.iso = on; try { localStorage.setItem(VKEY, on ? 'iso' : 'top'); } catch { /* private mode */ } }
 export const ISO_K = Math.SQRT1_2;
-export function proj(x: number, y: number) { return VIEW.iso ? { x: (x - y) * ISO_K, y: (x + y) * ISO_K * VIEW.tilt } : { x, y }; }
+export function proj(x: number, y: number) {
+  if (VIEW.rot) { const c = Math.cos(VIEW.rot), s = Math.sin(VIEW.rot); const rx = x * c - y * s; y = x * s + y * c; x = rx; }
+  return VIEW.iso ? { x: (x - y) * ISO_K, y: (x + y) * ISO_K * VIEW.tilt } : { x, y };
+}
 export function unproj(x: number, y: number) {
-  if (!VIEW.iso) return { x, y };
-  const a = x / ISO_K, b = y / (ISO_K * VIEW.tilt); return { x: (a + b) / 2, y: (b - a) / 2 };
+  if (VIEW.iso) { const a = x / ISO_K, b = y / (ISO_K * VIEW.tilt); x = (a + b) / 2; y = (b - a) / 2; }
+  if (VIEW.rot) { const c = Math.cos(VIEW.rot), s = Math.sin(VIEW.rot); const rx = x * c + y * s; y = -x * s + y * c; x = rx; }
+  return { x, y };
 }
 
 // The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
@@ -66,7 +82,7 @@ export type Action =
   | { a: 'selectScreen' } | { a: 'selectAll' } | { a: 'cycleType' } | { a: 'ability' } | { a: 'cancel' } | { a: 'stop' }
   | { a: 'home' } | { a: 'alert' } | { a: 'cycleBase' } | { a: 'cycleArmy' }
   | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
-  | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' }
+  | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' } | { a: 'rotate'; d: number } | { a: 'north' }
   | { a: 'powers' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' };
 
 export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
@@ -236,9 +252,9 @@ export class Game {
       // point further back on the ground. Test the whole segment from footprint to roof.
       const H = liftOf(e);
       if (H) {
-        const c = H / (2 * ISO_K * VIEW.tilt); // roof centre sits (c, c) world px behind the footprint
-        const t = Math.max(0, Math.min(1, ((e.x - x) + (e.y - y)) / (2 * c))); // 0 = footprint, 1 = roof
-        const rx = e.x - c * t, ry = e.y - c * t; d = (rx - x) * (rx - x) + (ry - y) * (ry - y);
+        const o = unproj(0, -H); // the ground point that sits under the roof centre on screen (depends on camera turn)
+        const t = Math.max(0, Math.min(1, ((x - e.x) * o.x + (y - e.y) * o.y) / (o.x * o.x + o.y * o.y))); // 0 = footprint, 1 = roof
+        const rx = e.x + o.x * t, ry = e.y + o.y * t; d = (rx - x) * (rx - x) + (ry - y) * (ry - y);
       }
       if (d > r * r) continue;
       // own units win ties, then anything closer
@@ -271,7 +287,7 @@ export class Game {
   // ----- the action dispatcher -----
   act(ac: Action) {
     if (this.over && ac.a !== 'pause') return;
-    if (ac.a !== 'pan' && ac.a !== 'zoom' && ac.a !== 'radialDir' && ac.a !== 'paint') this.deviceUse[this.mode]++;
+    if (ac.a !== 'pan' && ac.a !== 'zoom' && ac.a !== 'rotate' && ac.a !== 'north' && ac.a !== 'radialDir' && ac.a !== 'paint') this.deviceUse[this.mode]++;
     if (['pickType', 'box', 'selectScreen', 'selectAll', 'cycleType'].includes(ac.a)) this.selections++;
     if (this.targetMode && (ac.a === 'pick' || ac.a === 'command' || ac.a === 'tap')) {
       const tm = this.targetMode; this.targetMode = null; tm.run(ac.x, ac.y); this.onChange(); return;
@@ -415,6 +431,8 @@ export class Game {
         break;
       }
       case 'zoomReset': this.cam.zoom = this.defaultZoom(); this.clampCam(); break;
+      case 'rotate': if (VIEW.rotOn) { VIEW.goNorth = false; VIEW.rot += ac.d; } break; // turns round the screen centre (the controller cursor)
+      case 'north': if (VIEW.rotOn) VIEW.goNorth = true; break;
       case 'overview':
         if (this.overviewPrev) { Object.assign(this.cam, this.overviewPrev); this.overviewPrev = null; }
         else { this.overviewPrev = { ...this.cam }; this.cam.zoom = this.minZoom(); this.cam.x = this.world.map.w / 2; this.cam.y = this.world.map.h / 2; }

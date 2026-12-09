@@ -1,6 +1,6 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
-import { Game, RItem, soloSetup, VIEW, setIso } from './game';
+import { Game, RItem, soloSetup, VIEW, setIso, setRotOn } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
@@ -170,6 +170,10 @@ function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); viewLabels
 function viewLabels() { document.querySelectorAll<HTMLElement>('[data-view] b').forEach(b => { b.textContent = VIEW.iso ? 'isometric' : 'top-down'; }); }
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.addEventListener('click', toggleView));
 viewLabels();
+// Camera turning: free (default) or off. Off locks the camera facing north, for when painted sprites arrive.
+function rotLabels() { document.querySelectorAll<HTMLElement>('[data-rot] b').forEach(b => { b.textContent = VIEW.rotOn ? 'free' : 'off'; }); }
+document.querySelectorAll<HTMLButtonElement>('[data-rot]').forEach(b => b.addEventListener('click', () => { setRotOn(!VIEW.rotOn); rotLabels(); }));
+rotLabels();
 
 // ---------- HUD ----------
 const setText = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; };
