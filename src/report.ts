@@ -17,8 +17,8 @@ export const TARGETS = {
   winBonus: 8,
 };
 
-export type Device = 'touch' | 'mouse' | 'gamepad' | 'ai';
-export const DEVICE_NAMES: Record<Device, string> = { touch: 'Touch', mouse: 'Keyboard + mouse', gamepad: 'Controller', ai: 'AI' };
+export type Device = 'touch' | 'mouse' | 'gamepad' | 'ai' | 'unknown';
+export const DEVICE_NAMES: Record<Device, string> = { touch: 'Touch', mouse: 'Keyboard + mouse', gamepad: 'Controller', ai: 'AI', unknown: 'Unknown' };
 
 export interface Cat { key: string; name: string; score: number; detail: string; tip: string }
 export interface Report {
@@ -67,7 +67,7 @@ export function baseReport(w: World, pid: number, selections: number, device: De
     { key: 'production', name: 'Production', score: st.prodTotal ? clamp((1 - idle) * 100) : 0,
       detail: st.prodTotal ? `buildings busy ${Math.round((1 - idle) * 100)}% of the time` : 'no production buildings', tip: 'Keep every barracks, garage and airfield training.' },
   ];
-  const won = w.winner === pid;
+  const won = w.teamWon(pid);
   const W = TARGETS.weights;
   const apmScore = clamp(apm / TARGETS.apmFull * 100);
   let absolute = cats.reduce((a, c) => a + c.score * (W as any)[c.key], 0) + apmScore * W.apm + (won ? TARGETS.winBonus : 0);
@@ -77,8 +77,10 @@ export function baseReport(w: World, pid: number, selections: number, device: De
 }
 
 // relative grade: your result against this opponent; it rises against weaker opponents by design
-export function withRelative(me: Omit<Report, 'relative' | 'relGrade'>, foe: Omit<Report, 'relative' | 'relGrade'>): Report {
-  const rel = clamp(70 + (me.absolute - foe.absolute) * 0.5 + (me.won ? 6 : -6));
+// foe may be one opponent or the average absolute score of several (online: the human opponents)
+export function withRelative(me: Omit<Report, 'relative' | 'relGrade'>, foe: Omit<Report, 'relative' | 'relGrade'> | number): Report {
+  const foeAbs = typeof foe === 'number' ? foe : foe.absolute;
+  const rel = clamp(70 + (me.absolute - foeAbs) * 0.5 + (me.won ? 6 : -6));
   return { ...me, relative: rel, relGrade: grade(rel) };
 }
 

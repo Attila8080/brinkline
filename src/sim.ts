@@ -85,14 +85,18 @@ export class World {
   grid: Grid;
   rng: Rng;
   events: SimEvent[] = [];
-  winner = -1;
+  winner = -1; // a player on the winning team (see winTeam)
+  winTeam = -1;
   winReason = '';
+  teams: number[] = []; // team per player; allies never shoot each other and share masts for the win
+  surrendered = '';
   crateTimer = 0;
   sandbox = false;
 
-  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[]) {
+  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
     this.rng = new Rng(seed);
+    this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
         pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0,
@@ -100,7 +104,7 @@ export class World {
       const s = map.starts[i];
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
       this.players[i].hq = hq.id;
-      const toCentre = map.w / 2 - s.x > 0 ? 1 : -1;
+      const toCentre = map.w / 2 - s.x > 0 ? 1 : -1; // starts sit left or right of centre on every map
       hq.rallyX = s.x + toCentre * 180; hq.rallyY = s.y;
       // starting army: two rifle squads and a scout
       this.spawnUnit('rifle', i, s.x + toCentre * 140, s.y - 30);
@@ -153,11 +157,13 @@ export class World {
   slotPos(base: Ent, i: number) {
     const ring = base.kind === 'hq' ? RING6 : RING3;
     const r = base.kind === 'hq' ? 112 : 84;
-    return { x: base.x + ring[i][0] * r, y: base.y + ring[i][1] * r };
+    const fy = base.y > this.map.h / 2 ? -1 : 1; // mirror the ring on the lower half so every corner gets the same layout
+    return { x: base.x + ring[i][0] * r, y: base.y + ring[i][1] * r * fy };
   }
 
   get(id: number) { return this.ents.get(id); }
-  isEnemy(a: number, b: number) { return a >= 0 && b >= 0 && a !== b; }
+  isEnemy(a: number, b: number) { return a >= 0 && b >= 0 && a !== b && this.teams[a] !== this.teams[b]; }
+  isAlly(a: number, b: number) { return a >= 0 && b >= 0 && this.teams[a] === this.teams[b]; }
 
   // ---------- command application ----------
   apply(cmd: Cmd) {
@@ -241,8 +247,10 @@ export class World {
         break;
       }
       case 'surrender': {
-        const other = this.players.find(p => p.alive && p.id !== cmd.player);
-        if (other && this.winner < 0) { this.winner = other.id; this.winReason = `${pl.name} surrendered`; }
+        // works for 1v1, FFA and teams: your command base falls, the rest of the match goes on
+        const hq = this.get(pl.hq);
+        if (hq) { hq.hp = 0; hq.lastBy = -1; }
+        this.surrendered = pl.name;
         break;
       }
       case 'rally': {
@@ -611,9 +619,12 @@ export class World {
       if (dist2(u, t) <= (r + u.radius) * (r + u.radius)) present[u.owner] = Math.max(present[u.owner], d.capMul);
     }
     const who = present.map((v, i) => (v > 0 ? i : -1)).filter(i => i >= 0);
-    if (who.length !== 1) return; // empty or contested: nothing moves
-    const p = who[0], rate = present[p];
-    if (t.owner === p) { t.capOwner = p; t.capProg = RULES.captureTicks; return; }
+    if (!who.length) return;
+    if (who.some(i => this.teams[i] !== this.teams[who[0]])) return; // contested by enemies: nothing moves
+    // allies standing together: the one with the best capture rate (lowest id on a tie) does the work
+    let p = who[0]; for (const i of who) if (present[i] > present[p]) p = i;
+    const rate = present[p];
+    if (t.owner >= 0 && this.isAlly(t.owner, p)) { t.capOwner = t.owner; t.capProg = RULES.captureTicks; return; }
     if (t.owner >= 0) {
       // neutralise enemy tower first
       t.capProg -= rate;
@@ -661,18 +672,33 @@ export class World {
     if (!this.grid.isBlockedAt(u.x, ny)) u.y = ny;
   }
 
+  // team-based: a team is out when all its command bases are gone; a team wins alone, or by holding masts
   checkWin(towers: Ent[]) {
     const alive = this.players.filter(p => p.alive);
+    for (const pl of this.players) if (!pl.alive) pl.holdT = 0;
     if (this.sandbox) return;
-    if (alive.length === 1 && this.players.length > 1) { this.winner = alive[0].id; this.winReason = 'All enemy command bases destroyed'; }
-    const need = Math.ceil(towers.length * RULES.scoreWinShare);
-    for (const pl of alive) {
-      const n = towers.filter(t => t.owner === pl.id).length;
-      if (n >= need) { pl.holdT++; if (pl.holdT >= RULES.scoreWinTicks) { this.winner = pl.id; this.winReason = `Held ${need} of ${towers.length} signal masts for 3 minutes`; } }
-      else pl.holdT = 0;
+    const aliveTeams = [...new Set(alive.map(p => this.teams[p.id]))];
+    if (aliveTeams.length === 1 && this.players.length > 1) {
+      this.winTeam = aliveTeams[0];
+      this.winReason = this.surrendered && new Set(this.teams).size === 2 ? `${this.surrendered} surrendered` : 'All enemy command bases destroyed';
     }
-    if (this.winner >= 0) { const hq = this.get(this.players[this.winner].hq); this.events.push({ t: 'win', owner: this.winner, x: hq?.x || 0, y: hq?.y || 0 }); }
+    if (aliveTeams.length === 0 && this.players.length > 1) { this.winTeam = this.teams[0]; this.winReason = 'Draw'; } // cannot normally happen
+    const need = Math.ceil(towers.length * RULES.scoreWinShare);
+    if (this.winTeam < 0) for (const team of aliveTeams) {
+      const n = towers.filter(t => t.owner >= 0 && this.teams[t.owner] === team).length;
+      const members = alive.filter(p => this.teams[p.id] === team);
+      if (n >= need) {
+        for (const pl of members) pl.holdT++;
+        if (members[0].holdT >= RULES.scoreWinTicks) { this.winTeam = team; this.winReason = `Held ${need} of ${towers.length} signal masts for 3 minutes`; }
+      } else for (const pl of members) pl.holdT = 0;
+    }
+    if (this.winTeam >= 0) {
+      const w = this.players.find(p => this.teams[p.id] === this.winTeam && p.alive) || this.players.find(p => this.teams[p.id] === this.winTeam)!;
+      this.winner = w.id;
+      const hq = this.get(w.hq); this.events.push({ t: 'win', owner: this.winner, x: hq?.x || 0, y: hq?.y || 0 });
+    }
   }
+  teamWon(pid: number) { return this.winTeam >= 0 && this.teams[pid] === this.winTeam; }
 
   // checksum for desync detection in lockstep
   hash() {

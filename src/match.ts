@@ -1,0 +1,48 @@
+// Glue between the relay and a Game: turns a MatchCfg into a Setup, and routes frames and departures.
+// No DOM here, so Node tests use exactly this path.
+
+import { Game, Setup } from './game';
+import { RelayClient, MatchCfg, NetEvent } from './net';
+import { Frame } from './lockstep';
+
+export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
+  const me = cfg.players.find(p => p.peer === myPeer);
+  if (!me) throw new Error('not in this match');
+  return {
+    players: cfg.players.map(p => ({ name: p.name, ai: p.ai, human: p.peer !== undefined })),
+    teams: cfg.players.map(p => p.team),
+    me: me.pid, seed: cfg.seed, mode: cfg.mode,
+    label: cfg.mode === '2v2' ? 'online 2v2' : `online FFA (${cfg.players.length})`,
+  };
+}
+
+export class OnlineMatch {
+  game: Game;
+  pidOfPeer = new Map<number, number>();
+  lost = false; // our own connection dropped
+  onLost: () => void = () => {};
+  constructor(public client: RelayClient, public cfg: MatchCfg, meta: () => [number, string]) {
+    this.game = new Game(setupFromCfg(cfg, client.you));
+    for (const p of cfg.players) if (p.peer !== undefined) this.pidOfPeer.set(p.peer, p.pid);
+    this.game.session.goOnline({
+      me: this.game.me,
+      humans: cfg.players.filter(p => p.peer !== undefined).map(p => p.pid),
+      delay: cfg.delay,
+      send: f => client.send(f),
+      meta,
+    });
+    // humans who already left between the start message and now
+    for (const [peer, pid] of this.pidOfPeer) if (peer !== client.you && !client.peers.has(peer)) this.game.playerLeft(pid);
+  }
+  handle(e: NetEvent) {
+    if (e.k === 'msg' && e.d && e.d.k === 'f') {
+      const pid = this.pidOfPeer.get(e.from);
+      if (pid !== undefined) this.game.session.receive(pid, e.d as Frame);
+    } else if (e.k === 'gone') {
+      const pid = this.pidOfPeer.get(e.id);
+      if (pid !== undefined) this.game.playerLeft(pid);
+    } else if (e.k === 'closed' || e.k === 'error') {
+      if (!this.lost) { this.lost = true; this.onLost(); }
+    }
+  }
+}

@@ -26,7 +26,8 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (let y = 0; y <= m.h; y += 100) { ctx.moveTo(0, y); ctx.lineTo(m.w, y); }
   ctx.stroke();
   // centre fault line decoration
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(m.w / 2 - 300, 0); ctx.lineTo(m.w / 2 - 80, m.h / 2 - 300); ctx.moveTo(m.w / 2 + 80, m.h / 2 + 300); ctx.lineTo(m.w / 2 + 300, m.h); ctx.stroke();
+  if (m.name === 'Fault Line') { ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(m.w / 2 - 300, 0); ctx.lineTo(m.w / 2 - 80, m.h / 2 - 300); ctx.moveTo(m.w / 2 + 80, m.h / 2 + 300); ctx.lineTo(m.w / 2 + 300, m.h); ctx.stroke(); }
+  else { ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(m.w / 2, 420); ctx.lineTo(m.w / 2, m.h / 2 - 160); ctx.moveTo(m.w / 2, m.h / 2 + 160); ctx.lineTo(m.w / 2, m.h - 420); ctx.moveTo(420, m.h / 2); ctx.lineTo(m.w / 2 - 160, m.h / 2); ctx.moveTo(m.w / 2 + 160, m.h / 2); ctx.lineTo(m.w - 420, m.h / 2); ctx.stroke(); }
 
   // rocks
   for (const r of m.rocks) {

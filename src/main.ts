@@ -1,12 +1,14 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
-import { Game, RItem } from './game';
+import { Game, RItem, soloSetup } from './game';
+import { OnlineUi } from './online-ui';
+import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS } from './data';
 import { AiLevel } from './ai';
 import { playMusic } from './assets';
-import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow } from './report';
+import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const cv = $<HTMLCanvasElement>('#cv');
@@ -15,6 +17,9 @@ const mini = $<HTMLCanvasElement>('#mini');
 const mctx = mini.getContext('2d')!;
 
 let game: Game | null = null;
+let match: OnlineMatch | null = null;
+let reportShown = ''; // '', 'elim' (shown while the match goes on) or 'over'
+let stallFor = 0;
 let lastLevel: AiLevel = 'normal';
 const input = new Input(cv, () => game);
 let dpr = 1;
@@ -26,7 +31,8 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
-  const mw = Math.round(Math.min(200, Math.max(130, w * 0.18))), mh = Math.round(mw * 1760 / 2880);
+  const mw = Math.round(Math.min(200, Math.max(130, w * 0.18))), mh = Math.round(mw * (game ? game.world.map.h / game.world.map.w : 1760 / 2880));
+  document.body.style.setProperty('--mh', mh + 'px');
   mini.width = mw * dpr; mini.height = mh * dpr; mini.style.width = mw + 'px'; mini.style.height = mh + 'px';
   if (game) { game.view = { w, h }; game.clampCam(); }
   document.body.classList.toggle('portrait', h > w);
@@ -35,43 +41,79 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#start', '#pause', '#over'];
+const overlays = ['#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg'];
 function show(id: string | null) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   menuIdx = 0; focusMenu();
 }
 function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
 let menuIdx = 0;
-function menuButtons() { const o = openOverlay(); return o ? [...o.querySelectorAll<HTMLButtonElement>('button.mb')].filter(b => b.offsetParent) : []; }
+function menuButtons() { const o = openOverlay(); return o ? [...o.querySelectorAll<HTMLElement>('.mb')].filter(b => b.offsetParent && !(b as HTMLButtonElement).disabled) : []; }
 function focusMenu() {
-  const bs = menuButtons(); bs.forEach((b, i) => b.classList.toggle('focus', i === menuIdx));
-  if (bs[menuIdx] && game?.mode === 'gamepad') bs[menuIdx].focus({ preventScroll: true });
+  const bs = menuButtons(); if (menuIdx >= bs.length) menuIdx = Math.max(0, bs.length - 1);
+  bs.forEach((b, i) => b.classList.toggle('focus', i === menuIdx));
+  if (bs[menuIdx] && (game?.mode === 'gamepad' || input.padActive)) bs[menuIdx].focus({ preventScroll: true });
+  bs[menuIdx]?.scrollIntoView?.({ block: 'nearest' });
 }
 input.menuOpen = () => !!openOverlay();
-input.menuNav = d => { const n = menuButtons().length; if (!n) return; menuIdx = (menuIdx + d + n) % n; focusMenu(); };
-input.menuConfirm = () => menuButtons()[menuIdx]?.click();
-input.menuBack = () => { if ($('#pause').classList.contains('show')) resume(); };
+// spatial menu navigation: D-pad / stick / arrows move to the nearest button in that direction (works for the letter grid)
+input.menuNav = (dx, dy) => {
+  const bs = menuButtons(); const n = bs.length; if (!n) return;
+  const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
+  const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
+  let best = -1, bs2 = 1e18;
+  bs.forEach((b, i) => {
+    if (i === menuIdx) return;
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2 - cx, y = r.y + r.height / 2 - cy;
+    const along = x * dx + y * dy; if (along <= 4) return;
+    const across = Math.abs(dx ? y : x);
+    const score = along + across * 3;
+    if (score < bs2) { bs2 = score; best = i; }
+  });
+  if (best < 0) best = (menuIdx + (dx + dy > 0 ? 1 : -1) + n) % n; // wrap around at the edges
+  menuIdx = best; focusMenu();
+};
+input.menuKey = e => online.menuKey(e);
+input.menuConfirm = () => { const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
+input.menuBack = () => {
+  if ($('#pause').classList.contains('show')) resume();
+  else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
+};
+function refocus() { focusMenu(); }
 
+function guessMode(): Game['mode'] { return game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'); }
+function useGame(g: Game | null, m: OnlineMatch | null) {
+  game = g; match = m; reportShown = '';
+  document.body.classList.toggle('is-online', !!m);
+  document.body.classList.remove('elim');
+  if (g) {
+    g.view = { w: window.innerWidth, h: window.innerHeight };
+    g.cam.zoom = g.defaultZoom(); g.clampCam();
+    radialKey = null; acc = 0;
+    resize();
+    show(null);
+    playMusic('main');
+  }
+}
 function start(level: AiLevel) {
   lastLevel = level;
-  const prevMode = game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse');
-  game = new Game(level, (Date.now() & 0xffff) + 1);
-  game.mode = prevMode;
-  game.view = { w: window.innerWidth, h: window.innerHeight };
-  game.cam.zoom = game.defaultZoom(); game.clampCam();
-  radialKey = null;
-  show(null);
-  playMusic('main');
+  const prevMode = guessMode();
+  const g = new Game(soloSetup(level, (Date.now() & 0xffff) + 1));
+  g.mode = prevMode;
+  useGame(g, null);
 }
+function toMenu() { online.leave(); useGame(null, null); show('#start'); }
+const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode });
 function resume() { if (game) game.paused = false; show(null); }
 
 document.querySelectorAll<HTMLButtonElement>('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start as AiLevel)));
 $('#b-resume').addEventListener('click', resume);
 $('#b-restart').addEventListener('click', () => start(lastLevel));
 $('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
-$('#b-quit').addEventListener('click', () => { game = null; show('#start'); });
+$('#b-quit').addEventListener('click', toMenu);
 $('#b-again').addEventListener('click', () => start(lastLevel));
-$('#b-menu').addEventListener('click', () => { game = null; show('#start'); });
+$('#b-menu').addEventListener('click', toMenu);
+$('#b-watch').addEventListener('click', () => show(null));
 document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => {
   const p = b.closest('.panel')!.querySelector('.help') as HTMLElement; p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Hide controls' : 'Controls and rules';
 }));
@@ -104,13 +146,23 @@ function hud() {
   setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
   setText($('#r-tier'), `T${pl.tier}${pl.tierProg ? ' ' + Math.floor(100 * pl.tierProg / sec(TIERS[pl.tier + 1]!.time)) + '%' : ''}`);
   const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
-  const foe = g.world.players[1 - g.me];
+  const foe = g.world.players.filter(p => p.alive && g.world.isEnemy(g.me, p.id)).sort((a, b) => b.holdT - a.holdT)[0];
   let mast = `${pl.towers}/${total}`;
-  if (pl.holdT > 0) mast += ` · win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / TICK_HZ)}s`;
-  else if (foe && foe.holdT > 0) mast += ` · enemy wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / TICK_HZ)}s`;
+  if (pl.holdT > 0) mast += ` · ${g.world.players.length > 2 && g.setup.mode === '2v2' ? 'team ' : ''}win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / TICK_HZ)}s`;
+  else if (foe && foe.holdT > 0) mast += ` · ${g.world.players.length > 2 ? foe.name : 'enemy'} wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / TICK_HZ)}s`;
   setText($('#r-mast'), mast);
   $('#c-mast').classList.toggle('warn', !!foe && foe.holdT > 0);
   $('#c-mast').title = `Hold ${need} of ${total} masts for 3 minutes to win`;
+
+  // online: who we are waiting for, desyncs, lost connection
+  let net = '';
+  if (match) {
+    const s = g.session;
+    if (g.netLost) net = 'Connection lost. The match cannot continue: open the menu to leave.';
+    else if (s.desync) net = `Out of sync with ${g.nameOf(s.desync.player)} at ${Math.floor(s.desync.tick / TICK_HZ)}s. Please report this match.`;
+    else if (stallFor > 0.6 && s.stalledOn.length) net = `Waiting for ${s.stalledOn.map(p => g.nameOf(p)).join(', ')}…`;
+  }
+  setText($('#netbar'), net); $('#netbar').classList.toggle('show', !!net);
   const t = Math.floor(g.world.tick / TICK_HZ);
   setText($('#clock'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
 
@@ -137,26 +189,43 @@ function hud() {
 
   if (g.paused && !openOverlay()) show('#pause');
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
-  if (g.over && !$('#over').classList.contains('show')) gameOver(g);
+  if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
+  else if (g.eliminated && !g.over && !reportShown) { reportShown = 'elim'; gameOver(g); }
 }
 
 function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
 
 function gameOver(g: Game) {
-  const win = g.world.winner === g.me;
-  setText($('#over h2'), win ? 'Victory' : 'Defeat');
-  setText($('#over .why'), g.world.winReason);
+  const w = g.world;
+  const win = w.teamWon(g.me);
+  const ongoing = !g.over;
+  document.body.classList.toggle('elim', ongoing);
+  setText($('#over h2'), ongoing ? 'Eliminated' : win ? 'Victory' : 'Defeat');
+  setText($('#over .why'), ongoing ? 'Your command base fell. The match goes on: keep watching or leave.' : w.winReason + (w.players.length > 2 ? ` · winner: ${w.players.filter(p => w.teams[p.id] === w.winTeam).map(p => p.name).join(' + ')}` : ''));
   const device = g.mainDevice() as Device;
-  const me0 = baseReport(g.world, g.me, g.selections, device);
-  const foe0 = baseReport(g.world, 1 - g.me, 0, 'ai');
-  const me = withRelative(me0, foe0), foe = withRelative(foe0, me0);
-  saveHistory({ at: new Date().toISOString(), level: g.level, result: win ? 'win' : 'loss', device, apm: Math.round(me.apm), abs: Math.round(me.absolute), absGrade: me.absGrade,
-    rel: Math.round(me.relative), relGrade: me.relGrade, minutes: +me.minutes.toFixed(1), cats: Object.fromEntries(me.cats.map(c => [c.key, Math.round(c.score)])) });
+  // everyone's report: mine from this device, online humans from the stats their browsers sent, AI as AI
+  const reps: Omit<Report, 'relative' | 'relGrade'>[] = w.players.map(p => {
+    if (p.id === g.me) return baseReport(w, p.id, g.selections, device);
+    const meta = g.session.meta.get(p.id);
+    const human = g.setup.players[p.id]?.human && (meta || !g.session.dropAt.has(p.id));
+    if (human) return baseReport(w, p.id, meta ? meta[0] : 0, (meta ? meta[1] : 'unknown') as Device);
+    return baseReport(w, p.id, 0, 'ai');
+  });
+  const enemies = w.players.filter(p => w.isEnemy(g.me, p.id)).map(p => p.id);
+  const humanFoes = enemies.filter(id => reps[id].device !== 'ai');
+  const foes = humanFoes.length ? humanFoes : enemies;
+  const foeAbs = foes.length ? foes.reduce((a, id) => a + reps[id].absolute, 0) / foes.length : reps[g.me].absolute;
+  const me = withRelative(reps[g.me], foeAbs);
+  const vsLabel = !match ? `vs ${g.level === 'passive' ? 'sandbox' : g.level} AI` : humanFoes.length ? `vs ${humanFoes.map(id => w.players[id].name).join(', ')}` : 'vs the AI seats';
+  {
+    if (!ongoing) saveHistory({ at: new Date().toISOString(), level: g.level, result: win ? 'win' : 'loss', device, apm: Math.round(me.apm), abs: Math.round(me.absolute), absGrade: me.absGrade,
+      rel: Math.round(me.relative), relGrade: me.relGrade, minutes: +me.minutes.toFixed(1), cats: Object.fromEntries(me.cats.map(c => [c.key, Math.round(c.score)])) });
+  }
 
   const box = $('#report'); box.innerHTML = '';
   const top = el('div', 'grades');
   const badge = (label: string, gr: string, sub: string) => { const d = el('div', 'grade'); d.append(el('b', 'g' + gr[0], gr), el('span', '', label), el('small', '', sub)); return d; };
-  top.append(badge('Absolute grade', me.absGrade, 'fixed targets, same for every player'), badge('Relative grade', me.relGrade, `vs ${g.level === 'passive' ? 'sandbox' : g.level} AI`));
+  top.append(badge('Absolute grade', me.absGrade, 'fixed targets, same for every player'), badge('Relative grade', me.relGrade, vsLabel));
   const facts = el('div', 'facts');
   for (const [k, v] of [['Played on', DEVICE_NAMES[device]], ['APM', String(Math.round(me.apm))], ['Length', `${Math.floor(me.minutes)}:${String(Math.round((me.minutes % 1) * 60)).padStart(2, '0')}`]]) { const f = el('div'); f.append(el('span', '', k), el('b', '', v)); facts.appendChild(f); }
   top.appendChild(facts);
@@ -175,8 +244,24 @@ function gameOver(g: Game) {
   const list = (title: string, items: typeof me.cats, tips: boolean) => { const d = el('div'); d.appendChild(el('h3', '', title)); for (const c of items) { const p = el('p'); p.append(el('b', '', c.name + ': '), document.createTextNode(tips ? c.tip : c.detail)); d.appendChild(p); } return d; };
   sw.append(list('Strengths', me.strengths, false), list('Work on', me.weaknesses, true));
   box.appendChild(sw);
-  const ai = el('p', 'ai-line', `Freeholder AI: absolute ${foe.absGrade}, ${Math.round(foe.apm)} APM. Your relative grade compares you with this opponent, so it rises against weaker ones. The absolute grade is the one to track as you improve.`);
-  box.appendChild(ai);
+  if (w.players.length > 2 || match) {
+    // scoreboard: every player's absolute grade, APM and device
+    const t = el('table', 'board'); const hr = el('tr');
+    for (const h of ['Player', 'Result', 'Played on', 'Grade', 'APM']) hr.appendChild(el('th', '', h));
+    t.appendChild(hr);
+    for (const p of w.players) {
+      const r = reps[p.id]; const tr = el('tr', p.id === g.me ? 'me' : '');
+      const nm = el('td'); const dot = el('i', 'dot'); dot.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${TEAM_COLORS[p.id]}`;
+      nm.append(dot, document.createTextNode(p.name + (p.id === g.me ? ' (you)' : '') + (g.setup.mode === '2v2' ? ` · team ${w.teams[p.id] ? 'B' : 'A'}` : '') + (g.session.dropAt.has(p.id) ? ' · left' : '')));
+      tr.append(nm, el('td', '', w.winTeam >= 0 ? (w.teamWon(p.id) ? 'Won' : 'Lost') : p.alive ? 'Playing' : 'Out'), el('td', '', DEVICE_NAMES[r.device] || '?'), el('td', 'g' + r.absGrade[0], r.absGrade), el('td', '', String(Math.round(r.apm))));
+      t.appendChild(tr);
+    }
+    box.appendChild(t);
+    box.appendChild(el('p', 'ai-line', humanFoes.length ? 'Your relative grade compares you with the human players you fought (their absolute grades), so it rises against weaker ones. The absolute grade is the one to track as you improve.' : 'Your relative grade compares you with the opponents you fought. The absolute grade is the one to track as you improve.'));
+  } else {
+    const foe = reps[1 - g.me];
+    box.appendChild(el('p', 'ai-line', `Freeholder AI: absolute ${foe.absGrade}, ${Math.round(foe.apm)} APM. Your relative grade compares you with this opponent, so it rises against weaker ones. The absolute grade is the one to track as you improve.`));
+  }
   const hist = loadHistory().filter(h => h.device === device);
   if (hist.length > 1) {
     const avg = (f: (h: HistoryRow) => number) => hist.reduce((a, h) => a + f(h), 0) / hist.length;
@@ -250,7 +335,21 @@ function frame(now: number) {
   input.update(dt);
   const g = game;
   if (g) {
-    if (!g.paused && !g.over && !openOverlay()) {
+    if (match) {
+      // online: the match never pauses; menus open on top while the simulation keeps pace with everyone
+      if (!g.over) {
+        acc += dt;
+        let steps = 0, stalled = false;
+        g.session.pump();
+        while (acc >= 1 / TICK_HZ && steps < 8) { if (!g.tick()) { stalled = true; break; } acc -= 1 / TICK_HZ; steps++; }
+        if (stalled) { acc = Math.min(acc, 2 / TICK_HZ); stallFor += dt; }
+        else {
+          stallFor = 0;
+          // behind the others (frames already waiting): run one extra tick per frame to catch up
+          if (g.session.lead() > g.session.online!.delay + 2) g.tick();
+        }
+      }
+    } else if (!g.paused && !g.over && !openOverlay()) {
       acc += dt;
       let steps = 0;
       while (acc >= 1 / TICK_HZ && steps++ < 8) { g.tick(); acc -= 1 / TICK_HZ; }

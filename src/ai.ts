@@ -51,7 +51,7 @@ export class AI {
       if (e.type === 'tower') towers.push(e);
       else if (e.type === 'site') sites.push(e);
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
-      else if (e.owner >= 0 && e.type === 'unit') enemies.push(e);
+      else if (e.type === 'unit' && w.isEnemy(this.me, e.owner)) enemies.push(e);
     }
     const bases = blds.filter(b => (b.kind === 'hq' || b.kind === 'outpost') && b.built);
 
@@ -137,12 +137,13 @@ export class AI {
       if (army.length < 3) { this.attacking = false; this.attackAt = Math.min(44, this.attackAt + 6); }
       else {
         // target: closest enemy tower, else enemy HQ
-        const enemyTowers = towers.filter(t => t.owner >= 0 && t.owner !== this.me);
+        const enemyTowers = towers.filter(t => w.isEnemy(this.me, t.owner));
         const centre = army.reduce((a, u) => ({ x: a.x + u.x / army.length, y: a.y + u.y / army.length }), { x: 0, y: 0 });
         let goal: { x: number; y: number } | undefined = enemyTowers.sort((a, b) => dd(a, centre) - dd(b, centre))[0];
         if (!goal || this.rng.next() < 0.002 * minutes) {
-          const foe = w.players.find(p => p.alive && p.id !== this.me);
-          goal = foe ? w.get(foe.hq) : undefined;
+          // nearest living enemy command base
+          const hqs = w.players.filter(p => p.alive && w.isEnemy(this.me, p.id)).map(p => w.get(p.hq)).filter((e): e is Ent => !!e);
+          goal = hqs.sort((a, b) => dd(a, centre) - dd(b, centre))[0];
         }
         if (goal) {
           const ids = army.filter(u => u.order.t === 'idle' || (u.order.t === 'amove' && dd(u.order, goal!) > 150 * 150)).map(u => u.id);
@@ -157,10 +158,10 @@ export class AI {
 
   // send small groups to take neutral or enemy towers near home
   towers(w: World, out: Command[], army: Ent[], towers: Ent[], hq: Ent, maxDist: number) {
-    const want = towers.filter(t => t.owner !== this.me && dd(t, hq) < maxDist * maxDist).sort((a, b) => dd(a, hq) - dd(b, hq));
+    const want = towers.filter(t => !w.isAlly(this.me, t.owner) && dd(t, hq) < maxDist * maxDist).sort((a, b) => dd(a, hq) - dd(b, hq));
     for (const [uid, tid] of this.task) {
       const u = w.get(uid), t = w.get(tid);
-      if (!u || !t || t.owner === this.me || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
+      if (!u || !t || w.isAlly(this.me, t.owner) || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
     }
     const busy = new Set(this.task.values());
     const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle');
