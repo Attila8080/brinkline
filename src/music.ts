@@ -18,6 +18,7 @@ let ac: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers: Partial<Record<Key, AudioBuffer>> = {};
 const loading: Partial<Record<Key, boolean>> = {};
+const failed: Partial<Record<Key, boolean>> = {}; // never retry a missing file
 const voices: Partial<Record<Key, { src: AudioBufferSourceNode; gain: GainNode }>> = {};
 
 type Mode = 'off' | 'menu' | 'match' | 'end';
@@ -43,12 +44,12 @@ export function unlock() {
 }
 
 function load(k: Key) {
-  if (!ac || buffers[k] || loading[k]) return;
+  if (!ac || buffers[k] || loading[k] || failed[k] || location.protocol === 'file:') return;
   loading[k] = true;
   fetch('audio/' + FILES[k] + '.m4a').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
     .then(b => new Promise<AudioBuffer>((res, rej) => ac!.decodeAudioData(b, res, rej)))
     .then(buf => { buffers[k] = buf; })
-    .catch(() => { /* no file (e.g. the single-file build): stay silent */ })
+    .catch(() => { failed[k] = true; /* no file (e.g. the single-file build): stay silent */ })
     .finally(() => { loading[k] = false; });
 }
 
