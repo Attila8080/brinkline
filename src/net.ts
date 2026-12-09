@@ -2,6 +2,7 @@
 // The relay only ever sees room codes, nicknames and game orders. Players never connect to each other,
 // so nobody learns anyone else's IP address. No DOM in here, so Node tests use it too.
 
+import { SPEEDS, SpeedKey } from './data';
 import { AiLevel } from './ai';
 
 // Easy to read and to pick on a controller: no 0/O, 1/I/L, 5/S, 2/Z, 8/B lookalikes.
@@ -20,10 +21,12 @@ export type SlotState =
   | { s: 'ai'; level: Exclude<AiLevel, 'passive'> };
 export type Mode = 'ffa' | '2v2';
 
-export interface Lobby { slots: SlotState[]; mode: Mode }
+export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey }
 
 export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number }
-export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number }
+export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey }
+// any value a peer sends that is not a known speed falls back to normal
+export const speedOf = (k: unknown): number => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SPEEDS, k) ? SPEEDS[k as SpeedKey] : 1);
 
 // The host owns the lobby: it fills slots as people join and tells everyone the layout.
 export function emptyLobby(host: Peer): Lobby {
@@ -57,7 +60,7 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team });
     else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team });
   });
-  return { seed, mode: l.mode, players, delay };
+  return { seed, mode: l.mode, players, delay, speed: l.speed || 'normal' };
 }
 
 export type NetEvent =

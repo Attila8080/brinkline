@@ -5,7 +5,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES } from './data';
 import { AiLevel } from './ai';
 import { playMusic } from './assets';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
@@ -99,10 +99,20 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
 function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
-  const g = new Game(soloSetup(level, (Date.now() & 0xffff) + 1));
+  const g = new Game(soloSetup(level, (Date.now() & 0xffff) + 1, SPEEDS[soloSpeed]));
   g.mode = prevMode;
   useGame(g, null);
 }
+// solo game speed, remembered on this device
+const SPEED_KEY = 'brinkline.speed';
+let soloSpeed: SpeedKey = (() => { try { const v = localStorage.getItem(SPEED_KEY); return v && Object.prototype.hasOwnProperty.call(SPEEDS, v) ? v as SpeedKey : 'normal'; } catch { return 'normal'; } })();
+function showSoloSpeed() { $('#b-solo-speed b').textContent = SPEED_NAMES[soloSpeed]; }
+$('#b-solo-speed').addEventListener('click', () => {
+  const ks = Object.keys(SPEEDS) as SpeedKey[]; soloSpeed = ks[(ks.indexOf(soloSpeed) + 1) % ks.length];
+  try { localStorage.setItem(SPEED_KEY, soloSpeed); } catch { /* private mode */ }
+  showSoloSpeed();
+});
+showSoloSpeed();
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode });
 function resume() { if (game) game.paused = false; show(null); }
@@ -175,11 +185,11 @@ function hud() {
   const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
   const foe = g.world.players.filter(p => p.alive && g.world.isEnemy(g.me, p.id)).sort((a, b) => b.holdT - a.holdT)[0];
   let mast = `${pl.towers}/${total}`;
-  if (pl.holdT > 0) mast += ` · ${g.world.players.length > 2 && g.setup.mode === '2v2' ? 'team ' : ''}win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / TICK_HZ)}s`;
-  else if (foe && foe.holdT > 0) mast += ` · ${g.world.players.length > 2 ? foe.name : 'enemy'} wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / TICK_HZ)}s`;
+  if (pl.holdT > 0) mast += ` · ${g.world.players.length > 2 && g.setup.mode === '2v2' ? 'team ' : ''}win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / g.hz)}s`;
+  else if (foe && foe.holdT > 0) mast += ` · ${g.world.players.length > 2 ? foe.name : 'enemy'} wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / g.hz)}s`;
   setText($('#r-mast'), mast);
   $('#c-mast').classList.toggle('warn', !!foe && foe.holdT > 0);
-  $('#c-mast').title = `Hold ${need} of ${total} masts for 3 minutes to win`;
+  $('#c-mast').title = `Hold ${need} of ${total} masts for ${RULES.scoreWinTicks / TICK_HZ / 60} minutes of game time to win`;
 
   // online: who we are waiting for, desyncs, lost connection
   let net = '';
@@ -190,8 +200,8 @@ function hud() {
     else if (stallFor > 0.6 && s.stalledOn.length) net = `Waiting for ${s.stalledOn.map(p => g.nameOf(p)).join(', ')}…`;
   }
   setText($('#netbar'), net); $('#netbar').classList.toggle('show', !!net);
-  const t = Math.floor(g.world.tick / TICK_HZ);
-  setText($('#clock'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
+  const t = Math.floor(g.world.tick / g.hz); // real time
+  setText($('#clock'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${g.speed < 1 ? ' · slow' : g.speed > 1 ? ' · fast' : ''}`);
 
   // toasts
   const now = performance.now();
@@ -233,11 +243,11 @@ function gameOver(g: Game) {
   const device = g.mainDevice() as Device;
   // everyone's report: mine from this device, online humans from the stats their browsers sent, AI as AI
   const reps: Omit<Report, 'relative' | 'relGrade'>[] = w.players.map(p => {
-    if (p.id === g.me) return baseReport(w, p.id, g.selections, device);
+    if (p.id === g.me) return baseReport(w, p.id, g.selections, device, g.speed);
     const meta = g.session.meta.get(p.id);
     const human = g.setup.players[p.id]?.human && (meta || !g.session.dropAt.has(p.id));
-    if (human) return baseReport(w, p.id, meta ? meta[0] : 0, (meta ? meta[1] : 'unknown') as Device);
-    return baseReport(w, p.id, 0, 'ai');
+    if (human) return baseReport(w, p.id, meta ? meta[0] : 0, (meta ? meta[1] : 'unknown') as Device, g.speed);
+    return baseReport(w, p.id, 0, 'ai', g.speed);
   });
   const enemies = w.players.filter(p => w.isEnemy(g.me, p.id)).map(p => p.id);
   const humanFoes = enemies.filter(id => reps[id].device !== 'ai');
@@ -372,8 +382,8 @@ function frame(now: number) {
         acc += dt;
         let steps = 0, stalled = false;
         g.session.pump();
-        while (acc >= 1 / TICK_HZ && steps < 8) { if (!g.tick()) { stalled = true; break; } acc -= 1 / TICK_HZ; steps++; }
-        if (stalled) { acc = Math.min(acc, 2 / TICK_HZ); stallFor += dt; }
+        while (acc >= 1 / g.hz && steps < 8) { if (!g.tick()) { stalled = true; break; } acc -= 1 / g.hz; steps++; }
+        if (stalled) { acc = Math.min(acc, 2 / g.hz); stallFor += dt; }
         else {
           stallFor = 0;
           // behind the others (frames already waiting): run one extra tick per frame to catch up
@@ -383,11 +393,11 @@ function frame(now: number) {
     } else if (!g.paused && !g.over && !openOverlay()) {
       acc += dt;
       let steps = 0;
-      while (acc >= 1 / TICK_HZ && steps++ < 8) { g.tick(); acc -= 1 / TICK_HZ; }
+      while (acc >= 1 / g.hz && steps++ < 8) { g.tick(); acc -= 1 / g.hz; }
     }
     for (const f of g.fx) f.life -= dt * 60;
     g.fx = g.fx.filter(f => f.life > 0);
-    render(ctx, g, Math.min(1, acc * TICK_HZ), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial }, dpr);
+    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial }, dpr);
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }

@@ -12,10 +12,10 @@ export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 // waveMax, at least pause seconds apart; retreat = pull back after losing half a wave. maxTier = highest tech tier.
 export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number }
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 10,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1 },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.7,  armyCap: 14,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2 },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 5,   attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3 },
-  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 3,   attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3 },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.7,  armyCap: 14,  queue: 1, firstAttack: 10,  attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3 },
+  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 4,   attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3 },
   passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3 },
 };
 

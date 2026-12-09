@@ -1,6 +1,7 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
+import { SPEEDS, SpeedKey, SPEED_NAMES } from './data';
 import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
@@ -45,6 +46,7 @@ export class OnlineUi {
     $('#b-del').addEventListener('click', () => { this.code = this.code.slice(0, -1); this.renderCode(); });
     $('#b-join-go').addEventListener('click', () => this.joinCode());
     $('#b-join-back').addEventListener('click', () => host.show('#online'));
+    $('#b-speed').addEventListener('click', () => { if (this.lobby && this.isHost) { const ks = Object.keys(SPEEDS) as SpeedKey[]; this.lobby.speed = ks[(ks.indexOf(this.lobby.speed || 'normal') + 1) % ks.length]; this.pushLobby(); } });
     $('#b-mode').addEventListener('click', () => { if (this.lobby && this.isHost) { this.lobby.mode = this.lobby.mode === 'ffa' ? '2v2' : 'ffa'; this.pushLobby(); } });
     $('#b-start').addEventListener('click', () => this.start());
     $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
@@ -199,6 +201,8 @@ export class OnlineUi {
     });
     $('#b-mode').textContent = l.mode === 'ffa' ? 'Mode: free-for-all' : 'Mode: 2v2 (seats 1-2 vs 3-4)';
     $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
+    $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
+    $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
     $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it.';

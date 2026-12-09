@@ -200,6 +200,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" data-start="normal">Play vs AI<small>normal</small></button>
     <button class="mb" data-start="hard">Play vs AI<small>hard</small></button>
     <button class="mb" data-start="passive">Sandbox<small>passive AI, 5000 supply</small></button>
+    <button class="mb" id="b-solo-speed">Speed <b>Normal</b><small>slow · normal · fast</small></button>
     <button class="mb" data-help>Controls and rules</button>
     <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
     <button class="mb" data-view>Camera <b></b><small>top-down or isometric · V key</small></button>
@@ -230,7 +231,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
-      <p><b>Win</b> by destroying the enemy command base, or by holding 3 of 5 masts for 3 minutes (on the 3-4 player map: 6 of 9, counted per team in 2v2). <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p><b>Win</b> by destroying the enemy command base, or by holding 3 of 5 masts for 4 minutes of game time (on the 3-4 player map: 6 of 9, counted per team in 2v2). <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
@@ -268,6 +269,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="seats" id="lb-seats"></div>
   <div class="mbs">
     <button class="mb" id="b-mode">Mode</button>
+    <button class="mb" id="b-speed">Speed: Normal</button>
     <button class="mb primary" id="b-start">Start match</button>
     <button class="mb" id="b-leave">Leave room</button>
   </div>

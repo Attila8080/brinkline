@@ -2,7 +2,7 @@
 // No DOM here, so Node tests use exactly this path.
 
 import { Game, Setup } from './game';
-import { RelayClient, MatchCfg, NetEvent } from './net';
+import { RelayClient, MatchCfg, NetEvent, speedOf } from './net';
 import { Frame } from './lockstep';
 
 export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
@@ -11,7 +11,7 @@ export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
   return {
     players: cfg.players.map(p => ({ name: p.name, ai: p.ai, human: p.peer !== undefined })),
     teams: cfg.players.map(p => p.team),
-    me: me.pid, seed: cfg.seed, mode: cfg.mode,
+    me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed),
     label: cfg.mode === '2v2' ? 'online 2v2' : `online FFA (${cfg.players.length})`,
   };
 }

@@ -6,7 +6,7 @@ import { World } from './sim';
 import { TICK_HZ } from './data';
 
 export const TARGETS = {
-  incomePerMin: 1400,  // supply earned per minute that scores 100
+  incomePerMin: 1200,  // supply earned per minute that scores 100
   bankOk: 250,         // average unspent supply with no penalty
   bankPenaltyPer: 8,   // each 8 supply above bankOk costs 1 point of the spending half
   mastShareFull: 0.6,  // holding 60% of mast value on average scores 100
@@ -41,13 +41,14 @@ export function grade(score: number) {
   return 'E';
 }
 
-export function baseReport(w: World, pid: number, selections: number, device: Device): Omit<Report, 'relative' | 'relGrade'> {
+export function baseReport(w: World, pid: number, selections: number, device: Device, speed = 1): Omit<Report, 'relative' | 'relGrade'> {
   const st = w.players[pid].stats;
-  const minutes = Math.max(0.5, w.tick / TICK_HZ / 60);
+  const gameMin = Math.max(0.5, w.tick / TICK_HZ / 60); // economy rates use game time, so speed does not change them
+  const minutes = gameMin / speed; // real minutes: APM and match length
   const actions = device === 'ai' ? st.cmds * 2 : st.cmds + selections; // an AI order counts as select + command
   const apm = actions / minutes;
   const avgBank = st.samples ? st.bankSum / st.samples : 0;
-  const income = st.supplyEarned / minutes;
+  const income = st.supplyEarned / gameMin;
   const share = st.samples ? st.mastShare / st.samples : 0;
   const traded = st.valueKilled + st.valueLost;
   const tradeRatio = traded ? st.valueKilled / traded : 0.5;
