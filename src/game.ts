@@ -8,6 +8,7 @@ import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, sec } from
 import { AI, AiLevel } from './ai';
 import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
+import { combatPing } from './music';
 
 // The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
 export { Session };
@@ -131,6 +132,7 @@ export class Game {
     for (const e of ev) {
       switch (e.t) {
         case 'shot':
+          if (e.owner === this.me || (this.onScreen(e.x2!, e.y2!) && this.ownNear(e.x2!, e.y2!))) combatPing();
           if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4);
           break;
         case 'boom': if (this.onScreen(e.x, e.y)) sfx('boom', 0.6); break;
@@ -150,12 +152,19 @@ export class Game {
           break;
         case 'attacked':
           if (e.owner === this.me) {
+            combatPing();
             this.lastAlert = { x: e.x, y: e.y };
             if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; this.toast('Base under attack'); sfx('under_attack'); }
           }
           break;
       }
     }
+  }
+
+  // is one of my units or buildings at this point? (music: is the fight near me)
+  ownNear(x: number, y: number) {
+    for (const e of this.world.ents.values()) if (e.owner === this.me && (e.type === 'unit' || e.type === 'bld')) { const dx = e.x - x, dy = e.y - y; if (dx * dx + dy * dy < (e.radius + 30) * (e.radius + 30)) return true; }
+    return false;
   }
 
   toast(text: string) {

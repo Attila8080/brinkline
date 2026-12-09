@@ -8,6 +8,7 @@ import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS } from './data';
 import { AiLevel } from './ai';
 import { playMusic } from './assets';
+import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -74,7 +75,7 @@ input.menuNav = (dx, dy) => {
   menuIdx = best; focusMenu();
 };
 input.menuKey = e => online.menuKey(e);
-input.menuConfirm = () => { const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
+input.menuConfirm = () => { unlock(); const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
 input.menuBack = () => {
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -108,6 +109,26 @@ function resume() { if (game) game.paused = false; show(null); }
 
 document.querySelectorAll<HTMLButtonElement>('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start as AiLevel)));
 $('#b-resume').addEventListener('click', resume);
+
+// ---------- sound settings (buttons, so touch, mouse and controller all work the same) ----------
+const STEPS = [1, 0.8, 0.6, 0.4, 0.2, 0];
+const pct = (v: number) => Math.round(v * 100) + '%';
+function soundLabels() {
+  document.querySelectorAll<HTMLElement>('[data-snd="music"] b').forEach(b => { b.textContent = pct(AudioSettings.music); });
+  document.querySelectorAll<HTMLElement>('[data-snd="sfx"] b').forEach(b => { b.textContent = pct(AudioSettings.sfx); });
+  document.querySelectorAll<HTMLElement>('[data-snd="mute"] b').forEach(b => { b.textContent = AudioSettings.muted ? 'off' : 'on'; });
+}
+function nextStep(v: number) { const i = STEPS.findIndex(s => s <= v + 0.01); return STEPS[(i + 1) % STEPS.length]; }
+function toggleMute() { AudioSettings.muted = !AudioSettings.muted; saveAudio(); soundLabels(); }
+document.querySelectorAll<HTMLButtonElement>('[data-snd]').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.snd!;
+  if (k === 'mute') toggleMute();
+  else { AudioSettings[k as 'music' | 'sfx'] = nextStep(AudioSettings[k as 'music' | 'sfx']); if (AudioSettings.muted) AudioSettings.muted = false; saveAudio(); soundLabels(); }
+}));
+soundLabels();
+window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement)) toggleMute(); });
+// browsers only start sound after the player touches, clicks or presses something
+for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
 $('#b-restart').addEventListener('click', () => start(lastLevel));
 $('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
 $('#b-quit').addEventListener('click', toMenu);
@@ -199,6 +220,7 @@ function gameOver(g: Game) {
   const w = g.world;
   const win = w.teamWon(g.me);
   const ongoing = !g.over;
+  matchEnd(win && !ongoing);
   document.body.classList.toggle('elim', ongoing);
   setText($('#over h2'), ongoing ? 'Eliminated' : win ? 'Victory' : 'Defeat');
   setText($('#over .why'), ongoing ? 'Your command base fell. The match goes on: keep watching or leave.' : w.winReason + (w.players.length > 2 ? ` · winner: ${w.players.filter(p => w.teams[p.id] === w.winTeam).map(p => p.name).join(' + ')}` : ''));
@@ -334,6 +356,7 @@ function frame(now: number) {
   fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
   input.update(dt);
   const g = game;
+  updateMusic(dt, g ? 'match' : 'menu');
   if (g) {
     if (match) {
       // online: the match never pauses; menus open on top while the simulation keeps pace with everyone
@@ -369,3 +392,4 @@ function frame(now: number) {
 show('#start');
 requestAnimationFrame(frame);
 (window as any).__game = () => game; // for automated tests
+(window as any).__music = musicDebug;

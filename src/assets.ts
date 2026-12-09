@@ -16,6 +16,8 @@
 //   ready_<unitKind> (voice: unit ready), built_<buildingKind>, tower_captured, tower_lost,
 //   under_attack, crate, tier_up, ability_<unitKind>, ui_select, ui_command, ui_radial, ui_error, win, lose
 
+import { AudioSettings } from './music';
+
 export const Assets = {
   sprites: {} as Record<string, HTMLImageElement>,
   sounds: {} as Record<string, string>,
@@ -71,17 +73,17 @@ function recolour(a: typeof Assets, key: string, img: HTMLImageElement) {
 const lastPlayed: Record<string, number> = {};
 export function sfx(key: string, volume = 1) {
   const url = Assets.sounds[key];
-  if (!url || Assets.muted) return;
+  if (!url || Assets.muted || AudioSettings.muted || AudioSettings.sfx <= 0) return;
   const now = performance.now();
   if (now - (lastPlayed[key] || 0) < 60) return; // don't stack the same sound
   lastPlayed[key] = now;
-  try { const a = new Audio(url); a.volume = volume; a.play().catch(() => {}); } catch { /* audio not available */ }
+  try { const a = new Audio(url); a.volume = Math.min(1, volume * AudioSettings.sfx); a.play().catch(() => {}); } catch { /* audio not available */ }
 }
 
 let musicEl: HTMLAudioElement | null = null;
 export function playMusic(key: string) {
   const url = Assets.tracks[key]; if (!url) return;
-  try { musicEl?.pause(); musicEl = new Audio(url); musicEl.loop = true; musicEl.volume = 0.5; musicEl.play().catch(() => {}); } catch { /* ignore */ }
+  try { musicEl?.pause(); musicEl = new Audio(url); musicEl.loop = true; musicEl.volume = 0.5 * AudioSettings.music; musicEl.play().catch(() => {}); } catch { /* ignore */ }
 }
 
 declare const __ART__: string[];
