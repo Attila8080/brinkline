@@ -13,7 +13,8 @@ const press = async (i, ms = 80) => { await page.evaluate(i => { window.__pad.bu
 const stick = async (x, y, ms) => { await page.evaluate(([x, y]) => { window.__pad.axes[0] = x; window.__pad.axes[1] = y; }, [x, y]); await page.waitForTimeout(ms); await page.evaluate(() => { window.__pad.axes[0] = 0; window.__pad.axes[1] = 0; }); await page.waitForTimeout(100); };
 await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(400);
-await press(0); // A on menu -> Play normal
+await press(0); await page.waitForTimeout(200); // A on the Press A screen
+await page.click('[data-start="normal"]');
 await page.waitForTimeout(500);
 const s = () => page.evaluate(() => { const g = window.__game(); return { mode: g.mode, radial: g.radial && g.radial.title, hi: g.radial && g.radial.hi, sel: g.sel.size, selBld: g.selBld, blds: [...g.world.ents.values()].filter(e => e.type === 'bld' && e.owner === 0).map(e => e.kind), queue: [...g.world.ents.values()].filter(e => e.type === 'bld' && e.owner === 0).map(e => e.queue.length).join(), cam: [Math.round(g.cam.x), Math.round(g.cam.y)] }; });
 console.log('started', await s());

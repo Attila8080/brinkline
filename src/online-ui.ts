@@ -159,7 +159,7 @@ export class OnlineUi {
       else { this.armedKick = i; this.armedAt = performance.now(); }
       this.renderLobby(); return;
     }
-    const order: SlotState[] = [{ s: 'open' }, { s: 'ai', level: 'easy' }, { s: 'ai', level: 'normal' }, { s: 'ai', level: 'hard' }, { s: 'closed' }];
+    const order: SlotState[] = [{ s: 'open' }, { s: 'ai', level: 'recruit' }, { s: 'ai', level: 'easy' }, { s: 'ai', level: 'normal' }, { s: 'ai', level: 'hard' }, { s: 'closed' }];
     const key = (x: SlotState) => x.s === 'ai' ? 'ai-' + x.level : x.s;
     const at = order.findIndex(o => key(o) === key(s));
     l.slots[i] = order[(at + 1) % order.length];

@@ -154,6 +154,7 @@ export class Input {
       };
       if (k === 'escape') { if (g.radial || g.sel.size || g.selBld || g.targetMode) this.act({ a: 'cancel' }); else this.act({ a: 'pause' }); e.preventDefault(); return; }
       if (k === 'p') { this.act({ a: 'pause' }); return; }
+      if (k === 'delete') { this.act({ a: 'sell' }); e.preventDefault(); return; }
       if (map[k]) { this.act(map[k]); e.preventDefault(); }
     });
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));

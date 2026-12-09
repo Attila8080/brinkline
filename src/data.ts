@@ -84,7 +84,13 @@ export const RULES = {
   scoreWinShare: 0.6, scoreWinTicks: sec(180),
   inputDelay: 2, // ticks between a command being issued and executed (lockstep buffer)
   hqSlots: 6, outpostSlots: 3,
+  outpostRange: 400, // a unit this close to an expansion site lets you build the outpost
+  // selling: unfinished = full refund (cancel); finished = sellRefund, or 100% with Salvage Protocols
+  sellRefund: 0.75, sellTime: sec(3), sellHitLock: sec(5),
 };
+
+// Command base research. Salvage Protocols: finished buildings sell for 100%.
+export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 25, tier: 2 };
 
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
 export const TEAM_NAMES = ['Cobalt Accord', 'Freeholders', 'Green', 'Yellow'];

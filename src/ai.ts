@@ -4,14 +4,19 @@
 import { World, Command, Ent, Rng } from './sim';
 import { UNITS, BLDS, TIERS, sec, Cls } from './data';
 
-export type AiLevel = 'easy' | 'normal' | 'hard' | 'passive';
+export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
 // Human-pace limits. thinkEvery = reaction time in ticks (20 ticks = 1s). apm = orders per minute.
-export const AI_PROFILES: Record<AiLevel, { thinkEvery: number; apm: number; firstAttack: number; attackAt: number; counters: boolean; tier2: number; tier3: number }> = {
-  easy:    { thinkEvery: 40, apm: 25, firstAttack: 6,   attackAt: 22, counters: false, tier2: 6,   tier3: 15 },
-  normal:  { thinkEvery: 20, apm: 45, firstAttack: 4.5, attackAt: 16, counters: true,  tier2: 4,   tier3: 11 },
-  hard:    { thinkEvery: 10, apm: 70, firstAttack: 3,   attackAt: 14, counters: true,  tier2: 3.5, tier3: 9 },
-  passive: { thinkEvery: 20, apm: 45, firstAttack: 999, attackAt: 999, counters: false, tier2: 5,  tier3: 12 },
+// income = share of normal income (handicap, applied in the sim). armyCap = army population it stops training at.
+// queue = units queued per factory. Waves: first at firstAttack minutes with attackAt pop, then +grow per wave up to
+// waveMax, at least pause seconds apart; retreat = pull back after losing half a wave. maxTier = highest tech tier.
+export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number }
+export const AI_PROFILES: Record<AiLevel, AiProfile> = {
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 10,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.7,  armyCap: 14,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 5,   attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3 },
+  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 3,   attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3 },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3 },
 };
 
 const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'turret', 'airpad', 'pad', 'turret'];
@@ -20,6 +25,8 @@ export class AI {
   rng: Rng;
   attackAt: number;
   attacking = false;
+  waveStart = 0; // army pop when the current wave set off
+  nextWave = 0; // tick before which no new wave starts
   task = new Map<number, number>(); // unit id -> tower id it is sent to
   tokens = 0; // order budget: refills at the profile's APM, capped so it cannot bank a burst
   constructor(public me: number, public level: AiLevel, seed: number) {
@@ -76,7 +83,7 @@ export class AI {
     // 2. tech up (save for it once the time comes)
     const minutes = w.tick / sec(60);
     let saveFor = 0;
-    if (pl.tierProg === 0 && pl.tier < 3) {
+    if (pl.tierProg === 0 && pl.tier < Math.min(3, this.prof.maxTier)) {
       const t = TIERS[pl.tier + 1]!;
       const ready = pl.tier === 1 ? blds.some(b => b.kind === 'garage') && minutes > this.prof.tier2 : minutes > this.prof.tier3;
       if (ready) {
@@ -95,13 +102,15 @@ export class AI {
       }
     }
 
-    // 4. train units, countering what the enemy fields
+    // 4. train units, countering what the enemy fields (up to the level's army size)
+    const armyNow = mine.reduce((s, u) => s + (UNITS[u.kind].dmg > 0 || u.kind === 'engineer' ? UNITS[u.kind].pop : 0), 0)
+      + blds.reduce((s, b) => s + b.queue.reduce((q, k) => q + UNITS[k].pop, 0), 0);
     const enemyCls: Record<Cls, number> = { inf: 0, veh: 0, air: 0 };
     for (const e of enemies) enemyCls[UNITS[e.kind].cls] += UNITS[e.kind].pop;
     const reserve = (constructing ? 0 : 90) + saveFor;
     for (const b of blds) {
       const trains = BLDS[b.kind].trains;
-      if (!b.built || !trains || b.queue.length >= 2) continue;
+      if (!b.built || !trains || b.queue.length >= this.prof.queue) continue;
       const opts = trains.filter(k => UNITS[k].tier <= pl.tier && !(UNITS[k].unique && w.countUnits(this.me, k, true) > 0));
       if (!opts.length) continue;
       let best = '', bw = -1;
@@ -117,7 +126,7 @@ export class AI {
         if (wt > bw) { bw = wt; best = k; }
       }
       const d = UNITS[best];
-      if (best && pl.supply >= d.s + reserve && pl.power >= d.p && pl.pop + d.pop <= pl.popCap) out.push({ t: 'train', bld: b.id, kind: best });
+      if (best && pl.supply >= d.s + reserve && pl.power >= d.p && pl.pop + d.pop <= pl.popCap && armyNow + d.pop <= this.prof.armyCap) out.push({ t: 'train', bld: b.id, kind: best });
     }
 
     // 5. army orders
@@ -132,9 +141,15 @@ export class AI {
     if (this.level === 'passive') { this.towers(w, out, army.filter(u => dd(u, hq) < 900 * 900), towers, hq, 900); return out; }
 
     const earliest = this.prof.firstAttack;
-    if (!this.attacking && armyPop >= this.attackAt && minutes >= earliest) { this.attacking = true; this.task.clear(); }
+    const wave = Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap);
+    if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.waveStart = armyPop; this.task.clear(); }
     if (this.attacking) {
-      if (army.length < 3) { this.attacking = false; this.attackAt = Math.min(44, this.attackAt + 6); }
+      const beaten = army.length < 3 || (this.prof.retreat && armyPop * 2 < this.waveStart);
+      if (beaten) {
+        this.attacking = false; this.attackAt = Math.min(this.prof.waveMax, this.attackAt + this.prof.grow);
+        this.nextWave = w.tick + sec(this.prof.pause);
+        if (army.length) out.push({ t: 'move', ids: army.map(u => u.id), x: hq.x + (w.map.w / 2 > hq.x ? 160 : -160), y: hq.y }); // fall back home
+      }
       else {
         // target: closest enemy tower, else enemy HQ
         const enemyTowers = towers.filter(t => w.isEnemy(this.me, t.owner));

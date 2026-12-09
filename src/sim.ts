@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, TICK_HZ, sec, Cls, UnitDef } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -17,6 +17,8 @@ export type Command =
   | { t: 'tier'; base: number }
   | { t: 'outpost'; site: number }
   | { t: 'rally'; base: number; x: number; y: number }
+  | { t: 'sell'; bld: number }
+  | { t: 'research'; base: number; kind: 'salvage' }
   | { t: 'surrender' };
 
 export interface Cmd { tick: number; player: number; c: Command }
@@ -36,11 +38,14 @@ export interface Ent {
   // towers / sites
   capOwner: number; capProg: number; value: number; taken: number;
   lastBy: number; // owner of the last thing that damaged it
+  hitT: number; // tick it was last damaged
+  sellT: number; // ticks left while being sold (0 = not selling)
 }
 
 export interface Player {
   id: number; name: string; supply: number; power: number; tier: number; tierProg: number;
   pop: number; popCap: number; alive: boolean; towers: number; holdT: number; hq: number;
+  salvage: boolean; salvageProg: number; // Salvage Protocols research
   stats: PlayerStats;
 }
 
@@ -56,7 +61,7 @@ export interface PlayerStats {
 export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0 });
 
 export interface SimEvent {
-  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability';
+  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research';
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
 }
 
@@ -92,14 +97,16 @@ export class World {
   surrendered = '';
   crateTimer = 0;
   sandbox = false;
+  incomeMul: number[] = []; // per player; AI difficulty handicap (1 = full income)
 
   constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
     this.rng = new Rng(seed);
+    this.incomeMul = Array.from({ length: numPlayers }, () => 1);
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
-        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0,
+        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0, salvage: false, salvageProg: 0,
         stats: newStats() });
       const s = map.starts[i];
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
@@ -122,7 +129,7 @@ export class World {
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
       cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y,
-      capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1 };
+      capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0 };
     this.ents.set(e.id, e);
     return e;
   }
@@ -238,7 +245,7 @@ export class World {
         if (!s || s.type !== 'site' || s.taken) return;
         if (pl.supply < d.s) return;
         let near = false;
-        for (const e of this.ents.values()) if (e.type === 'unit' && e.owner === cmd.player && dist2(e, s) < 260 * 260) { near = true; break; }
+        for (const e of this.ents.values()) if (e.type === 'unit' && e.owner === cmd.player && dist2(e, s) < RULES.outpostRange * RULES.outpostRange) { near = true; break; }
         if (!near) return;
         pl.supply -= d.s;
         const b = this.spawnBld('outpost', cmd.player, s.x, s.y, 0, -1, false);
@@ -251,6 +258,22 @@ export class World {
         const hq = this.get(pl.hq);
         if (hq) { hq.hp = 0; hq.lastBy = -1; }
         this.surrendered = pl.name;
+        break;
+      }
+      case 'sell': {
+        const b = this.get(c.bld);
+        if (!b || b.type !== 'bld' || b.owner !== cmd.player || b.kind === 'hq' || b.sellT > 0) return;
+        if (!b.built) { const d = BLDS[b.kind]; pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; } // unfinished: full refund
+        if (this.tick - b.hitT < RULES.sellHitLock) return;
+        if (b.slots.some(s => s)) return; // an outpost must be empty first
+        b.sellT = RULES.sellTime;
+        break;
+      }
+      case 'research': {
+        const base = this.get(c.base);
+        if (!base || base.id !== pl.hq || c.kind !== 'salvage' || pl.salvage || pl.salvageProg > 0) return;
+        if (pl.tier < SALVAGE.tier || pl.supply < SALVAGE.s || pl.power < SALVAGE.p) return;
+        pl.supply -= SALVAGE.s; pl.power -= SALVAGE.p; pl.salvageProg = 1;
         break;
       }
       case 'rally': {
@@ -336,6 +359,7 @@ export class World {
     if (t.hp <= 0) return;
     const dealt = Math.min(dmg, t.hp);
     t.hp -= dmg;
+    t.hitT = this.tick;
     if (byOwner >= 0) t.lastBy = byOwner;
     if (by && by.type === 'unit' && byOwner >= 0) {
       const st = this.players[byOwner].stats; st.dmg += dealt;
@@ -463,11 +487,27 @@ export class World {
         pl.tierProg++;
         if (pl.tierProg >= sec(TIERS[pl.tier + 1]!.time)) { pl.tier++; pl.tierProg = 0; const hq = this.get(pl.hq); this.events.push({ t: 'tier', owner: pl.id, x: hq?.x || 0, y: hq?.y || 0 }); }
       }
+      if (pl.salvageProg > 0) {
+        pl.salvageProg++;
+        if (pl.salvageProg >= sec(SALVAGE.time)) { pl.salvage = true; pl.salvageProg = 0; const hq = this.get(pl.hq); this.events.push({ t: 'research', owner: pl.id, x: hq?.x || 0, y: hq?.y || 0, kind: 'salvage' }); }
+      }
     }
 
     // buildings: construction, production, guns
     for (const b of blds) {
       const d = BLDS[b.kind];
+      if (b.sellT > 0) { // being taken apart: no production, no gun; refund at the end
+        b.sellT--;
+        if (b.sellT === 0) {
+          const pl = this.players[b.owner];
+          const rate = pl.salvage ? 1 : RULES.sellRefund;
+          pl.supply += Math.floor(d.s * rate); pl.power += Math.floor(d.p * rate);
+          for (const k of b.queue) { pl.supply += UNITS[k].s; pl.power += UNITS[k].p; } // queued units: full refund (pop is returned by removeEnt)
+          this.events.push({ t: 'sold', owner: b.owner, x: b.x, y: b.y, kind: b.kind });
+          this.removeEnt(b, false);
+        }
+        continue;
+      }
       if (!b.built) {
         b.prog++;
         b.hp = Math.min(b.maxHp, b.hp + (d.hp * 0.9) / sec(d.time));
@@ -606,7 +646,8 @@ export class World {
       for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pl.id && e.built && BLDS[e.kind].trains) { st.prodTotal++; if (!e.queue.length) st.prodIdle++; }
       const r = this.rates(pl.id);
       pl.towers = r.towers;
-      pl.supply += r.s; pl.power += r.p; pl.stats.supplyEarned += r.s;
+      const m = this.incomeMul[pl.id] ?? 1;
+      pl.supply += r.s * m; pl.power += r.p * m; pl.stats.supplyEarned += r.s * m;
     }
   }
 
@@ -705,7 +746,7 @@ export class World {
     let h = 2166136261 >>> 0;
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
-    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); }
+    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); }
     for (const p of this.players) { mix(p.supply); mix(p.power); }
     return h >>> 0;
   }

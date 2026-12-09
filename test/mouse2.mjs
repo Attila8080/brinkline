@@ -3,6 +3,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
+await page.click('#b-press'); await page.waitForTimeout(150);
 await page.click('[data-start="passive"]'); await page.waitForTimeout(300);
 const g = (f, a) => page.evaluate(f, a);
 const st = (l) => g(() => { const g = window.__game(); return JSON.stringify({ r: g.radial && g.radial.title, tm: !!g.targetMode, sel: g.sel.size, selBld: g.selBld, tier: g.pl.tier, tp: g.pl.tierProg, q: [...g.world.ents.values()].filter(e=>e.type==='bld'&&e.owner===0).map(e=>e.kind+':'+e.queue.join('/')) }); }).then(s => console.log(l, s));

@@ -165,7 +165,8 @@ function hud() {
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`); setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s`);
   setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
-  setText($('#r-tier'), `T${pl.tier}${pl.tierProg ? ' ' + Math.floor(100 * pl.tierProg / sec(TIERS[pl.tier + 1]!.time)) + '%' : ''}`);
+  const nt = TIERS[pl.tier + 1];
+  setText($('#r-tier'), pl.tier >= 3 ? 'T3 max' : pl.tierProg ? `T${pl.tier} → T${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : `T${pl.tier} → T${pl.tier + 1}: ${nt!.s}${nt!.p ? ' · ' + nt!.p + '⚡' : ''}`);
   const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
   const foe = g.world.players.filter(p => p.alive && g.world.isEnemy(g.me, p.id)).sort((a, b) => b.holdT - a.holdT)[0];
   let mast = `${pl.towers}/${total}`;
