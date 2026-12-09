@@ -1,0 +1,17 @@
+{
+  "name": "brinkline",
+  "version": "0.2.0",
+  "description": "Brinkline: browser RTS prototype (touch, Xbox controller, keyboard+mouse)",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "simtest": "esbuild test/simtest2.ts --bundle --platform=node --outfile=/tmp/simtest2.js && node /tmp/simtest2.js"
+  },
+  "author": "",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}

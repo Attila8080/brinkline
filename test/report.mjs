@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })).newPage();
+const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
+await page.tap('[data-start="normal"]'); await page.waitForTimeout(500);
+await page.screenshot({ path: '/tmp/r0.png' });
+await page.tap('[data-a="selectAll"]');
+const t = await page.evaluate(() => { const g = window.__game(); return g.w2s(g.cam.x + 300, g.cam.y); });
+await page.touchscreen.tap(t.x, t.y);
+await page.evaluate(() => { const g = window.__game(); for (let i = 0; i < 20 * 150; i++) g.tick(); });
+await page.waitForTimeout(200);
+await page.tap('#btn-pause'); await page.waitForTimeout(200);
+await page.tap('#b-surrender'); await page.waitForTimeout(400);
+await page.screenshot({ path: '/tmp/r1.png' });
+console.log(await page.evaluate(() => localStorage.getItem('brinkline.history.v1')));
+console.log('errors', errs); await browser.close();

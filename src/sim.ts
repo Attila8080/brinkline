@@ -1,0 +1,686 @@
+// Deterministic, command-driven simulation. Nothing in here reads input, time or Math.random.
+// Every browser that applies the same commands on the same ticks reaches the same state,
+// which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
+
+import { UNITS, BLDS, RULES, TIERS, TICK_HZ, sec, Cls, UnitDef } from './data';
+import { MapDef, Grid } from './map';
+
+export type Command =
+  | { t: 'move'; ids: number[]; x: number; y: number }
+  | { t: 'amove'; ids: number[]; x: number; y: number }
+  | { t: 'attack'; ids: number[]; target: number }
+  | { t: 'stop'; ids: number[] }
+  | { t: 'ability'; ids: number[] }
+  | { t: 'build'; base: number; slot: number; kind: string }
+  | { t: 'train'; bld: number; kind: string }
+  | { t: 'cancel'; bld: number }
+  | { t: 'tier'; base: number }
+  | { t: 'outpost'; site: number }
+  | { t: 'rally'; base: number; x: number; y: number }
+  | { t: 'surrender' };
+
+export interface Cmd { tick: number; player: number; c: Command }
+
+export type EntType = 'unit' | 'bld' | 'tower' | 'crate' | 'site';
+
+export interface Ent {
+  id: number; type: EntType; kind: string; owner: number;
+  x: number; y: number; hp: number; maxHp: number; radius: number;
+  // units
+  order: { t: 'idle' | 'move' | 'amove' | 'attack'; x: number; y: number; target: number };
+  path: { x: number; y: number }[]; repath: number; anchorX: number; anchorY: number;
+  cd: number; kills: number; vet: number; abilCd: number; buffT: number; fx: number; fy: number; // facing
+  // buildings
+  base: number; slot: number; slots: number[]; built: boolean; prog: number;
+  queue: string[]; prodT: number; rallyX: number; rallyY: number;
+  // towers / sites
+  capOwner: number; capProg: number; value: number; taken: number;
+  lastBy: number; // owner of the last thing that damaged it
+}
+
+export interface Player {
+  id: number; name: string; supply: number; power: number; tier: number; tierProg: number;
+  pop: number; popCap: number; alive: boolean; towers: number; holdT: number; hq: number;
+  stats: PlayerStats;
+}
+
+export interface PlayerStats {
+  kills: number; lost: number; crates: number; towersTaken: number; supplyEarned: number;
+  cmds: number; // commands issued (all devices count the same)
+  dmg: number; dmgCounter: number; // unit damage dealt, and the part dealt with the counter bonus
+  valueKilled: number; valueLost: number; // supply + power cost of what was destroyed / lost
+  bankSum: number; samples: number; // unspent supply, sampled once a second
+  mastShare: number; // sum over seconds of (mast value held / total mast value)
+  prodIdle: number; prodTotal: number; // production-building seconds idle / existing
+}
+export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0 });
+
+export interface SimEvent {
+  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability';
+  owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
+}
+
+// Unit vectors for slot rings (no trig in the sim).
+const RING6 = [[1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]];
+const RING3 = [[0, -1], [0.866, 0.5], [-0.866, 0.5]];
+
+export class Rng {
+  constructor(public s: number) {}
+  next() { // mulberry32, integer ops only
+    let t = (this.s = (this.s + 0x6d2b79f5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  int(n: number) { return Math.floor(this.next() * n); }
+}
+
+const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+
+export class World {
+  tick = 0;
+  ents = new Map<number, Ent>();
+  nextId = 1;
+  players: Player[] = [];
+  grid: Grid;
+  rng: Rng;
+  events: SimEvent[] = [];
+  winner = -1;
+  winReason = '';
+  crateTimer = 0;
+  sandbox = false;
+
+  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[]) {
+    this.grid = new Grid(map);
+    this.rng = new Rng(seed);
+    for (let i = 0; i < numPlayers; i++) {
+      this.players.push({ id: i, name: names[i] || 'P' + (i + 1), supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
+        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0,
+        stats: newStats() });
+      const s = map.starts[i];
+      const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
+      this.players[i].hq = hq.id;
+      const toCentre = map.w / 2 - s.x > 0 ? 1 : -1;
+      hq.rallyX = s.x + toCentre * 180; hq.rallyY = s.y;
+      // starting army: two rifle squads and a scout
+      this.spawnUnit('rifle', i, s.x + toCentre * 140, s.y - 30);
+      this.spawnUnit('rifle', i, s.x + toCentre * 140, s.y + 30);
+      this.spawnUnit('scout', i, s.x + toCentre * 170, s.y);
+      this.players[i].pop = UNITS.rifle.pop * 2 + UNITS.scout.pop;
+    }
+    for (const t of map.towers) { const e = this.newEnt('tower', 'tower', -1, t.x, t.y, 1, 30); e.value = t.value; }
+    for (const s of map.sites) this.newEnt('site', 'site', -1, s.x, s.y, 1, 36);
+    for (let i = 0; i < 3; i++) this.spawnCrate();
+  }
+
+  newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
+    const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
+      order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0,
+      base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y,
+      capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1 };
+    this.ents.set(e.id, e);
+    return e;
+  }
+
+  spawnUnit(kind: string, owner: number, x: number, y: number) {
+    const d = UNITS[kind];
+    const p = d.cls === 'air' ? { x, y } : this.grid.nearestOpen(x, y);
+    const e = this.newEnt('unit', kind, owner, p.x, p.y, d.hp, d.radius);
+    e.fx = this.map.w / 2 > x ? 1 : -1;
+    return e;
+  }
+
+  spawnBld(kind: string, owner: number, x: number, y: number, base: number, slot: number, built: boolean) {
+    const d = BLDS[kind];
+    const e = this.newEnt('bld', kind, owner, x, y, d.hp, d.radius);
+    e.base = base; e.slot = slot; e.built = built; e.prog = built ? d.time * TICK_HZ : 0;
+    if (!built) e.hp = Math.max(1, Math.floor(d.hp * 0.1));
+    if (kind === 'hq' || kind === 'outpost') e.slots = new Array(kind === 'hq' ? RULES.hqSlots : RULES.outpostSlots).fill(0);
+    return e;
+  }
+
+  spawnCrate() {
+    const spots = this.map.crateSpots;
+    for (let tries = 0; tries < 6; tries++) {
+      const s = spots[this.rng.int(spots.length)];
+      let free = true;
+      for (const e of this.ents.values()) if (e.type === 'crate' && dist2(e, s) < 100 * 100) { free = false; break; }
+      if (free) { this.newEnt('crate', 'crate', -1, s.x + this.rng.int(60) - 30, s.y + this.rng.int(60) - 30, 1, 10); return; }
+    }
+  }
+
+  slotPos(base: Ent, i: number) {
+    const ring = base.kind === 'hq' ? RING6 : RING3;
+    const r = base.kind === 'hq' ? 112 : 84;
+    return { x: base.x + ring[i][0] * r, y: base.y + ring[i][1] * r };
+  }
+
+  get(id: number) { return this.ents.get(id); }
+  isEnemy(a: number, b: number) { return a >= 0 && b >= 0 && a !== b; }
+
+  // ---------- command application ----------
+  apply(cmd: Cmd) {
+    const pl = this.players[cmd.player];
+    if (!pl || !pl.alive) return;
+    const c = cmd.c;
+    pl.stats.cmds++;
+    const own = (ids: number[]) => ids.map(i => this.get(i)).filter((e): e is Ent => !!e && e.type === 'unit' && e.owner === cmd.player);
+    switch (c.t) {
+      case 'move': case 'amove': {
+        const us = own(c.ids);
+        const spots = this.formation(us, c.x, c.y);
+        us.forEach((u, i) => {
+          u.order = { t: c.t, x: spots[i].x, y: spots[i].y, target: 0 };
+          u.path = UNITS[u.kind].cls === 'air' ? [spots[i]] : this.grid.findPath(u.x, u.y, spots[i].x, spots[i].y);
+        });
+        break;
+      }
+      case 'attack': {
+        const t = this.get(c.target);
+        if (!t || !this.isEnemy(cmd.player, t.owner) || (t.type !== 'unit' && t.type !== 'bld')) return;
+        for (const u of own(c.ids)) { u.order = { t: 'attack', x: t.x, y: t.y, target: t.id }; u.path = []; u.repath = 0; }
+        break;
+      }
+      case 'stop':
+        for (const u of own(c.ids)) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.path = []; u.anchorX = u.x; u.anchorY = u.y; }
+        break;
+      case 'ability':
+        for (const u of own(c.ids)) this.useAbility(u);
+        break;
+      case 'build': {
+        const base = this.get(c.base);
+        const d = BLDS[c.kind];
+        if (!base || base.owner !== cmd.player || !base.built || !d || c.kind === 'hq' || c.kind === 'outpost') return;
+        if (c.slot < 0 || c.slot >= base.slots.length || base.slots[c.slot]) return;
+        if (d.tier > pl.tier || pl.supply < d.s || pl.power < d.p) return;
+        pl.supply -= d.s; pl.power -= d.p;
+        const p = this.slotPos(base, c.slot);
+        const b = this.spawnBld(c.kind, cmd.player, p.x, p.y, base.id, c.slot, false);
+        base.slots[c.slot] = b.id;
+        break;
+      }
+      case 'train': {
+        const b = this.get(c.bld); const d = UNITS[c.kind];
+        if (!b || b.owner !== cmd.player || !b.built || !d || !BLDS[b.kind].trains?.includes(c.kind)) return;
+        if (d.tier > pl.tier || pl.supply < d.s || pl.power < d.p || b.queue.length >= 5) return;
+        if (pl.pop + d.pop > pl.popCap) return;
+        if (d.unique && this.countUnits(cmd.player, c.kind, true) > 0) return;
+        pl.supply -= d.s; pl.power -= d.p; pl.pop += d.pop;
+        b.queue.push(c.kind);
+        break;
+      }
+      case 'cancel': {
+        const b = this.get(c.bld);
+        if (!b || b.owner !== cmd.player) return;
+        if (!b.built) { const d = BLDS[b.kind]; pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; }
+        const k = b.queue.pop();
+        if (k) { const d = UNITS[k]; pl.supply += d.s; pl.power += d.p; pl.pop -= d.pop; if (!b.queue.length) b.prodT = 0; }
+        break;
+      }
+      case 'tier': {
+        const base = this.get(c.base);
+        if (!base || base.id !== pl.hq || pl.tierProg > 0 || pl.tier >= 3) return;
+        const t = TIERS[pl.tier + 1]!;
+        if (pl.supply < t.s || pl.power < t.p) return;
+        pl.supply -= t.s; pl.power -= t.p; pl.tierProg = 1;
+        break;
+      }
+      case 'outpost': {
+        const s = this.get(c.site);
+        const d = BLDS.outpost;
+        if (!s || s.type !== 'site' || s.taken) return;
+        if (pl.supply < d.s) return;
+        let near = false;
+        for (const e of this.ents.values()) if (e.type === 'unit' && e.owner === cmd.player && dist2(e, s) < 260 * 260) { near = true; break; }
+        if (!near) return;
+        pl.supply -= d.s;
+        const b = this.spawnBld('outpost', cmd.player, s.x, s.y, 0, -1, false);
+        b.rallyX = s.x + (this.map.w / 2 > s.x ? 120 : -120); b.rallyY = s.y;
+        s.taken = b.id;
+        break;
+      }
+      case 'surrender': {
+        const other = this.players.find(p => p.alive && p.id !== cmd.player);
+        if (other && this.winner < 0) { this.winner = other.id; this.winReason = `${pl.name} surrendered`; }
+        break;
+      }
+      case 'rally': {
+        const base = this.get(c.base);
+        if (!base || base.owner !== cmd.player) return;
+        base.rallyX = c.x; base.rallyY = c.y;
+        break;
+      }
+    }
+  }
+
+  formation(us: Ent[], x: number, y: number) {
+    const n = us.length; const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+    const sp = 34;
+    const out: { x: number; y: number }[] = [];
+    // sort so the order is deterministic, then place in a square around the point
+    for (let i = 0; i < n; i++) {
+      const cx = (i % cols) - (cols - 1) / 2, cy = Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2;
+      const p = { x: x + cx * sp, y: y + cy * sp };
+      const air = UNITS[us[i].kind].cls === 'air';
+      out.push(air ? p : this.grid.nearestOpen(p.x, p.y));
+    }
+    return out;
+  }
+
+  countUnits(owner: number, kind: string, includeQueued: boolean) {
+    let n = 0;
+    for (const e of this.ents.values()) {
+      if (e.owner !== owner) continue;
+      if (e.type === 'unit' && e.kind === kind) n++;
+      if (includeQueued && e.type === 'bld') n += e.queue.filter(k => k === kind).length;
+    }
+    return n;
+  }
+
+  useAbility(u: Ent) {
+    const d = UNITS[u.kind];
+    if (u.abilCd > 0) return;
+    const a = d.ability;
+    if (a.kind === 'grenade') {
+      let best: Ent | null = null, bd = 220 * 220;
+      for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && this.isEnemy(u.owner, e.owner) && !(e.type === 'unit' && UNITS[e.kind].cls === 'air')) {
+        const dd = dist2(u, e); if (dd < bd) { bd = dd; best = e; }
+      }
+      if (!best) return;
+      this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: best.x, y2: best.y, cls: 'grenade', kind: u.kind });
+      this.splash(u, best.x, best.y, 60, 65, false);
+    } else if (a.kind === 'heal') {
+      let best: Ent | null = null, bd = 180 * 180;
+      for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && e.owner === u.owner && e.hp < e.maxHp && e.built) {
+        const dd = dist2(u, e); if (dd < bd) { bd = dd; best = e; }
+      }
+      if (!best) return;
+      best.hp = Math.min(best.maxHp, best.hp + 160);
+      this.events.push({ t: 'heal', owner: u.owner, x: best.x, y: best.y });
+    } else {
+      u.buffT = sec(a.dur);
+    }
+    u.abilCd = sec(a.cd);
+    this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind });
+  }
+
+  // ---------- combat helpers ----------
+  canHit(attacker: UnitDef | null, t: Ent) {
+    if (t.type === 'unit' && UNITS[t.kind].cls === 'air') return !attacker || !attacker.noAir;
+    return true;
+  }
+
+  damageFrom(u: Ent, t: Ent) {
+    const d = UNITS[u.kind];
+    let dmg = d.dmg * (1 + u.vet * RULES.vetBonus);
+    if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
+    if (t.type === 'unit') {
+      const tc: Cls = UNITS[t.kind].cls;
+      if (d.strong.includes(tc)) dmg *= RULES.counterMul;
+      if (d.weak.includes(tc)) dmg *= RULES.counteredMul;
+      if (t.buffT > 0 && UNITS[t.kind].ability.kind === 'armor') dmg *= 0.5;
+    } else if (d.vsBld) dmg *= d.vsBld;
+    return dmg;
+  }
+
+  hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1) {
+    if (t.hp <= 0) return;
+    const dealt = Math.min(dmg, t.hp);
+    t.hp -= dmg;
+    if (byOwner >= 0) t.lastBy = byOwner;
+    if (by && by.type === 'unit' && byOwner >= 0) {
+      const st = this.players[byOwner].stats; st.dmg += dealt;
+      if (t.type === 'unit' && UNITS[by.kind].strong.includes(UNITS[t.kind].cls)) st.dmgCounter += dealt;
+    }
+    if (t.type === 'bld') this.events.push({ t: 'attacked', owner: t.owner, x: t.x, y: t.y });
+    if (t.hp <= 0 && by && by.type === 'unit') {
+      by.kills++;
+      const v = RULES.vetKills.filter(k => by.kills >= k).length;
+      if (v > by.vet) { const ratio = by.hp / by.maxHp; by.vet = v; by.maxHp = UNITS[by.kind].hp * (1 + v * RULES.vetBonus); by.hp = by.maxHp * ratio; }
+    }
+    if (t.hp <= 0 && by && by.owner >= 0 && t.type === 'unit') this.players[by.owner].stats.kills++;
+  }
+
+  splash(src: Ent, x: number, y: number, r: number, dmg: number, airToo: boolean) {
+    this.events.push({ t: 'boom', owner: src.owner, x, y, x2: r });
+    for (const e of this.ents.values()) {
+      if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(src.owner, e.owner)) continue;
+      if (!airToo && e.type === 'unit' && UNITS[e.kind].cls === 'air') continue;
+      const rr = r + e.radius;
+      if (dist2(e, { x, y }) <= rr * rr) {
+        let d = dmg;
+        if (src.type === 'unit') { d = this.damageFrom(src, e) * (dmg / UNITS[src.kind].dmg); }
+        this.hurt(e, d, src);
+      }
+    }
+  }
+
+  acquire(x: number, y: number, owner: number, range: number, def: UnitDef | null): Ent | null {
+    let best: Ent | null = null, bd = range * range, bestPri = 9;
+    for (const e of this.ents.values()) {
+      if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(owner, e.owner) || e.hp <= 0) continue;
+      if (!this.canHit(def, e)) continue;
+      const r = range + e.radius;
+      const dd = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      if (dd > r * r) continue;
+      const pri = e.type === 'unit' ? 0 : 1; // prefer units over buildings
+      if (pri < bestPri || (pri === bestPri && dd < bd)) { bestPri = pri; bd = dd; best = e; }
+    }
+    return best;
+  }
+
+  fire(u: Ent, t: Ent) {
+    const d = UNITS[u.kind];
+    let cd = d.cd;
+    if (u.buffT > 0 && d.ability.kind === 'rate') cd = Math.max(1, Math.floor(cd / 2));
+    u.cd = cd;
+    this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: t.x, y2: t.y, cls: d.cls, kind: u.kind });
+    if (d.aoe) this.splash(u, t.x, t.y, d.aoe, d.dmg, false);
+    else this.hurt(t, this.damageFrom(u, t), u);
+  }
+
+  stepToward(u: Ent, tx: number, ty: number, speed: number) {
+    const dx = tx - u.x, dy = ty - u.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 0.001) return true;
+    u.fx = dx / d; u.fy = dy / d;
+    if (d <= speed) { u.x = tx; u.y = ty; return true; }
+    u.x += (dx / d) * speed; u.y += (dy / d) * speed;
+    return false;
+  }
+
+  followPath(u: Ent, speed: number) {
+    while (u.path.length) {
+      const wp = u.path[0];
+      if (this.stepToward(u, wp.x, wp.y, speed)) { u.path.shift(); if (!u.path.length) return true; return false; }
+      return false;
+    }
+    return true;
+  }
+
+  chase(u: Ent, t: Ent, speed: number, air: boolean) {
+    if (air || this.grid.lineClear(u.x, u.y, t.x, t.y)) { u.path = []; this.stepToward(u, t.x, t.y, speed); return; }
+    if (u.repath <= 0 || !u.path.length) { u.path = this.grid.findPath(u.x, u.y, t.x, t.y); u.repath = 20; }
+    u.repath--;
+    this.followPath(u, speed);
+  }
+
+  removeEnt(e: Ent, died: boolean) {
+    this.ents.delete(e.id);
+    if (died && (e.type === 'unit' || e.type === 'bld') && e.owner >= 0) {
+      const d = e.type === 'unit' ? UNITS[e.kind] : BLDS[e.kind];
+      const v = e.kind === 'hq' ? 1000 : d.s + d.p;
+      this.players[e.owner].stats.valueLost += v;
+      if (e.lastBy >= 0 && e.lastBy !== e.owner) this.players[e.lastBy].stats.valueKilled += v;
+    }
+    if (e.type === 'unit') {
+      const pl = this.players[e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
+      if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls });
+    }
+    if (e.type === 'bld') {
+      const pl = this.players[e.owner];
+      for (const k of e.queue) if (pl) pl.pop -= UNITS[k].pop; // queued units refunded in pop only
+      if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: 'bld' });
+      const base = this.get(e.base);
+      if (base && base.slots[e.slot] === e.id) base.slots[e.slot] = 0;
+      for (const sid of e.slots) { const s = this.get(sid); if (s) { s.hp = 0; } }
+      for (const s of this.ents.values()) if (s.type === 'site' && s.taken === e.id) s.taken = 0;
+      if (e.kind === 'hq' && pl) {
+        pl.alive = false;
+        for (const o of this.ents.values()) if (o.owner === e.owner && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
+        for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === e.owner) { t.owner = -1; t.capProg = 0; }
+      }
+    }
+  }
+
+  // ---------- main step ----------
+  step(cmds: Cmd[]) {
+    this.events = [];
+    for (const c of cmds) this.apply(c);
+    if (this.winner >= 0) { this.tick++; return; }
+
+    const units: Ent[] = [], blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
+    for (const e of this.ents.values()) {
+      if (e.type === 'unit') units.push(e); else if (e.type === 'bld') blds.push(e);
+      else if (e.type === 'tower') towers.push(e); else if (e.type === 'crate') crates.push(e);
+    }
+
+    // economy, once per second
+    if (this.tick % TICK_HZ === 0) this.economy(towers);
+
+    // tier research
+    for (const pl of this.players) {
+      if (pl.tierProg > 0) {
+        pl.tierProg++;
+        if (pl.tierProg >= sec(TIERS[pl.tier + 1]!.time)) { pl.tier++; pl.tierProg = 0; const hq = this.get(pl.hq); this.events.push({ t: 'tier', owner: pl.id, x: hq?.x || 0, y: hq?.y || 0 }); }
+      }
+    }
+
+    // buildings: construction, production, guns
+    for (const b of blds) {
+      const d = BLDS[b.kind];
+      if (!b.built) {
+        b.prog++;
+        b.hp = Math.min(b.maxHp, b.hp + (d.hp * 0.9) / sec(d.time));
+        if (b.prog >= sec(d.time)) { b.built = true; this.events.push({ t: 'built', owner: b.owner, x: b.x, y: b.y, kind: b.kind }); }
+        continue;
+      }
+      if (b.queue.length) {
+        b.prodT++;
+        const ud = UNITS[b.queue[0]];
+        if (b.prodT >= sec(ud.time)) {
+          const kind = b.queue.shift()!; b.prodT = 0;
+          const base = this.get(b.base) || b;
+          const u = this.spawnUnit(kind, b.owner, b.x + (base.rallyX > b.x ? 30 : -30), b.y + 10);
+                    const spot = this.formation([u], base.rallyX, base.rallyY)[0];
+          u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
+          u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y);
+          this.events.push({ t: 'ready', owner: b.owner, x: u.x, y: u.y, kind });
+        }
+      }
+      if (d.gun) {
+        if (b.cd > 0) b.cd--;
+        else {
+          const t = this.acquire(b.x, b.y, b.owner, d.gun.range, null);
+          if (t) {
+            b.cd = d.gun.cd;
+            this.events.push({ t: 'shot', owner: b.owner, x: b.x, y: b.y, x2: t.x, y2: t.y, cls: 'bld', kind: b.kind });
+            this.hurt(t, d.gun.dmg, null, b.owner);
+          }
+        }
+      }
+    }
+
+    // units
+    for (const u of units) {
+      if (u.hp <= 0) continue;
+      const d = UNITS[u.kind];
+      const air = d.cls === 'air';
+      if (u.cd > 0) u.cd--;
+      if (u.abilCd > 0) u.abilCd--;
+      if (u.buffT > 0) u.buffT--;
+      let speed = d.speed / TICK_HZ;
+      if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
+
+      if (d.heal && this.tick % 10 === 0) {
+        for (const o of units) if (o.owner === u.owner && o !== u && o.hp < o.maxHp && dist2(o, u) < 130 * 130) o.hp = Math.min(o.maxHp, o.hp + d.heal / 2);
+        for (const o of blds) if (o.owner === u.owner && o.built && o.hp < o.maxHp && dist2(o, u) < 150 * 150) o.hp = Math.min(o.maxHp, o.hp + d.heal / 2);
+      }
+
+      const o = u.order;
+      let tgt: Ent | null = null;
+      if (o.t === 'attack') {
+        const t = this.get(o.target);
+        if (t && t.hp > 0 && this.isEnemy(u.owner, t.owner)) tgt = t;
+        else { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; u.path = []; }
+      }
+      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, d.range + 70, d);
+
+      if (tgt && d.dmg > 0) {
+        const dd = Math.sqrt(dist2(u, tgt)) - tgt.radius;
+        const inRange = dd <= d.range && (!d.minRange || dd >= d.minRange);
+        if (inRange) {
+          u.fx = (tgt.x - u.x) / (dd + tgt.radius || 1); u.fy = (tgt.y - u.y) / (dd + tgt.radius || 1);
+          if (u.cd <= 0) this.fire(u, tgt);
+        } else if (d.minRange && dd < d.minRange) {
+          // artillery backs away
+          this.stepToward(u, u.x - (tgt.x - u.x), u.y - (tgt.y - u.y), speed);
+        } else if (u.order.t === 'attack' || u.order.t === 'amove') {
+          this.chase(u, tgt, speed, air);
+        } else {
+          // idle: chase only within a leash of where it was told to stand
+          if (dist2(u, { x: u.anchorX, y: u.anchorY }) < 220 * 220) this.chase(u, tgt, speed, air);
+          else { u.path = this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY); u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 }; }
+        }
+      } else if (u.order.t === 'move' || u.order.t === 'amove') {
+        if (this.followPath(u, speed)) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; }
+      } else if (u.order.t === 'idle' && dist2(u, { x: u.anchorX, y: u.anchorY }) > 40 * 40 && !u.path.length) {
+        u.path = air ? [{ x: u.anchorX, y: u.anchorY }] : this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY);
+        u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 };
+      }
+    }
+
+    this.separate(units, blds);
+
+    // crates
+    for (const c of crates) {
+      for (const u of units) {
+        if (UNITS[u.kind].cls === 'air' || u.hp <= 0) continue;
+        const r = RULES.crateRadius + u.radius;
+        if (dist2(u, c) <= r * r) {
+          const pl = this.players[u.owner]; pl.supply += RULES.crateValue; pl.stats.crates++; pl.stats.supplyEarned += RULES.crateValue;
+          this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y });
+          this.ents.delete(c.id); break;
+        }
+      }
+    }
+    this.crateTimer++;
+    if (this.crateTimer >= RULES.crateEvery) { this.crateTimer = 0; if (crates.length < RULES.crateMax) this.spawnCrate(); }
+
+    // towers
+    for (const t of towers) this.towerStep(t, units);
+
+    // deaths
+    for (const e of [...this.ents.values()]) if ((e.type === 'unit' || e.type === 'bld') && e.hp <= 0) this.removeEnt(e, true);
+
+    this.checkWin(towers);
+    this.tick++;
+  }
+
+  // per-second income for a player, with upkeep and underdog rules applied
+  rates(pid: number) {
+    const pl = this.players[pid];
+    const held = this.players.map(() => 0);
+    let s = 0, p = 0;
+    for (const e of this.ents.values()) {
+      if (e.type === 'tower' && e.owner >= 0) held[e.owner]++;
+      if (e.owner !== pid) continue;
+      if (e.type === 'bld' && e.built) s += BLDS[e.kind].income || 0;
+      if (e.type === 'tower') { p += RULES.towerPower * e.value; s += RULES.towerSupply * e.value; }
+    }
+    const alive = this.players.filter(q => q.alive);
+    const minHeld = Math.min(...alive.map(q => held[q.id]));
+    const maxHeld = Math.max(...alive.map(q => held[q.id]));
+    let upkeep = false, underdog = false;
+    if (pl.pop > RULES.upkeepAbove) { s *= RULES.upkeepMul; upkeep = true; }
+    if (held[pid] === minHeld && minHeld < maxHeld) { s *= RULES.underdogMul; underdog = true; }
+    return { s, p, towers: held[pid], upkeep, underdog };
+  }
+
+  economy(towers: Ent[]) {
+    const totalMast = towers.reduce((a, t) => a + t.value, 0) || 1;
+    for (const pl of this.players) {
+      if (!pl.alive) continue;
+      const st = pl.stats;
+      st.bankSum += pl.supply; st.samples++;
+      st.mastShare += towers.filter(t => t.owner === pl.id).reduce((a, t) => a + t.value, 0) / totalMast;
+      for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pl.id && e.built && BLDS[e.kind].trains) { st.prodTotal++; if (!e.queue.length) st.prodIdle++; }
+      const r = this.rates(pl.id);
+      pl.towers = r.towers;
+      pl.supply += r.s; pl.power += r.p; pl.stats.supplyEarned += r.s;
+    }
+  }
+
+  towerStep(t: Ent, units: Ent[]) {
+    const r = RULES.towerRadius;
+    const present: number[] = this.players.map(() => 0);
+    for (const u of units) {
+      const d = UNITS[u.kind];
+      if (d.capMul <= 0 || u.hp <= 0) continue;
+      if (dist2(u, t) <= (r + u.radius) * (r + u.radius)) present[u.owner] = Math.max(present[u.owner], d.capMul);
+    }
+    const who = present.map((v, i) => (v > 0 ? i : -1)).filter(i => i >= 0);
+    if (who.length !== 1) return; // empty or contested: nothing moves
+    const p = who[0], rate = present[p];
+    if (t.owner === p) { t.capOwner = p; t.capProg = RULES.captureTicks; return; }
+    if (t.owner >= 0) {
+      // neutralise enemy tower first
+      t.capProg -= rate;
+      if (t.capProg <= 0) { const prev = t.owner; t.owner = -1; t.capOwner = -1; t.capProg = 0; this.events.push({ t: 'tower', owner: -1, prev, x: t.x, y: t.y }); }
+      return;
+    }
+    if (t.capOwner !== p) { t.capOwner = p; t.capProg = 0; }
+    t.capProg += rate;
+    if (t.capProg >= RULES.captureTicks) {
+      t.owner = p; t.capProg = RULES.captureTicks;
+      this.players[p].stats.towersTaken++;
+      this.events.push({ t: 'tower', owner: p, prev: -1, x: t.x, y: t.y });
+    }
+  }
+
+  separate(units: Ent[], blds: Ent[]) {
+    for (let i = 0; i < units.length; i++) {
+      const a = units[i]; if (a.hp <= 0) continue;
+      const aAir = UNITS[a.kind].cls === 'air';
+      for (let j = i + 1; j < units.length; j++) {
+        const b = units[j]; if (b.hp <= 0) continue;
+        if (aAir !== (UNITS[b.kind].cls === 'air')) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, rr = a.radius + b.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= rr * rr) continue;
+        const d = Math.sqrt(d2) || 0.01;
+        const push = (rr - d) / 2 * 0.5;
+        const nx = d2 ? dx / d : 1, ny = d2 ? dy / d : 0;
+        this.nudge(a, -nx * push, -ny * push, aAir); this.nudge(b, nx * push, ny * push, aAir);
+      }
+      if (!aAir) for (const b of blds) {
+        const dx = a.x - b.x, dy = a.y - b.y, rr = a.radius + b.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= rr * rr) continue;
+        const d = Math.sqrt(d2) || 0.01;
+        this.nudge(a, (dx / d) * (rr - d), (dy / d) * (rr - d), false);
+      }
+    }
+  }
+
+  nudge(u: Ent, dx: number, dy: number, air: boolean) {
+    const nx = u.x + dx, ny = u.y + dy;
+    if (air) { u.x = Math.max(0, Math.min(this.map.w, nx)); u.y = Math.max(0, Math.min(this.map.h, ny)); return; }
+    if (!this.grid.isBlockedAt(nx, u.y)) u.x = nx;
+    if (!this.grid.isBlockedAt(u.x, ny)) u.y = ny;
+  }
+
+  checkWin(towers: Ent[]) {
+    const alive = this.players.filter(p => p.alive);
+    if (this.sandbox) return;
+    if (alive.length === 1 && this.players.length > 1) { this.winner = alive[0].id; this.winReason = 'All enemy command bases destroyed'; }
+    const need = Math.ceil(towers.length * RULES.scoreWinShare);
+    for (const pl of alive) {
+      const n = towers.filter(t => t.owner === pl.id).length;
+      if (n >= need) { pl.holdT++; if (pl.holdT >= RULES.scoreWinTicks) { this.winner = pl.id; this.winReason = `Held ${need} of ${towers.length} signal masts for 3 minutes`; } }
+      else pl.holdT = 0;
+    }
+    if (this.winner >= 0) { const hq = this.get(this.players[this.winner].hq); this.events.push({ t: 'win', owner: this.winner, x: hq?.x || 0, y: hq?.y || 0 }); }
+  }
+
+  // checksum for desync detection in lockstep
+  hash() {
+    let h = 2166136261 >>> 0;
+    const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
+    mix(this.tick);
+    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); }
+    for (const p of this.players) { mix(p.supply); mix(p.power); }
+    return h >>> 0;
+  }
+}

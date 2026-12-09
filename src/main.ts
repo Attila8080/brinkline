@@ -1,0 +1,272 @@
+// Entry point: menus, HUD, the fixed-step loop.
+
+import { Game, RItem } from './game';
+import { Input } from './input';
+import { render, renderMinimap } from './render';
+import { TICK_HZ, RULES, TIERS, sec } from './data';
+import { AiLevel } from './ai';
+import { playMusic } from './assets';
+import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow } from './report';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+const cv = $<HTMLCanvasElement>('#cv');
+const ctx = cv.getContext('2d')!;
+const mini = $<HTMLCanvasElement>('#mini');
+const mctx = mini.getContext('2d')!;
+
+let game: Game | null = null;
+let lastLevel: AiLevel = 'normal';
+const input = new Input(cv, () => game);
+let dpr = 1;
+let debug = false;
+
+// ---------- layout ----------
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth, h = window.innerHeight;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const mw = Math.round(Math.min(200, Math.max(130, w * 0.18))), mh = Math.round(mw * 1760 / 2880);
+  mini.width = mw * dpr; mini.height = mh * dpr; mini.style.width = mw + 'px'; mini.style.height = mh + 'px';
+  if (game) { game.view = { w, h }; game.clampCam(); }
+  document.body.classList.toggle('portrait', h > w);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- menus ----------
+const overlays = ['#start', '#pause', '#over'];
+function show(id: string | null) {
+  for (const o of overlays) $(o).classList.toggle('show', o === id);
+  menuIdx = 0; focusMenu();
+}
+function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
+let menuIdx = 0;
+function menuButtons() { const o = openOverlay(); return o ? [...o.querySelectorAll<HTMLButtonElement>('button.mb')].filter(b => b.offsetParent) : []; }
+function focusMenu() {
+  const bs = menuButtons(); bs.forEach((b, i) => b.classList.toggle('focus', i === menuIdx));
+  if (bs[menuIdx] && game?.mode === 'gamepad') bs[menuIdx].focus({ preventScroll: true });
+}
+input.menuOpen = () => !!openOverlay();
+input.menuNav = d => { const n = menuButtons().length; if (!n) return; menuIdx = (menuIdx + d + n) % n; focusMenu(); };
+input.menuConfirm = () => menuButtons()[menuIdx]?.click();
+input.menuBack = () => { if ($('#pause').classList.contains('show')) resume(); };
+
+function start(level: AiLevel) {
+  lastLevel = level;
+  const prevMode = game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse');
+  game = new Game(level, (Date.now() & 0xffff) + 1);
+  game.mode = prevMode;
+  game.view = { w: window.innerWidth, h: window.innerHeight };
+  game.cam.zoom = game.defaultZoom(); game.clampCam();
+  radialKey = null;
+  show(null);
+  playMusic('main');
+}
+function resume() { if (game) game.paused = false; show(null); }
+
+document.querySelectorAll<HTMLButtonElement>('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start as AiLevel)));
+$('#b-resume').addEventListener('click', resume);
+$('#b-restart').addEventListener('click', () => start(lastLevel));
+$('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
+$('#b-quit').addEventListener('click', () => { game = null; show('#start'); });
+$('#b-again').addEventListener('click', () => start(lastLevel));
+$('#b-menu').addEventListener('click', () => { game = null; show('#start'); });
+document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => {
+  const p = b.closest('.panel')!.querySelector('.help') as HTMLElement; p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Hide controls' : 'Controls and rules';
+}));
+$('#btn-pause').addEventListener('click', () => game?.act({ a: 'pause' }));
+
+// touch buttons: fire on pointerdown so they feel instant on iPhone
+document.querySelectorAll<HTMLButtonElement>('[data-a]').forEach(b => {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (game) { game.act({ a: b.dataset.a as any }); } });
+});
+$('#target button').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'cancel' }); });
+
+// minimap: tap or drag to move the camera
+const miniJump = (e: PointerEvent) => {
+  if (!game) return; const r = mini.getBoundingClientRect(); const m = game.world.map;
+  const s = Math.min(r.width / m.w, r.height / m.h);
+  game.lookAt((e.clientX - r.left) / s, (e.clientY - r.top) / s);
+};
+mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerCapture(e.pointerId); miniJump(e); });
+mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') miniJump(e); });
+window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; });
+
+// ---------- HUD ----------
+const setText = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; };
+const fmt = (n: number) => Math.floor(n).toString();
+function hud() {
+  const g = game; if (!g) return;
+  const pl = g.pl; const r = g.world.rates(g.me);
+  setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
+  setText($('#r-pow'), `${fmt(pl.power)}`); setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s`);
+  setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
+  setText($('#r-tier'), `T${pl.tier}${pl.tierProg ? ' ' + Math.floor(100 * pl.tierProg / sec(TIERS[pl.tier + 1]!.time)) + '%' : ''}`);
+  const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
+  const foe = g.world.players[1 - g.me];
+  let mast = `${pl.towers}/${total}`;
+  if (pl.holdT > 0) mast += ` · win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / TICK_HZ)}s`;
+  else if (foe && foe.holdT > 0) mast += ` · enemy wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / TICK_HZ)}s`;
+  setText($('#r-mast'), mast);
+  $('#c-mast').classList.toggle('warn', !!foe && foe.holdT > 0);
+  $('#c-mast').title = `Hold ${need} of ${total} masts for 3 minutes to win`;
+  const t = Math.floor(g.world.tick / TICK_HZ);
+  setText($('#clock'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
+
+  // toasts
+  const now = performance.now();
+  g.toasts = g.toasts.filter(x => now - x.t < 3200);
+  const tt = g.toasts.map(x => x.text).join('\n');
+  const te = $('#toasts');
+  if (te.dataset.t !== tt) { te.dataset.t = tt; te.innerHTML = ''; for (const x of g.toasts) { const d = document.createElement('div'); d.textContent = x.text; te.appendChild(d); } }
+
+  // target mode banner
+  $('#target').classList.toggle('show', !!g.targetMode);
+  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? ': aim and press X' : g.mode === 'touch' ? ': tap the map' : ': click the map'));
+
+  // info line: radial item details, else selection summary
+  let info = g.selectionSummary();
+  if (g.radial) { const it = g.radial.items[g.radial.hi]; if (it) info = `${it.label}${it.sub ? ' (' + it.sub + ')' : ''}: ${it.enabled() ? (it.info || '') : (it.reason ? it.reason() : 'Not available')}`; }
+  setText($('#info'), info);
+  $('#info').classList.toggle('show', !!info);
+
+  document.body.dataset.mode = g.mode;
+  document.body.classList.toggle('has-sel', g.sel.size > 0);
+  drawRadial(g);
+
+  if (g.paused && !openOverlay()) show('#pause');
+  if (!g.paused && $('#pause').classList.contains('show')) show(null);
+  if (g.over && !$('#over').classList.contains('show')) gameOver(g);
+}
+
+function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+
+function gameOver(g: Game) {
+  const win = g.world.winner === g.me;
+  setText($('#over h2'), win ? 'Victory' : 'Defeat');
+  setText($('#over .why'), g.world.winReason);
+  const device = g.mainDevice() as Device;
+  const me0 = baseReport(g.world, g.me, g.selections, device);
+  const foe0 = baseReport(g.world, 1 - g.me, 0, 'ai');
+  const me = withRelative(me0, foe0), foe = withRelative(foe0, me0);
+  saveHistory({ at: new Date().toISOString(), level: g.level, result: win ? 'win' : 'loss', device, apm: Math.round(me.apm), abs: Math.round(me.absolute), absGrade: me.absGrade,
+    rel: Math.round(me.relative), relGrade: me.relGrade, minutes: +me.minutes.toFixed(1), cats: Object.fromEntries(me.cats.map(c => [c.key, Math.round(c.score)])) });
+
+  const box = $('#report'); box.innerHTML = '';
+  const top = el('div', 'grades');
+  const badge = (label: string, gr: string, sub: string) => { const d = el('div', 'grade'); d.append(el('b', 'g' + gr[0], gr), el('span', '', label), el('small', '', sub)); return d; };
+  top.append(badge('Absolute grade', me.absGrade, 'fixed targets, same for every player'), badge('Relative grade', me.relGrade, `vs ${g.level === 'passive' ? 'sandbox' : g.level} AI`));
+  const facts = el('div', 'facts');
+  for (const [k, v] of [['Played on', DEVICE_NAMES[device]], ['APM', String(Math.round(me.apm))], ['Length', `${Math.floor(me.minutes)}:${String(Math.round((me.minutes % 1) * 60)).padStart(2, '0')}`]]) { const f = el('div'); f.append(el('span', '', k), el('b', '', v)); facts.appendChild(f); }
+  top.appendChild(facts);
+  box.appendChild(top);
+
+  const cats = el('div', 'cats');
+  for (const c of me.cats) {
+    const row = el('div', 'cat');
+    const bar = el('i'); bar.style.width = Math.round(c.score) + '%';
+    const track = el('u'); track.appendChild(bar);
+    row.append(el('span', '', c.name), track, el('b', '', String(Math.round(c.score))), el('small', '', c.detail));
+    cats.appendChild(row);
+  }
+  box.appendChild(cats);
+  const sw = el('div', 'sw');
+  const list = (title: string, items: typeof me.cats, tips: boolean) => { const d = el('div'); d.appendChild(el('h3', '', title)); for (const c of items) { const p = el('p'); p.append(el('b', '', c.name + ': '), document.createTextNode(tips ? c.tip : c.detail)); d.appendChild(p); } return d; };
+  sw.append(list('Strengths', me.strengths, false), list('Work on', me.weaknesses, true));
+  box.appendChild(sw);
+  const ai = el('p', 'ai-line', `Freeholder AI: absolute ${foe.absGrade}, ${Math.round(foe.apm)} APM. Your relative grade compares you with this opponent, so it rises against weaker ones. The absolute grade is the one to track as you improve.`);
+  box.appendChild(ai);
+  const hist = loadHistory().filter(h => h.device === device);
+  if (hist.length > 1) {
+    const avg = (f: (h: HistoryRow) => number) => hist.reduce((a, h) => a + f(h), 0) / hist.length;
+    box.appendChild(el('p', 'ai-line', `On ${DEVICE_NAMES[device]} you average ${Math.round(avg(h => h.apm))} APM and an absolute score of ${Math.round(avg(h => h.abs))} (${grade(avg(h => h.abs))}) over ${hist.length} matches on this device.`));
+  }
+
+  const st = g.pl.stats;
+  $('#over .stats').innerHTML = '';
+  for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
+    const row = el('div'); row.append(el('span', '', k), el('b', '', String(v))); $('#over .stats').appendChild(row);
+  }
+  show('#over');
+}
+
+// ---------- radial menu (DOM, so touch, mouse and pad all use the same element) ----------
+let radialKey: any = null;
+function drawRadial(g: Game) {
+  const el = $('#radial');
+  const r = g.radial;
+  if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); radialKey = null; } return; }
+  const n = r.items.length;
+  const W = g.view.w, H = g.view.h;
+  const R = Math.max(70, Math.min(118, (Math.min(W, H) - 90) / 2 - 34));
+  if (radialKey !== r) {
+    radialKey = r; el.innerHTML = ''; el.classList.add('show');
+    const centre = document.createElement('div'); centre.className = 'rc';
+    const title = document.createElement('b'); title.textContent = r.title; centre.appendChild(title);
+    const hint = document.createElement('small'); hint.textContent = g.mode === 'gamepad' ? 'Stick to aim · A pick · B back' : g.mode === 'mouse' ? 'Click or press 1-' + n : 'Tap an option'; centre.appendChild(hint);
+    el.appendChild(centre);
+    r.items.forEach((it, i) => {
+      const b = document.createElement('button'); b.className = 'ri';
+      const a = (i / n) * Math.PI * 2;
+      b.style.left = `${Math.sin(a) * R}px`; b.style.top = `${-Math.cos(a) * R}px`;
+      const l = document.createElement('span'); l.className = 'l'; l.textContent = it.label;
+      const s = document.createElement('span'); s.className = 's';
+      const bd = document.createElement('i'); bd.className = 'bd';
+      const pr = document.createElement('u'); pr.className = 'pr';
+      const k = document.createElement('em'); k.textContent = String(i + 1);
+      b.append(l, s, bd, pr, k);
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); g.act({ a: 'radialPick', index: i }); });
+      b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && g.radial === r) r.hi = i; });
+      el.appendChild(b);
+    });
+    // tapping the dim backdrop closes it
+  }
+  // anchor: screen centre for the pad, otherwise near the thing that opened it
+  let cx = W / 2, cy = H / 2;
+  if (g.mode !== 'gamepad') { const s = g.w2s(r.wx, r.wy); cx = s.x; cy = s.y; }
+  const m = R + 46;
+  cx = Math.max(m, Math.min(W - m, cx)); cy = Math.max(m + 30, Math.min(H - m + 10, cy));
+  el.style.left = cx + 'px'; el.style.top = cy + 'px';
+  const btns = el.querySelectorAll<HTMLButtonElement>('.ri');
+  r.items.forEach((it: RItem, i) => {
+    const b = btns[i]; if (!b) return;
+    b.classList.toggle('off', !it.enabled());
+    b.classList.toggle('hi', i === r.hi && g.mode !== 'touch');
+    setText(b.querySelector('.s') as HTMLElement, it.sub || '');
+    setText(b.querySelector('.bd') as HTMLElement, it.badge ? it.badge() : '');
+    const p = it.progress ? it.progress() : 0;
+    (b.querySelector('.pr') as HTMLElement).style.width = p > 0 ? `${Math.min(100, p * 100)}%` : '0';
+  });
+}
+
+$('#radial-back').addEventListener('pointerdown', e => { e.preventDefault(); game?.closeRadial(); });
+
+// ---------- loop ----------
+let acc = 0, last = performance.now(), fps = 60, hudT = 0;
+function frame(now: number) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
+  input.update(dt);
+  const g = game;
+  if (g) {
+    if (!g.paused && !g.over && !openOverlay()) {
+      acc += dt;
+      let steps = 0;
+      while (acc >= 1 / TICK_HZ && steps++ < 8) { g.tick(); acc -= 1 / TICK_HZ; }
+    }
+    for (const f of g.fx) f.life -= dt * 60;
+    g.fx = g.fx.filter(f => f.life > 0);
+    render(ctx, g, Math.min(1, acc * TICK_HZ), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial }, dpr);
+    hudT -= dt;
+    if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
+    if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }
+    $('#radial-back').classList.toggle('show', !!g.radial && g.mode !== 'gamepad');
+  } else {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#14170f'; ctx.fillRect(0, 0, cv.width, cv.height);
+  }
+  requestAnimationFrame(frame);
+}
+show('#start');
+requestAnimationFrame(frame);
+(window as any).__game = () => game; // for automated tests

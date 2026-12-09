@@ -1,0 +1,151 @@
+// Map layout and grid pathfinding. One 1v1 map, point-mirrored so both starts are equal.
+
+export const CELL = 50;
+
+export interface MapDef {
+  name: string; w: number; h: number;
+  starts: { x: number; y: number }[];
+  sites: { x: number; y: number }[]; // expansion sites
+  towers: { x: number; y: number; value: number }[];
+  crateSpots: { x: number; y: number }[];
+  rocks: { x: number; y: number; w: number; h: number }[]; // rectangles in px
+}
+
+function mirror(m: { w: number; h: number }, p: { x: number; y: number }) { return { x: m.w - p.x, y: m.h - p.y }; }
+
+export function makeMap(): MapDef {
+  const w = 3600, h = 2200;
+  const base = { w, h };
+  const half = {
+    starts: [{ x: 380, y: 1100 }],
+    sites: [{ x: 650, y: 1850 }],
+    towers: [{ x: 1150, y: 520, value: 1 }, { x: 1250, y: 1720, value: 1 }],
+    crateSpots: [{ x: 900, y: 1100 }, { x: 1500, y: 300 }, { x: 1600, y: 1400 }, { x: 600, y: 300 }, { x: 1700, y: 2000 }],
+    rocks: [
+      { x: 750, y: 650, w: 150, h: 300 }, { x: 750, y: 1350, w: 200, h: 150 },
+      { x: 1450, y: 800, w: 300, h: 100 }, { x: 1550, y: 1550, w: 100, h: 300 },
+      { x: 1050, y: 0, w: 100, h: 250 }, { x: 2000, y: 1100, w: 100, h: 150 },
+    ],
+  };
+  // the layout above is drawn at full size; K shrinks it (0.8 = about 35% less area) so fights happen sooner
+  const K = 0.8;
+  const sc = <T extends Record<string, number>>(o: T): T => { const r: any = { ...o }; for (const k of ['x', 'y', 'w', 'h']) if (k in r) r[k] = Math.round(r[k] * K); return r; };
+  half.starts = half.starts.map(sc); half.sites = half.sites.map(sc); half.towers = half.towers.map(sc); half.crateSpots = half.crateSpots.map(sc); half.rocks = half.rocks.map(sc);
+  Object.assign(base, sc(base));
+  const m: MapDef = { name: 'Fault Line', w: base.w, h: base.h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
+  m.starts = [half.starts[0], mirror(base, half.starts[0])];
+  m.sites = [half.sites[0], mirror(base, half.sites[0])];
+  for (const t of half.towers) { m.towers.push(t, { ...mirror(base, t), value: t.value }); }
+  m.towers.push({ x: base.w / 2, y: base.h / 2, value: 2 }); // centre tower is worth double
+  for (const c of half.crateSpots) m.crateSpots.push(c, mirror(base, c));
+  for (const r of half.rocks) { m.rocks.push(r, { x: base.w - r.x - r.w, y: base.h - r.y - r.h, w: r.w, h: r.h }); }
+  return m;
+}
+
+export class Grid {
+  cols: number; rows: number; blocked: Uint8Array;
+  constructor(public map: MapDef) {
+    this.cols = Math.ceil(map.w / CELL); this.rows = Math.ceil(map.h / CELL);
+    this.blocked = new Uint8Array(this.cols * this.rows);
+    for (const r of map.rocks) {
+      for (let cy = Math.floor(r.y / CELL); cy < Math.ceil((r.y + r.h) / CELL); cy++)
+        for (let cx = Math.floor(r.x / CELL); cx < Math.ceil((r.x + r.w) / CELL); cx++)
+          if (cx >= 0 && cy >= 0 && cx < this.cols && cy < this.rows) this.blocked[cy * this.cols + cx] = 1;
+    }
+  }
+  cellOf(x: number, y: number) {
+    const cx = Math.min(this.cols - 1, Math.max(0, Math.floor(x / CELL)));
+    const cy = Math.min(this.rows - 1, Math.max(0, Math.floor(y / CELL)));
+    return cy * this.cols + cx;
+  }
+  isBlockedAt(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) return true;
+    return this.blocked[this.cellOf(x, y)] === 1;
+  }
+  // nearest open cell centre to a point (BFS ring search)
+  nearestOpen(x: number, y: number) {
+    if (!this.isBlockedAt(x, y)) return { x, y };
+    const c0 = this.cellOf(x, y), cx0 = c0 % this.cols, cy0 = Math.floor(c0 / this.cols);
+    for (let r = 1; r < 20; r++) {
+      let best = -1, bd = 1e18;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const cx = cx0 + dx, cy = cy0 + dy;
+        if (cx < 0 || cy < 0 || cx >= this.cols || cy >= this.rows) continue;
+        const i = cy * this.cols + cx;
+        if (this.blocked[i]) continue;
+        const px = cx * CELL + CELL / 2, py = cy * CELL + CELL / 2;
+        const d = (px - x) * (px - x) + (py - y) * (py - y);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0) return { x: (best % this.cols) * CELL + CELL / 2, y: Math.floor(best / this.cols) * CELL + CELL / 2 };
+    }
+    return { x, y };
+  }
+  lineClear(x0: number, y0: number, x1: number, y1: number) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const steps = Math.ceil(len / (CELL / 3));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (this.isBlockedAt(x0 + dx * t, y0 + dy * t)) return false;
+    }
+    return true;
+  }
+  // A* with 8 directions, integer costs, deterministic tie-breaking by cell index.
+  findPath(sx: number, sy: number, tx: number, ty: number): { x: number; y: number }[] {
+    const goal = this.nearestOpen(tx, ty);
+    if (this.lineClear(sx, sy, goal.x, goal.y)) return [goal];
+    const start = this.cellOf(sx, sy), end = this.cellOf(goal.x, goal.y);
+    const n = this.cols * this.rows;
+    const g = new Int32Array(n).fill(0x3fffffff);
+    const came = new Int32Array(n).fill(-1);
+    const closed = new Uint8Array(n);
+    const heap: number[] = []; const hf: number[] = [];
+    const ecx = end % this.cols, ecy = Math.floor(end / this.cols);
+    const h = (i: number) => { const dx = Math.abs(i % this.cols - ecx), dy = Math.abs(Math.floor(i / this.cols) - ecy); return 10 * (dx + dy) - 6 * Math.min(dx, dy); };
+    const push = (i: number, f: number) => {
+      heap.push(i); hf.push(f); let k = heap.length - 1;
+      while (k > 0) { const p = (k - 1) >> 1; if (hf[p] < hf[k] || (hf[p] === hf[k] && heap[p] < heap[k])) break; [heap[p], heap[k]] = [heap[k], heap[p]]; [hf[p], hf[k]] = [hf[k], hf[p]]; k = p; }
+    };
+    const pop = () => {
+      const top = heap[0]; const li = heap.pop()!, lf = hf.pop()!;
+      if (heap.length) { heap[0] = li; hf[0] = lf; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k;
+        if (l < heap.length && (hf[l] < hf[m] || (hf[l] === hf[m] && heap[l] < heap[m]))) m = l;
+        if (r < heap.length && (hf[r] < hf[m] || (hf[r] === hf[m] && heap[r] < heap[m]))) m = r;
+        if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; [hf[m], hf[k]] = [hf[k], hf[m]]; k = m; } }
+      return top;
+    };
+    g[start] = 0; push(start, h(start));
+    const dirs = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
+    let found = false, iter = 0;
+    while (heap.length && iter++ < 6000) {
+      const cur = pop();
+      if (closed[cur]) continue; closed[cur] = 1;
+      if (cur === end) { found = true; break; }
+      const cx = cur % this.cols, cy = Math.floor(cur / this.cols);
+      for (const [dx, dy, cost] of dirs) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= this.cols || ny >= this.rows) continue;
+        const ni = ny * this.cols + nx;
+        if (this.blocked[ni] || closed[ni]) continue;
+        if (dx && dy && (this.blocked[cy * this.cols + nx] || this.blocked[ny * this.cols + cx])) continue; // no corner cutting
+        const ng = g[cur] + cost;
+        if (ng < g[ni]) { g[ni] = ng; came[ni] = cur; push(ni, ng + h(ni)); }
+      }
+    }
+    if (!found) return [goal];
+    const cells: number[] = []; for (let c = end; c !== -1 && c !== start; c = came[c]) cells.push(c);
+    cells.reverse();
+    const pts = cells.map(c => ({ x: (c % this.cols) * CELL + CELL / 2, y: Math.floor(c / this.cols) * CELL + CELL / 2 }));
+    pts[pts.length - 1] = goal;
+    // string-pull smoothing
+    const out: { x: number; y: number }[] = []; let ax = sx, ay = sy, i = 0;
+    while (i < pts.length) {
+      let j = pts.length - 1;
+      while (j > i && !this.lineClear(ax, ay, pts[j].x, pts[j].y)) j--;
+      out.push(pts[j]); ax = pts[j].x; ay = pts[j].y; i = j + 1;
+    }
+    return out;
+  }
+}

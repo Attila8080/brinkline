@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Brinkline prototype</title>
+<meta name="claude:search" content="Brinkline is a prototype real-time strategy game drawn with coloured shapes. You build structures in base slots, capture signal masts for income, and fight an AI opponent with infantry, vehicles and air units that counter each other. It plays with touch, keyboard and mouse, or an Xbox controller, in the style of console RTS games.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: field command console, terse and military, readable on a phone and a TV.
+   IDEA: a tactical map table under a cracked power grid; the HUD is the commander's slate.
+   PICTURE: the live battlefield fills the screen; menus are slates laid over it.
+   COLOUR and TYPE: charcoal-olive ground, cobalt for you, rust-orange for the enemy, amber for alerts; Chakra Petch.
+   LAYOUT: resources top-left, clock top-right, minimap bottom-left, touch buttons bottom corners, radial at the thing you tapped. */
+:root{color-scheme:dark;--bg:#14170f;--panel:rgba(18,22,16,.86);--line:rgba(190,210,170,.22);--ink:#e8eadf;--dim:#9ea494;--me:#3b8cff;--foe:#ff6a3d;--amber:#ffd166;--ok:#9fffb0;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.4 "Chakra Petch",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+#cv{position:fixed;inset:0;display:block;touch-action:none}
+button{font:inherit;color:inherit}
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud>*{pointer-events:auto}
+#top{position:absolute;top:calc(6px + var(--sat));left:calc(8px + var(--sal));right:calc(8px + var(--sar));display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.res{display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 9px;display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+.chip small{color:var(--dim);font-size:13px}
+.chip .k{color:var(--dim);font-size:13px}
+.chip.warn{border-color:var(--amber);color:var(--amber)}
+.right{display:flex;gap:6px;align-items:center;pointer-events:auto;flex:none}
+.ks{display:none;color:var(--dim);font-size:12px}
+@media(max-width:620px){.chip{padding:2px 6px;gap:4px;font-size:13px}.chip .k{display:none}.ks{display:inline}.chip small{font-size:11px}.res{gap:4px}#toasts,#target{top:calc(76px + var(--sat))}}
+#btn-pause{width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:700;cursor:pointer}
+#toasts{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(560px,90vw)}
+#toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}
+#target{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:#3a3010;border:1px solid var(--amber);border-radius:8px;padding:6px 8px 6px 14px;color:var(--amber);font-weight:700}
+#target.show{display:flex}
+#target button{background:transparent;border:1px solid var(--amber);color:var(--amber);border-radius:6px;min-height:36px;padding:0 12px}
+#info{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sab));max-width:min(620px,58vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-size:14px;text-align:center;display:none;pointer-events:none}
+#info.show{display:block}
+#mini{position:absolute;left:calc(8px + var(--sal));bottom:calc(8px + var(--sab));border:1px solid var(--line);border-radius:4px;touch-action:none;cursor:pointer}
+.touch,.pad,.keys{display:none}
+body[data-mode=touch] .touch{display:grid}
+body[data-mode=gamepad] .pad{display:block}
+body[data-mode=mouse] .keys{display:block}
+#tright{position:absolute;right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));grid-template-columns:repeat(3,58px);gap:6px}
+#tleft{position:absolute;left:calc(8px + var(--sal));bottom:calc(100px + var(--sab) + 12vw * 0);grid-template-columns:repeat(2,58px);gap:6px}
+.tb{height:48px;border-radius:10px;background:rgba(20,26,18,.82);border:1px solid var(--line);font-size:13px;font-weight:700;line-height:1.05;touch-action:none;padding:0 2px}
+.tb small{display:block;font-size:10px;color:var(--dim);font-weight:500}
+.tb:active{background:#2b3a22}
+body:not(.has-sel) .needsel{opacity:.45}
+.pad,.keys{position:absolute;right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:12px;color:var(--dim);max-width:340px;text-align:right}
+.pad b,.keys b{color:var(--ink)}
+#radial-back{position:fixed;inset:0;background:rgba(0,0,0,.28);display:none}
+#radial-back.show{display:block}
+#radial{position:absolute;width:0;height:0;display:none}
+#radial.show{display:block}
+.rc{position:absolute;transform:translate(-50%,-50%);width:118px;text-align:center;pointer-events:none;background:rgba(10,12,8,.9);border:1px solid var(--line);border-radius:50%;aspect-ratio:1;display:flex;flex-direction:column;justify-content:center;padding:10px}
+.rc b{font-size:13px;line-height:1.1}.rc small{font-size:10px;color:var(--dim);margin-top:4px}
+.ri{position:absolute;transform:translate(-50%,-50%);width:86px;height:58px;border-radius:12px;background:rgba(22,30,20,.95);border:1.5px solid #5d7a52;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 4px;overflow:hidden;touch-action:none}
+.ri .l{font-size:13px;font-weight:700;line-height:1.05;text-align:center}
+.ri .s{font-size:11px;color:var(--amber);white-space:nowrap}
+.ri .bd{position:absolute;top:2px;right:4px;font-style:normal;font-size:10px;color:var(--ok);font-weight:700}
+.ri em{position:absolute;top:2px;left:5px;font-style:normal;font-size:9px;color:var(--dim);display:none}
+body[data-mode=mouse] .ri em{display:block}
+.ri .pr{position:absolute;left:0;bottom:0;height:4px;background:var(--ok);width:0;text-decoration:none}
+.ri.off{border-color:#4a4a44;background:rgba(26,28,24,.97)}
+.ri.off .l,.ri.off .s,.ri.off .bd{opacity:.45}
+.ri.hi{border-color:var(--ok);box-shadow:0 0 0 3px rgba(159,255,176,.35);background:#24361f}
+@media (hover:hover){.ri:hover{border-color:var(--ok)}}
+/* overlays */
+.overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,rgba(59,140,255,.18),transparent 60%),radial-gradient(ellipse at 80% 90%,rgba(255,106,61,.16),transparent 55%),rgba(12,14,10,.92);padding:calc(12px + var(--sat)) 12px calc(12px + var(--sab));overflow:auto;touch-action:pan-y}
+.overlay.show{display:flex}
+.panel{width:min(760px,100%);max-height:100%;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:4px}
+h1{font-size:clamp(36px,7vw,56px);line-height:1;margin:0;letter-spacing:.04em}
+h1 span{color:var(--me)}
+h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
+.sub{color:var(--dim);margin:6px 0 16px}
+.mbs{display:flex;flex-wrap:wrap;gap:8px}
+.mb{min-height:48px;padding:0 18px;border-radius:8px;background:#1e2619;border:1.5px solid #4f6a45;font-weight:700;cursor:pointer;font-size:16px}
+.mb.primary{background:#173a6b;border-color:var(--me)}
+.mb.focus,.mb:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+.mb small{display:block;font-weight:500;font-size:11px;color:var(--dim)}
+.help{display:none;margin-top:16px}
+.help.open{display:block}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:700px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:rgba(24,30,20,.9);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
+.card h3{margin:0 0 6px;font-size:15px}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.card dt{color:var(--amber);white-space:nowrap}.card dd{margin:0}
+.rules{margin-top:10px}
+.rules p{margin:4px 0}
+.tri{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:700;margin:6px 0}
+.tri span{padding:2px 8px;border-radius:4px;background:#22301d}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin:12px 0 16px;max-width:420px}
+.stats div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:3px 0}
+.why{color:var(--dim);margin:0 0 10px}
+.grades{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin-bottom:12px}
+.grade{background:rgba(24,30,20,.9);border:1px solid var(--line);border-radius:8px;padding:8px 14px;display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;min-width:200px}
+.grade b{grid-row:span 2;font-size:40px;line-height:1;min-width:62px;text-align:center}
+.grade span{font-weight:700}.grade small{color:var(--dim);font-size:11px}
+.gS{color:#ffd166}.gA{color:#9fffb0}.gB{color:#7fb6ff}.gC{color:#e8eadf}.gD,.gE{color:#ff8a6a}
+.facts{display:flex;flex-direction:column;justify-content:center;gap:2px;font-size:13px}
+.facts div{display:flex;gap:8px}.facts span{color:var(--dim);min-width:72px}
+.cats{display:grid;gap:5px;margin-bottom:12px}
+.cat{display:grid;grid-template-columns:110px minmax(60px,1fr) 34px;column-gap:10px;align-items:center;font-size:13px}
+.cat u{height:8px;background:#23291e;border-radius:4px;overflow:hidden;text-decoration:none}.cat i{display:block;height:100%;background:var(--ok)}
+.cat b{text-align:right}.cat small{grid-column:2/4;color:var(--dim);font-size:11px;margin-top:-2px}
+.sw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
+@media(max-width:600px){.sw{grid-template-columns:minmax(0,1fr)}}
+.sw h3{margin:0 0 4px;font-size:14px}.sw p{margin:0 0 4px}
+.ai-line{color:var(--dim);font-size:12px;margin:8px 0 0}
+#rotate{display:none}
+body.portrait #rotate{display:block;color:var(--amber);margin:-8px 0 14px}
+body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
+@media (max-height:430px){#tright{grid-template-columns:repeat(3,54px)}.tb{height:42px}#tleft{bottom:calc(92px + var(--sab))}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-mode="touch">
+<canvas id="cv"></canvas>
+<div id="hud">
+  <div id="top">
+    <div class="res">
+      <div class="chip"><span class="k">Supply</span><span class="ks">S</span><b id="r-sup">0</b><small id="r-sup-i"></small></div>
+      <div class="chip"><span class="k">Power</span><span class="ks">P</span><b id="r-pow">0</b><small id="r-pow-i"></small></div>
+      <div class="chip"><span class="k">Pop</span><span class="ks">Pop</span><b id="r-pop">0</b></div>
+      <div class="chip"><span class="k">Tier</span><span class="ks">T</span><b id="r-tier">1</b></div>
+      <div class="chip" id="c-mast"><span class="k">Masts</span><span class="ks">M</span><b id="r-mast">0</b></div>
+    </div>
+    <div class="right"><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
+  </div>
+  <div id="toasts"></div>
+  <div id="target"><span></span><button>Cancel</button></div>
+  <div id="info"></div>
+  <canvas id="mini"></canvas>
+  <div id="tleft" class="touch">
+    <button class="tb" data-a="home">Base<small>jump</small></button>
+    <button class="tb" data-a="alert">Alert<small>jump</small></button>
+  </div>
+  <div id="tright" class="touch">
+    <button class="tb" data-a="selectScreen">Screen<small>select</small></button>
+    <button class="tb" data-a="selectAll">All<small>units</small></button>
+    <button class="tb needsel" data-a="cycleType">Type<small>cycle</small></button>
+    <button class="tb needsel" data-a="ability">Ability</button>
+    <button class="tb needsel" data-a="stop">Stop</button>
+    <button class="tb" data-a="cancel">Clear</button>
+  </div>
+  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview</div>
+  <div id="radial-back"></div>
+  <div id="radial"></div>
+  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>Esc</b> back</div>
+</div>
+
+<div class="overlay" id="start"><div class="panel">
+  <h1>BRINK<span>LINE</span></h1>
+  <p class="sub">Prototype 0.2 · map "Fault Line" · you command the Cobalt Accord against a Freeholder AI. Capture signal masts, build up your base, and destroy their command base.</p>
+  <div class="mbs">
+    <button class="mb primary" data-start="easy">Play vs AI<small>easy</small></button>
+    <button class="mb" data-start="normal">Play vs AI<small>normal</small></button>
+    <button class="mb" data-start="hard">Play vs AI<small>hard</small></button>
+    <button class="mb" data-start="passive">Sandbox<small>passive AI, 5000 supply</small></button>
+    <button class="mb" data-help>Controls and rules</button>
+  </div>
+  <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
+  <div class="help scrollable">
+    <div class="cols">
+      <div class="card"><h3>Touch (phone)</h3><dl>
+        <dt>Tap unit</dt><dd>Select it</dd><dt>Double-tap</dt><dd>All of that type on screen</dd>
+        <dt>Hold + drag</dt><dd>Box select</dd><dt>Tap map</dt><dd>Move, or attack an enemy</dd>
+        <dt>Drag</dt><dd>Pan · pinch to zoom</dd><dt>Tap base</dt><dd>Build and train menu</dd>
+        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd></dl></div>
+      <div class="card"><h3>Xbox controller</h3><dl>
+        <dt>Left stick</dt><dd>Move cursor and camera</dd><dt>Right stick</dt><dd>Zoom (click: reset)</dd>
+        <dt>A</dt><dd>Select · hold to paint · on a base opens the radial</dd><dt>X</dt><dd>Move or attack at cursor</dd>
+        <dt>Y</dt><dd>Unit ability</dd><dt>B</dt><dd>Back / deselect</dd><dt>RB / LB</dt><dd>All on screen / all units</dd>
+        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers (later)</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd>
+        <dt>View / Menu</dt><dd>Overview / pause</dd></dl></div>
+      <div class="card"><h3>Keyboard + mouse</h3><dl>
+        <dt>Left click</dt><dd>Select · drag for box · Shift adds</dd><dt>Right click</dt><dd>Move or attack</dd>
+        <dt>WASD</dt><dd>Pan · wheel zooms</dd><dt>Q / E</dt><dd>Screen / all units</dd><dt>Tab</dt><dd>Cycle type</dd>
+        <dt>F</dt><dd>Ability · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
+        <dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd></dl></div>
+    </div>
+    <div class="card rules">
+      <h3>How it works</h3>
+      <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
+      <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
+      <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
+      <p><b>Win</b> by destroying the enemy command base, or by holding 3 of 5 masts for 3 minutes. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
+      <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
+    </div>
+  </div>
+</div></div>
+
+<div class="overlay" id="pause"><div class="panel">
+  <h2>Paused</h2>
+  <div class="mbs">
+    <button class="mb primary" id="b-resume">Resume</button>
+    <button class="mb" id="b-restart">Restart match</button>
+    <button class="mb" id="b-surrender">Surrender<small>end match, see report</small></button>
+    <button class="mb" id="b-quit">Main menu</button>
+  </div>
+</div></div>
+
+<div class="overlay" id="over"><div class="panel scrollable">
+  <h2>Victory</h2>
+  <p class="why"></p>
+  <div id="report"></div>
+  <div class="stats"></div>
+  <div class="mbs">
+    <button class="mb primary" id="b-again">Play again</button>
+    <button class="mb" id="b-menu">Main menu</button>
+  </div>
+</div></div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

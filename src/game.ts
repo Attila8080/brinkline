@@ -1,0 +1,524 @@
+// Client side of the game: the lockstep command session, camera, selection, radial menus,
+// and the one Action layer that touch, mouse+keyboard and controller all feed into.
+
+import { World, Command, Cmd, Ent, SimEvent } from './sim';
+import { makeMap } from './map';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, sec } from './data';
+import { AI, AiLevel } from './ai';
+import { sfx } from './assets';
+
+// ---------- Lockstep-ready command session ----------
+// Commands are stamped for a future tick (now + inputDelay) and executed by every peer on that
+// tick. Single player runs it locally; a WebSocket relay only has to forward Cmd objects.
+export interface Transport { send(c: Cmd): void; onReceive?: (c: Cmd) => void }
+
+export class Session {
+  pending = new Map<number, Cmd[]>();
+  log: Cmd[] = []; // full command log: enough to replay a match
+  transport: Transport | null = null;
+  constructor(public world: World) {}
+  submit(player: number, c: Command) {
+    const cmd: Cmd = { tick: this.world.tick + RULES.inputDelay, player, c };
+    this.receive(cmd);
+    this.transport?.send(cmd);
+  }
+  receive(cmd: Cmd) {
+    const list = this.pending.get(cmd.tick) || [];
+    list.push(cmd); this.pending.set(cmd.tick, list);
+  }
+  step() {
+    const list = (this.pending.get(this.world.tick) || []).sort((a, b) => a.player - b.player); // stable: per player in issue order
+    this.pending.delete(this.world.tick);
+    this.log.push(...list);
+    this.world.step(list);
+    return this.world.events;
+  }
+}
+
+// ---------- Actions: the shared vocabulary of every input device ----------
+export type Action =
+  | { a: 'pick'; x: number; y: number; add?: boolean; clearOnEmpty?: boolean }
+  | { a: 'pickType'; x: number; y: number }
+  | { a: 'box'; x0: number; y0: number; x1: number; y1: number; add?: boolean }
+  | { a: 'paint'; x: number; y: number; r: number }
+  | { a: 'command'; x: number; y: number }
+  | { a: 'tap'; x: number; y: number } // touch: pick or command depending on what is under the finger
+  | { a: 'selectScreen' } | { a: 'selectAll' } | { a: 'cycleType' } | { a: 'ability' } | { a: 'cancel' } | { a: 'stop' }
+  | { a: 'home' } | { a: 'alert' } | { a: 'cycleBase' } | { a: 'cycleArmy' }
+  | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
+  | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' }
+  | { a: 'powers' } | { a: 'pause' } | { a: 'overview' };
+
+export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
+export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null }
+
+export type InputMode = 'touch' | 'mouse' | 'gamepad';
+
+export interface Fx { t: 'shot' | 'boom' | 'ring' | 'text'; x: number; y: number; x2: number; y2: number; life: number; max: number; color: string; cls?: string; text?: string }
+
+export class Game {
+  world: World; session: Session; ai: AI | null; me = 0;
+  cam = { x: 0, y: 0, zoom: 0.7 };
+  view = { w: 800, h: 600 };
+  sel = new Set<number>();
+  selBld = 0; // selected building / site id
+  cycleSet: number[] = []; cycleIdx = -1;
+  radial: Radial | null = null;
+  targetMode: null | { label: string; run: (x: number, y: number) => void } = null;
+  mode: InputMode = 'touch';
+  fx: Fx[] = [];
+  toasts: { text: string; t: number }[] = [];
+  lastAlert: { x: number; y: number } | null = null;
+  lastAttackToast = -1e9;
+  baseCycle = 0; armyCycle = 0;
+  prevPos = new Map<number, { x: number; y: number }>();
+  paused = false; over = false;
+  overviewPrev: { x: number; y: number; zoom: number } | null = null;
+  level: AiLevel;
+  onChange: () => void = () => {};
+  selections = 0; // selection actions, part of APM
+  deviceUse: Record<InputMode, number> = { touch: 0, mouse: 0, gamepad: 0 };
+  mainDevice(): InputMode { return (Object.entries(this.deviceUse).sort((a, b) => b[1] - a[1])[0][0]) as InputMode; }
+
+  constructor(level: AiLevel, seed: number) {
+    this.level = level;
+    const map = makeMap();
+    this.world = new World(map, 2, seed, [TEAM_NAMES[0], TEAM_NAMES[1]]);
+    this.session = new Session(this.world);
+    this.ai = new AI(1, level, seed ^ 0x5eed);
+    if (level === 'passive') {
+      this.world.sandbox = true;
+      this.world.players[0].supply = 5000; this.world.players[0].power = 2000;
+    }
+    const hq = this.world.get(this.world.players[this.me].hq)!;
+    this.cam.x = hq.x + 300; this.cam.y = hq.y;
+  }
+
+  get pl() { return this.world.players[this.me]; }
+  issue(c: Command) { this.session.submit(this.me, c); }
+
+  // ----- simulation tick (called at TICK_HZ) -----
+  tick() {
+    if (this.paused || this.over) return;
+    if (this.ai) for (const c of this.ai.update(this.world)) this.session.submit(this.ai.me, c);
+    this.prevPos.clear();
+    for (const e of this.world.ents.values()) if (e.type === 'unit') this.prevPos.set(e.id, { x: e.x, y: e.y });
+    const ev = this.session.step();
+    this.handleEvents(ev);
+    for (const id of [...this.sel]) if (!this.world.get(id)) this.sel.delete(id);
+    if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
+    if (this.world.winner >= 0 && !this.over) { this.over = true; sfx(this.world.winner === this.me ? 'win' : 'lose'); }
+    if (this.world.tick % 4 === 0) this.onChange();
+  }
+
+  handleEvents(ev: SimEvent[]) {
+    const col = (o: number) => (o >= 0 ? ['#7fb6ff', '#ffa07f'][o] || '#fff' : '#ddd');
+    for (const e of ev) {
+      switch (e.t) {
+        case 'shot':
+          this.fx.push({ t: 'shot', x: e.x, y: e.y, x2: e.x2!, y2: e.y2!, life: 5, max: 5, color: col(e.owner), cls: e.cls });
+          if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4);
+          break;
+        case 'boom': this.fx.push({ t: 'boom', x: e.x, y: e.y, x2: e.x2 || 40, y2: 0, life: 10, max: 10, color: '#ffcf6a' }); if (this.onScreen(e.x, e.y)) sfx('boom', 0.6); break;
+        case 'death':
+          this.fx.push({ t: 'boom', x: e.x, y: e.y, x2: e.cls === 'bld' ? 70 : 26, y2: 0, life: 14, max: 14, color: '#ff8a3d' });
+          if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, 0.6);
+          break;
+        case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); this.lastAlert = { x: e.x, y: e.y }; } break;
+        case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
+        case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked`); sfx('tier_up'); } break;
+        case 'crate': this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 30, max: 30, color: '#ffe066', text: `+${RULES.crateValue}` }); if (e.owner === this.me) sfx('crate'); break;
+        case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
+        case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
+        case 'tower':
+          if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
+          else if (e.prev === this.me) { this.toast('Signal mast lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (e.owner >= 0) this.toast('Enemy took a signal mast');
+          break;
+        case 'attacked':
+          if (e.owner === this.me) {
+            this.lastAlert = { x: e.x, y: e.y };
+            if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; this.toast('Base under attack'); sfx('under_attack'); }
+          }
+          break;
+      }
+    }
+  }
+
+  toast(text: string) {
+    const same = this.toasts.find(t => t.text === text);
+    if (same) { same.t = performance.now(); return; }
+    this.toasts.push({ text, t: performance.now() }); if (this.toasts.length > 3) this.toasts.shift();
+  }
+
+  // ----- camera helpers -----
+  w2s(x: number, y: number) { return { x: (x - this.cam.x) * this.cam.zoom + this.view.w / 2, y: (y - this.cam.y) * this.cam.zoom + this.view.h / 2 }; }
+  s2w(x: number, y: number) { return { x: (x - this.view.w / 2) / this.cam.zoom + this.cam.x, y: (y - this.view.h / 2) / this.cam.zoom + this.cam.y }; }
+  onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
+  // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
+  minZoom() { const m = this.world.map; return Math.max(this.view.w / (m.w * 0.55), this.view.h / (m.h * 0.7)); }
+  clampCam() {
+    // the camera centre may reach every point of the map, so a centre-screen cursor (controller) can touch everything
+    const m = this.world.map; this.cam.zoom = Math.max(this.minZoom(), Math.min(2, this.cam.zoom));
+    this.cam.x = Math.max(0, Math.min(m.w, this.cam.x));
+    this.cam.y = Math.max(0, Math.min(m.h, this.cam.y));
+  }
+  lookAt(x: number, y: number) { this.cam.x = x; this.cam.y = y; this.clampCam(); }
+
+  // entity under a world point; tolerance is in screen pixels so it stays finger-sized when zoomed out
+  entityAt(x: number, y: number, tolPx = 22): Ent | null {
+    const tol = tolPx / this.cam.zoom;
+    let best: Ent | null = null, bs = 1e18;
+    for (const e of this.world.ents.values()) {
+      const r = e.radius + tol;
+      const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      if (d > r * r) continue;
+      // own units win ties, then anything closer
+      const score = d - (e.type === 'unit' ? 1e5 : 0);
+      if (score < bs) { bs = score; best = e; }
+    }
+    return best;
+  }
+  emptySlotAt(x: number, y: number, tolPx = 22) {
+    const tol = 24 + tolPx / this.cam.zoom;
+    for (const b of this.world.ents.values()) {
+      if (b.type !== 'bld' || b.owner !== this.me || !b.slots.length || !b.built) continue;
+      for (let i = 0; i < b.slots.length; i++) {
+        if (b.slots[i]) continue;
+        const p = this.world.slotPos(b, i);
+        if ((p.x - x) ** 2 + (p.y - y) ** 2 < tol * tol) return { base: b, slot: i };
+      }
+    }
+    return null;
+  }
+
+  ownUnits() { return [...this.world.ents.values()].filter(e => e.type === 'unit' && e.owner === this.me); }
+  setSel(ids: number[], add = false) {
+    if (!add) this.sel.clear();
+    for (const i of ids) this.sel.add(i);
+    this.selBld = 0; this.radial = null; this.cycleSet = []; this.cycleIdx = -1;
+    if (ids.length) sfx('ui_select');
+  }
+
+  // ----- the action dispatcher -----
+  act(ac: Action) {
+    if (this.over && ac.a !== 'pause') return;
+    if (ac.a !== 'pan' && ac.a !== 'zoom' && ac.a !== 'radialDir' && ac.a !== 'paint') this.deviceUse[this.mode]++;
+    if (['pickType', 'box', 'selectScreen', 'selectAll', 'cycleType'].includes(ac.a)) this.selections++;
+    if (this.targetMode && (ac.a === 'pick' || ac.a === 'command' || ac.a === 'tap')) {
+      const tm = this.targetMode; this.targetMode = null; tm.run(ac.x, ac.y); this.onChange(); return;
+    }
+    switch (ac.a) {
+      case 'tap': {
+        if (this.radial) { this.closeRadial(); return; }
+        const e = this.entityAt(ac.x, ac.y, 26);
+        if (e && ((e.owner === this.me && (e.type === 'unit' || e.type === 'bld')) || e.type === 'site')) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
+        if (this.sel.size) { this.act({ a: 'command', x: ac.x, y: ac.y }); return; }
+        if (this.emptySlotAt(ac.x, ac.y)) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
+        this.selBld = 0;
+        if (e) this.inspect(e);
+        break;
+      }
+      case 'pick': {
+        if (this.radial) this.closeRadial();
+        const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 34 : 22);
+        if (e && e.type === 'unit' && e.owner === this.me) {
+          this.selections++;
+          if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add);
+        } else if (e && e.type === 'bld' && e.owner === this.me) {
+          this.selections++; this.sel.clear(); this.selBld = e.id; this.openRadialFor(e);
+        } else if (e && e.type === 'site') {
+          this.sel.clear(); this.selBld = e.id; this.openRadialFor(e);
+        } else {
+          const slot = this.emptySlotAt(ac.x, ac.y);
+          if (slot) { this.sel.clear(); this.selBld = slot.base.id; this.radial = this.buildRadial(slot.base, slot.slot, null); sfx('ui_radial'); }
+          else if (ac.clearOnEmpty) { this.sel.clear(); this.selBld = 0; }
+          else if (e) this.inspect(e);
+        }
+        break;
+      }
+      case 'pickType': {
+        const e = this.entityAt(ac.x, ac.y);
+        if (!e || e.type !== 'unit' || e.owner !== this.me) return;
+        this.setSel(this.ownUnits().filter(u => u.kind === e.kind && this.onScreen(u.x, u.y)).map(u => u.id));
+        break;
+      }
+      case 'box': {
+        const x0 = Math.min(ac.x0, ac.x1), x1 = Math.max(ac.x0, ac.x1), y0 = Math.min(ac.y0, ac.y1), y1 = Math.max(ac.y0, ac.y1);
+        const ids = this.ownUnits().filter(u => u.x + u.radius >= x0 && u.x - u.radius <= x1 && u.y + u.radius >= y0 && u.y - u.radius <= y1).map(u => u.id);
+        if (ids.length || !ac.add) this.setSel(ids, ac.add);
+        break;
+      }
+      case 'paint': {
+        const ids = this.ownUnits().filter(u => (u.x - ac.x) ** 2 + (u.y - ac.y) ** 2 < (ac.r + u.radius) ** 2 && !this.sel.has(u.id)).map(u => u.id);
+        if (ids.length) { this.selections++; this.deviceUse[this.mode]++; for (const i of ids) this.sel.add(i); this.selBld = 0; this.radial = null; sfx('ui_select'); }
+        break;
+      }
+      case 'command': {
+        if (this.radial) { this.closeRadial(); return; }
+        const ids = [...this.sel];
+        const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 30 : 18);
+        if (ids.length) {
+          if (e && (e.type === 'unit' || e.type === 'bld') && e.owner >= 0 && e.owner !== this.me) {
+            this.issue({ t: 'attack', ids, target: e.id });
+            this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#ff5a4a' });
+          } else {
+            this.issue({ t: 'move', ids, x: ac.x, y: ac.y });
+            this.fx.push({ t: 'ring', x: ac.x, y: ac.y, x2: 22, y2: 0, life: 14, max: 14, color: '#9fffb0' });
+          }
+          sfx('ui_command');
+        } else if (this.selBld) {
+          const b = this.world.get(this.selBld);
+          if (b && b.type === 'bld' && (b.kind === 'hq' || b.kind === 'outpost')) this.setRally(b, ac.x, ac.y);
+        }
+        break;
+      }
+      case 'selectScreen': {
+        const us = this.ownUnits().filter(u => this.onScreen(u.x, u.y));
+        this.setSel(us.map(u => u.id));
+        if (!us.length) this.toast('No units on screen');
+        break;
+      }
+      case 'selectAll': this.setSel(this.ownUnits().map(u => u.id)); break;
+      case 'cycleType': {
+        if (!this.cycleSet.length) this.cycleSet = [...this.sel];
+        const units = this.cycleSet.map(i => this.world.get(i)).filter((e): e is Ent => !!e);
+        const kinds = [...new Set(units.map(u => u.kind))];
+        if (kinds.length < 2) return;
+        this.cycleIdx = (this.cycleIdx + 1) % (kinds.length + 1);
+        this.sel = new Set(this.cycleIdx === kinds.length ? units.map(u => u.id) : units.filter(u => u.kind === kinds[this.cycleIdx]).map(u => u.id));
+        this.toast(this.cycleIdx === kinds.length ? 'Whole group' : UNITS[kinds[this.cycleIdx]].name + ' only');
+        break;
+      }
+      case 'ability': {
+        const ids = [...this.sel].filter(i => { const u = this.world.get(i); return u && u.abilCd <= 0; });
+        if (ids.length) this.issue({ t: 'ability', ids }); else if (this.sel.size) { this.toast('Ability recharging'); sfx('ui_error'); }
+        break;
+      }
+      case 'stop': if (this.sel.size) this.issue({ t: 'stop', ids: [...this.sel] }); break;
+      case 'cancel':
+        if (this.targetMode) { this.targetMode = null; break; }
+        if (this.radial) { this.radialBack(); break; }
+        this.sel.clear(); this.selBld = 0; this.cycleSet = [];
+        break;
+      case 'home': {
+        const hq = this.world.get(this.pl.hq);
+        if (hq) { this.lookAt(hq.x, hq.y); this.sel.clear(); this.selBld = hq.id; this.radial = null; }
+        break;
+      }
+      case 'alert': if (this.lastAlert) this.lookAt(this.lastAlert.x, this.lastAlert.y); else this.toast('No alerts yet'); break;
+      case 'cycleBase': {
+        const bases = [...this.world.ents.values()].filter(e => e.type === 'bld' && e.owner === this.me && (e.kind === 'hq' || e.kind === 'outpost'));
+        if (!bases.length) return;
+        const b = bases[this.baseCycle++ % bases.length];
+        this.lookAt(b.x, b.y); this.sel.clear(); this.selBld = b.id; this.openRadialFor(b);
+        break;
+      }
+      case 'cycleArmy': {
+        // jump between clusters of your units (simple grid clustering)
+        const us = this.sel.size ? [...this.sel].map(i => this.world.get(i)!).filter(Boolean) : this.ownUnits();
+        if (!us.length) return;
+        const cells = new Map<string, Ent[]>();
+        for (const u of us) { const k = Math.floor(u.x / 500) + ',' + Math.floor(u.y / 500); (cells.get(k) || cells.set(k, []).get(k)!).push(u); }
+        const groups = [...cells.values()].sort((a, b) => b.length - a.length);
+        const g = groups[this.armyCycle++ % groups.length];
+        this.lookAt(g.reduce((s, u) => s + u.x, 0) / g.length, g.reduce((s, u) => s + u.y, 0) / g.length);
+        break;
+      }
+      case 'radialPick': if (this.radial && this.radial.items[ac.index]) { this.radial.hi = ac.index; this.radialConfirm(); } break;
+      case 'radialDir': {
+        if (!this.radial) return;
+        const n = this.radial.items.length;
+        if (Math.hypot(ac.dx, ac.dy) < 0.5) return;
+        let ang = Math.atan2(ac.dx, -ac.dy); if (ang < 0) ang += Math.PI * 2; // 0 = up, clockwise
+        this.radial.hi = Math.round(ang / (Math.PI * 2 / n)) % n;
+        break;
+      }
+      case 'radialConfirm': this.radialConfirm(); break;
+      case 'radialBack': this.radialBack(); break;
+      case 'pan': this.cam.x += ac.dx; this.cam.y += ac.dy; this.clampCam(); break;
+      case 'zoom': {
+        const before = ac.sx !== undefined ? this.s2w(ac.sx, ac.sy!) : null;
+        this.cam.zoom *= ac.f; this.clampCam();
+        if (before) { const after = this.s2w(ac.sx!, ac.sy!); this.cam.x += before.x - after.x; this.cam.y += before.y - after.y; this.clampCam(); }
+        break;
+      }
+      case 'zoomReset': this.cam.zoom = this.defaultZoom(); this.clampCam(); break;
+      case 'overview':
+        if (this.overviewPrev) { Object.assign(this.cam, this.overviewPrev); this.overviewPrev = null; }
+        else { this.overviewPrev = { ...this.cam }; this.cam.zoom = this.minZoom(); this.cam.x = this.world.map.w / 2; this.cam.y = this.world.map.h / 2; }
+        this.clampCam();
+        break;
+      case 'powers': this.toast('Commander powers arrive in a later build'); break;
+      case 'pause': this.paused = !this.paused; break;
+    }
+    this.onChange();
+  }
+
+  surrender() { this.issue({ t: 'surrender' }); this.paused = false; }
+
+  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }
+
+  inspect(e: Ent) {
+    if (e.type === 'tower') this.toast(`Signal mast: +${RULES.towerPower * e.value} power, +${RULES.towerSupply * e.value} supply per second. Stand a unit next to it to capture.`);
+    else if (e.type === 'crate') this.toast(`Supply crate: drive any ground unit over it for +${RULES.crateValue}`);
+    else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`Enemy ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
+    else if (e.type === 'bld') this.toast(`Enemy ${BLDS[e.kind].name}`);
+  }
+
+  setRally(b: Ent, x: number, y: number) {
+    this.issue({ t: 'rally', base: b.id, x, y });
+    this.fx.push({ t: 'ring', x, y, x2: 26, y2: 0, life: 18, max: 18, color: '#ffe066' });
+    this.toast('Rally point set');
+  }
+
+  // ----- radial menus -----
+  closeRadial() { this.radial = null; this.onChange(); }
+  radialBack() { this.radial = this.radial?.parent || null; if (!this.radial) this.selBld = 0; }
+  radialConfirm() {
+    const r = this.radial; if (!r) return;
+    const it = r.items[r.hi]; if (!it) return;
+    if (!it.enabled()) { this.toast(it.reason ? it.reason() : 'Not available'); sfx('ui_error'); return; }
+    sfx('ui_radial');
+    it.run();
+    this.onChange();
+  }
+
+  openRadialFor(e: Ent) {
+    sfx('ui_radial');
+    if (e.type === 'site') { this.radial = this.siteRadial(e); return; }
+    if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
+    if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build')] }; return; }
+    if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); return; }
+    this.radial = null;
+    this.toast(`${BLDS[e.kind].name}${BLDS[e.kind].income ? `: +${BLDS[e.kind].income} supply per second` : ': shoots ground and air in range'}`);
+  }
+
+  cancelItem(b: Ent, label: string): RItem {
+    return { label, sub: 'refund', enabled: () => !!this.world.get(b.id), run: () => { this.issue({ t: 'cancel', bld: b.id }); this.closeRadial(); this.selBld = 0; } };
+  }
+
+  costText(s: number, p: number) { return p ? `${s} · ${p}⚡` : `${s}`; }
+  afford(s: number, p: number) { return this.pl.supply >= s && this.pl.power >= p; }
+  shortReason(s: number, p: number, tier = 1) {
+    if (tier > this.pl.tier) return `Needs tier ${tier}`;
+    if (this.pl.supply < s) return `Need ${Math.ceil(s - this.pl.supply)} more supply`;
+    if (this.pl.power < p) return `Need ${Math.ceil(p - this.pl.power)} more power (hold signal masts)`;
+    return 'Not available';
+  }
+
+  myBlds(kind: string) { return [...this.world.ents.values()].filter(e => e.type === 'bld' && e.owner === this.me && e.kind === kind && e.built); }
+
+  baseRadial(base: Ent): Radial {
+    const r: Radial = { title: BLDS[base.kind].name, wx: base.x, wy: base.y, hi: 0, parent: null, items: [] };
+    const free = () => base.slots.indexOf(0);
+    r.items.push({ label: 'Build', sub: `${base.slots.filter(s => !s).length} free slot(s)`, info: 'Pick a structure for the next free slot', enabled: () => free() >= 0,
+      reason: () => 'No free slots on this base', run: () => { this.radial = this.buildRadial(base, free(), r); } });
+    const groups: [string, string][] = [['Infantry', 'barracks'], ['Vehicles', 'garage'], ['Air', 'airpad']];
+    for (const [label, kind] of groups) {
+      r.items.push({ label, sub: BLDS[kind].name, info: `Train from your ${BLDS[kind].name}`, enabled: () => this.myBlds(kind).length > 0,
+        reason: () => `Build a ${BLDS[kind].name} first`, badge: () => { const q = this.myBlds(kind).reduce((s, b) => s + b.queue.length, 0); return q ? String(q) : ''; },
+        run: () => { this.radial = this.trainRadial(kind, null, r, base.x, base.y); } });
+    }
+    if (base.kind === 'hq') {
+      r.items.push({ label: 'Tech up', sub: '', info: 'Unlock the next tier of units and structures',
+        enabled: () => { const p = this.pl; if (p.tier >= 3 || p.tierProg > 0) return false; const t = TIERS[p.tier + 1]!; return this.afford(t.s, t.p); },
+        reason: () => { const p = this.pl; if (p.tier >= 3) return 'Max tier reached'; if (p.tierProg) return 'Already researching'; const t = TIERS[p.tier + 1]!; return this.shortReason(t.s, t.p); },
+        badge: () => this.pl.tier >= 3 ? 'T3' : this.pl.tierProg ? `${Math.floor(100 * this.pl.tierProg / sec(TIERS[this.pl.tier + 1]!.time))}%` : `T${this.pl.tier + 1}`,
+        progress: () => this.pl.tierProg ? this.pl.tierProg / sec(TIERS[this.pl.tier + 1]!.time) : 0,
+        run: () => { this.issue({ t: 'tier', base: base.id }); } });
+      // live sub-label
+      Object.defineProperty(r.items[r.items.length - 1], 'sub', { get: () => { const p = this.pl; if (p.tier >= 3) return 'Max'; const t = TIERS[p.tier + 1]!; return `Tier ${p.tier + 1}: ${this.costText(t.s, t.p)}`; } });
+    }
+    r.items.push({ label: 'Rally', sub: 'set point', info: 'Where new units gather. Tap or press X on the map.', enabled: () => true,
+      run: () => { this.radial = null; this.targetMode = { label: 'Choose rally point', run: (x, y) => this.setRally(base, x, y) }; } });
+    return r;
+  }
+
+  buildRadial(base: Ent, slot: number, parent: Radial | null): Radial {
+    const items: RItem[] = SLOT_BUILDS.map(k => {
+      const d = BLDS[k];
+      return {
+        label: d.name, sub: this.costText(d.s, d.p), info: bldInfo(k),
+        enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && !base.slots[slot],
+        reason: () => (base.slots[slot] ? 'Slot taken' : this.shortReason(d.s, d.p, d.tier)),
+        run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${d.name}`); },
+      };
+    });
+    return { title: `Build (slot ${slot + 1})`, items, wx: this.world.slotPos(base, slot).x, wy: this.world.slotPos(base, slot).y, hi: 0, parent };
+  }
+
+  trainRadial(kind: string, only: Ent | null, parent: Radial | null, wx: number, wy: number): Radial {
+    const pickBld = () => {
+      const list = only ? [only] : this.myBlds(kind);
+      return list.filter(b => this.world.get(b.id)).sort((a, b) => a.queue.length - b.queue.length || a.id - b.id)[0];
+    };
+    const items: RItem[] = BLDS[kind].trains!.map(k => {
+      const d = UNITS[k];
+      return {
+        label: d.name.replace(' (super unit)', ''), sub: this.costText(d.s, d.p), info: unitInfo(k),
+        enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && this.pl.pop + d.pop <= this.pl.popCap && !!pickBld() && pickBld()!.queue.length < 5 && !(d.unique && this.world.countUnits(this.me, k, true) > 0),
+        reason: () => {
+          if (d.tier > this.pl.tier) return `Needs tier ${d.tier}`;
+          if (d.unique && this.world.countUnits(this.me, k, true) > 0) return 'Only one at a time';
+          if (this.pl.pop + d.pop > this.pl.popCap) return 'Population cap reached';
+          if (pickBld() && pickBld()!.queue.length >= 5) return 'Queue full';
+          return this.shortReason(d.s, d.p);
+        },
+        badge: () => { const n = (only ? [only] : this.myBlds(kind)).reduce((s, b) => s + b.queue.filter(q => q === k).length, 0); return n ? '×' + n : ''; },
+        progress: () => { const b = (only ? [only] : this.myBlds(kind)).find(b => b.queue[0] === k); return b ? b.prodT / sec(d.time) : 0; },
+        run: () => { const b = pickBld(); if (b) this.issue({ t: 'train', bld: b.id, kind: k }); },
+      };
+    });
+    if (only) items.push(this.cancelItem(only, 'Cancel last'));
+    else items.push({ label: 'Cancel last', sub: 'refund', enabled: () => this.myBlds(kind).some(b => b.queue.length > 0),
+      run: () => { const b = this.myBlds(kind).filter(b => b.queue.length).sort((a, b) => b.queue.length - a.queue.length)[0]; if (b) this.issue({ t: 'cancel', bld: b.id }); } });
+    return { title: `Train: ${BLDS[kind].name}`, items, wx, wy, hi: 0, parent };
+  }
+
+  siteRadial(site: Ent): Radial {
+    const d = BLDS.outpost;
+    const near = () => this.ownUnits().some(u => (u.x - site.x) ** 2 + (u.y - site.y) ** 2 < 260 * 260);
+    return { title: 'Expansion site', wx: site.x, wy: site.y, hi: 0, parent: null, items: [
+      { label: 'Build outpost', sub: this.costText(d.s, 0), info: `Adds ${RULES.outpostSlots} build slots and +${d.income} supply/s. Needs one of your units nearby.`,
+        enabled: () => !site.taken && this.afford(d.s, 0) && near(),
+        reason: () => site.taken ? 'Already built on' : !near() ? 'Move a unit next to the site first' : this.shortReason(d.s, 0),
+        run: () => { this.issue({ t: 'outpost', site: site.id }); this.radial = null; this.selBld = 0; this.toast('Building outpost'); } },
+    ] };
+  }
+
+  // interpolated draw position
+  drawPos(e: Ent, alpha: number) {
+    const p = this.prevPos.get(e.id);
+    if (!p) return { x: e.x, y: e.y };
+    return { x: p.x + (e.x - p.x) * alpha, y: p.y + (e.y - p.y) * alpha };
+  }
+
+  selectionSummary() {
+    if (this.selBld) {
+      const b = this.world.get(this.selBld);
+      if (!b) return '';
+      if (b.type === 'site') return 'Expansion site';
+      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}`;
+    }
+    if (!this.sel.size) return '';
+    const counts: Record<string, number> = {};
+    for (const id of this.sel) { const u = this.world.get(id); if (u) counts[u.kind] = (counts[u.kind] || 0) + 1; }
+    return Object.entries(counts).map(([k, n]) => `${n} ${UNITS[k].name.replace(' (super unit)', '')}`).join(' · ');
+  }
+}
+
+export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry', veh: 'vehicles', air: 'air' } as any)[x]).join(', ') : 'nothing';
+export function unitInfo(k: string) {
+  const d = UNITS[k];
+  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast' : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+  return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
+}
+export function bldInfo(k: string) {
+  const d = BLDS[k];
+  if (d.income) return `+${d.income} supply per second`;
+  if (d.trains) return `Trains ${d.trains.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
+  if (d.gun) return 'Defensive gun, hits ground and air';
+  return '';
+}
+export { TICK_HZ };
