@@ -1,0 +1,45 @@
+// Controller-only join: a fake Xbox pad walks Play online -> Join with code -> picks letters -> Join.
+// Needs a relay: npm run relay, and a build (npm run build). Uses ?relay=ws://localhost:8787
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const url = 'file:///home/user/brinkline/dist/index.html?relay=ws://localhost:8787';
+const errs = [];
+const host = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+await host.goto(url); await host.click('#b-online'); await host.click('#b-create'); await host.waitForSelector('#lobby.show');
+const code = (await host.textContent('#lb-code')).trim();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const page = await ctx.newPage();
+page.on('pageerror', e => errs.push('pageerror ' + e.message));
+await page.addInitScript(() => {
+  const pad = { id: 'fake xbox', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  window.__pad = pad; navigator.getGamepads = () => [pad];
+});
+const press = async (i) => { await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i); await page.waitForTimeout(70); await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i); await page.waitForTimeout(70); };
+const focused = () => page.evaluate(() => { const b = document.querySelector('.overlay.show .mb.focus'); if (!b) return null; const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+const target = t => page.evaluate(t => { const b = [...document.querySelectorAll('.overlay.show .mb')].find(b => b.textContent.trim().startsWith(t)); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, t);
+let presses = 0;
+async function goTo(t) { // press the D-pad like a person would until the wanted button is highlighted
+  for (let i = 0; i < 30; i++) {
+    const f = await focused(); if (f && f.t.startsWith(t)) return;
+    const g = await target(t);
+    const dx = g.x - f.x, dy = g.y - f.y;
+    await press(Math.abs(dy) > 10 ? (dy < 0 ? 12 : 13) : (dx < 0 ? 14 : 15)); presses++;
+  }
+  throw new Error('could not reach ' + t);
+}
+await page.goto(url);
+await page.waitForTimeout(300);
+await press(13); // wake the pad (any button)
+await goTo('Play online'); await press(0);
+await goTo('Join with code'); await press(0);
+for (const ch of code) { await goTo(ch); await press(0); }
+const typed = await page.$$eval('#code-boxes i', is => is.map(i => i.textContent).join(''));
+await goTo('Join'); await press(0);
+await page.waitForSelector('#lobby.show', { timeout: 5000 });
+console.log('code', code, 'typed', typed, 'D-pad presses', presses);
+await page.screenshot({ path: '/tmp/pad-lobby.png' });
+await host.click('#b-start');
+await page.waitForTimeout(1500);
+console.log('pad player in game:', await page.evaluate(() => { const g = window.__game(); return { me: g.me, mode: g.mode, tick: g.world.tick, players: g.world.players.map(p => p.name) }; }));
+console.log('errors', errs);
+await browser.close();

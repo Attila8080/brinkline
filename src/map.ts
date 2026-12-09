@@ -1,4 +1,6 @@
-// Map layout and grid pathfinding. One 1v1 map, point-mirrored so both starts are equal.
+// Map layouts and grid pathfinding.
+// "Fault Line": 1v1, point-mirrored so both starts are equal.
+// "Crossroads": 3-4 players, mirrored on both axes so all four corners are equal.
 
 export const CELL = 50;
 
@@ -41,6 +43,36 @@ export function makeMap(): MapDef {
   for (const r of half.rocks) { m.rocks.push(r, { x: base.w - r.x - r.w, y: base.h - r.y - r.h, w: r.w, h: r.h }); }
   return m;
 }
+
+// Four corners. Every player has the same neighbours: one close (same side), one far (across), one diagonal.
+// Masts: one near each base (4), one on the middle of each edge (4, shared by two neighbours), the centre (counts double).
+// Start order: FFA puts players 1 and 2 on opposite corners; 2v2 puts teammates on the same side (left v right).
+export const CORNER = { TL: 0, TR: 1, BL: 2, BR: 3 } as const;
+export function startOrder(mode: 'ffa' | '2v2') { return mode === '2v2' ? [CORNER.TL, CORNER.BL, CORNER.TR, CORNER.BR] : [CORNER.TL, CORNER.BR, CORNER.TR, CORNER.BL]; }
+
+export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
+  // sizes and rocks are multiples of the 50px grid cell and the centre sits on a cell edge,
+  // so the pathfinding grid is exactly mirror-symmetric too
+  const w = 3400, h = 2200;
+  type P = { x: number; y: number };
+  // all four images of a top-left-quadrant point, in corner order TL, TR, BL, BR
+  const four = (p: P) => [p, { x: w - p.x, y: p.y }, { x: p.x, y: h - p.y }, { x: w - p.x, y: h - p.y }];
+  const fourRect = (r: { x: number; y: number; w: number; h: number }) => [
+    r, { ...r, x: w - r.x - r.w }, { ...r, y: h - r.y - r.h }, { ...r, x: w - r.x - r.w, y: h - r.y - r.h }];
+  const start = { x: 350, y: 350 };
+  const m: MapDef = { name: 'Crossroads', w, h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
+  const corners = four(start);
+  m.starts = order.map(i => corners[i]);
+  m.sites = four({ x: 350, y: 875 });
+  for (const t of four({ x: 900, y: 550 })) m.towers.push({ ...t, value: 1 });
+  m.towers.push({ x: w / 2, y: 250, value: 1 }, { x: w / 2, y: h - 250, value: 1 }, { x: 250, y: h / 2, value: 1 }, { x: w - 250, y: h / 2, value: 1 });
+  m.towers.push({ x: w / 2, y: h / 2, value: 2 });
+  for (const c of [{ x: 725, y: 125 }, { x: 1250, y: 825 }, { x: 125, y: 625 }, { x: 1450, y: 575 }]) m.crateSpots.push(...four(c));
+  for (const r of [{ x: 650, y: 400, w: 100, h: 200 }, { x: 1150, y: 300, w: 200, h: 100 }, { x: 600, y: 950, w: 200, h: 100 }, { x: 1200, y: 950, w: 100, h: 150 }]) m.rocks.push(...fourRect(r));
+  return m;
+}
+
+export function mapFor(players: number, mode: 'ffa' | '2v2') { return players <= 2 ? makeMap() : makeCrossMap(startOrder(mode)); }
 
 export class Grid {
   cols: number; rows: number; blocked: Uint8Array;

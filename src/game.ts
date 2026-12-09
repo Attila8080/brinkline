@@ -1,38 +1,28 @@
 // Client side of the game: the lockstep command session, camera, selection, radial menus,
 // and the one Action layer that touch, mouse+keyboard and controller all feed into.
 
-import { World, Command, Cmd, Ent, SimEvent } from './sim';
-import { makeMap } from './map';
+import { World, Command, Ent, SimEvent } from './sim';
+import { mapFor } from './map';
+import { Session } from './lockstep';
 import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, sec } from './data';
 import { AI, AiLevel } from './ai';
 import { sfx } from './assets';
 
-// ---------- Lockstep-ready command session ----------
-// Commands are stamped for a future tick (now + inputDelay) and executed by every peer on that
-// tick. Single player runs it locally; a WebSocket relay only has to forward Cmd objects.
-export interface Transport { send(c: Cmd): void; onReceive?: (c: Cmd) => void }
+// The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
+export { Session };
 
-export class Session {
-  pending = new Map<number, Cmd[]>();
-  log: Cmd[] = []; // full command log: enough to replay a match
-  transport: Transport | null = null;
-  constructor(public world: World) {}
-  submit(player: number, c: Command) {
-    const cmd: Cmd = { tick: this.world.tick + RULES.inputDelay, player, c };
-    this.receive(cmd);
-    this.transport?.send(cmd);
-  }
-  receive(cmd: Cmd) {
-    const list = this.pending.get(cmd.tick) || [];
-    list.push(cmd); this.pending.set(cmd.tick, list);
-  }
-  step() {
-    const list = (this.pending.get(this.world.tick) || []).sort((a, b) => a.player - b.player); // stable: per player in issue order
-    this.pending.delete(this.world.tick);
-    this.log.push(...list);
-    this.world.step(list);
-    return this.world.events;
-  }
+// Who plays: names, which seats are AI, teams, and which seat is this browser.
+export interface Setup {
+  players: { name: string; ai?: AiLevel; human?: boolean }[];
+  teams: number[];
+  me: number;
+  seed: number;
+  mode: 'ffa' | '2v2';
+  label: string; // shown in the report: 'easy', 'online FFA', ...
+  sandbox?: boolean;
+}
+export function soloSetup(level: AiLevel, seed: number): Setup {
+  return { players: [{ name: TEAM_NAMES[0], human: true }, { name: TEAM_NAMES[1], ai: level }], teams: [0, 1], me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
 }
 
 // ---------- Actions: the shared vocabulary of every input device ----------
@@ -57,7 +47,9 @@ export type InputMode = 'touch' | 'mouse' | 'gamepad';
 export interface Fx { t: 'shot' | 'boom' | 'ring' | 'text'; x: number; y: number; x2: number; y2: number; life: number; max: number; color: string; cls?: string; text?: string }
 
 export class Game {
-  world: World; session: Session; ai: AI | null; me = 0;
+  world: World; session: Session; ais: AI[] = []; me = 0; setup: Setup;
+  eliminated = false;
+  netLost = false;
   cam = { x: 0, y: 0, zoom: 0.7 };
   view = { w: 800, h: 600 };
   sel = new Set<number>();
@@ -74,45 +66,65 @@ export class Game {
   prevPos = new Map<number, { x: number; y: number }>();
   paused = false; over = false;
   overviewPrev: { x: number; y: number; zoom: number } | null = null;
-  level: AiLevel;
+  level: string;
   onChange: () => void = () => {};
   selections = 0; // selection actions, part of APM
   deviceUse: Record<InputMode, number> = { touch: 0, mouse: 0, gamepad: 0 };
   mainDevice(): InputMode { return (Object.entries(this.deviceUse).sort((a, b) => b[1] - a[1])[0][0]) as InputMode; }
 
-  constructor(level: AiLevel, seed: number) {
-    this.level = level;
-    const map = makeMap();
-    this.world = new World(map, 2, seed, [TEAM_NAMES[0], TEAM_NAMES[1]]);
+  constructor(setup: Setup) {
+    this.setup = setup;
+    this.level = setup.label;
+    this.me = setup.me;
+    const n = setup.players.length;
+    this.world = new World(mapFor(n, setup.mode), n, setup.seed, setup.players.map(p => p.name), setup.teams);
     this.session = new Session(this.world);
-    this.ai = new AI(1, level, seed ^ 0x5eed);
-    if (level === 'passive') {
+    setup.players.forEach((p, i) => { if (p.ai) this.ais.push(new AI(i, p.ai, aiSeed(setup.seed, i))); });
+    if (setup.sandbox) {
       this.world.sandbox = true;
-      this.world.players[0].supply = 5000; this.world.players[0].power = 2000;
+      this.world.players[this.me].supply = 5000; this.world.players[this.me].power = 2000;
     }
     const hq = this.world.get(this.world.players[this.me].hq)!;
-    this.cam.x = hq.x + 300; this.cam.y = hq.y;
+    this.cam.x = hq.x + (hq.x < this.world.map.w / 2 ? 300 : -300); this.cam.y = hq.y;
   }
 
   get pl() { return this.world.players[this.me]; }
+  get online() { return !!this.session.online; }
   issue(c: Command) { this.session.submit(this.me, c); }
+  nameOf(pid: number) { return this.world.players[pid]?.name || 'Player ' + (pid + 1); }
 
-  // ----- simulation tick (called at TICK_HZ) -----
-  tick() {
-    if (this.paused || this.over) return;
-    if (this.ai) for (const c of this.ai.update(this.world)) this.session.submit(this.ai.me, c);
+  // a player left an online match: their orders so far still count, then an AI plays their side
+  playerLeft(pid: number) {
+    if (this.session.dropAt.has(pid) || pid === this.me) return;
+    this.session.drop(pid);
+    if (this.world.players[pid].alive && !this.over) this.toast(`${this.nameOf(pid)} left. An AI takes over.`);
+  }
+
+  // ----- simulation tick (called at TICK_HZ); returns false when it had to wait for other players -----
+  tick(): boolean {
+    if (this.over || (this.paused && !this.online)) return false;
+    const s = this.session;
+    s.pump();
+    if (!s.ready()) return false;
+    for (const [pid, at] of s.dropAt) {
+      if (this.world.tick >= at && !this.ais.some(a => a.me === pid)) { this.ais.push(new AI(pid, 'normal', aiSeed(this.setup.seed, pid))); this.ais.sort((a, b) => a.me - b.me); }
+    }
+    for (const ai of this.ais) for (const c of ai.update(this.world)) s.submit(ai.me, c);
     this.prevPos.clear();
     for (const e of this.world.ents.values()) if (e.type === 'unit') this.prevPos.set(e.id, { x: e.x, y: e.y });
-    const ev = this.session.step();
+    const ev = s.step();
+    s.pump(); // send the next frame straight away so nobody waits on us
     this.handleEvents(ev);
     for (const id of [...this.sel]) if (!this.world.get(id)) this.sel.delete(id);
     if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
-    if (this.world.winner >= 0 && !this.over) { this.over = true; sfx(this.world.winner === this.me ? 'win' : 'lose'); }
+    if (!this.pl.alive && !this.eliminated && this.world.winTeam < 0) { this.eliminated = true; this.sel.clear(); this.selBld = 0; this.radial = null; sfx('lose'); }
+    if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); }
     if (this.world.tick % 4 === 0) this.onChange();
+    return true;
   }
 
   handleEvents(ev: SimEvent[]) {
-    const col = (o: number) => (o >= 0 ? ['#7fb6ff', '#ffa07f'][o] || '#fff' : '#ddd');
+    const col = (o: number) => (o >= 0 ? ['#7fb6ff', '#ffa07f', '#8fe6b0', '#f2dc7a'][o] || '#fff' : '#ddd');
     for (const e of ev) {
       switch (e.t) {
         case 'shot':
@@ -133,7 +145,7 @@ export class Game {
         case 'tower':
           if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
           else if (e.prev === this.me) { this.toast('Signal mast lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
-          else if (e.owner >= 0) this.toast('Enemy took a signal mast');
+          else if (e.owner >= 0) this.toast(this.world.isAlly(this.me, e.owner) ? `${this.nameOf(e.owner)} took a signal mast` : 'Enemy took a signal mast');
           break;
         case 'attacked':
           if (e.owner === this.me) {
@@ -259,7 +271,7 @@ export class Game {
         const ids = [...this.sel];
         const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 30 : 18);
         if (ids.length) {
-          if (e && (e.type === 'unit' || e.type === 'bld') && e.owner >= 0 && e.owner !== this.me) {
+          if (e && (e.type === 'unit' || e.type === 'bld') && this.world.isEnemy(this.me, e.owner)) {
             this.issue({ t: 'attack', ids, target: e.id });
             this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#ff5a4a' });
           } else {
@@ -362,9 +374,11 @@ export class Game {
   inspect(e: Ent) {
     if (e.type === 'tower') this.toast(`Signal mast: +${RULES.towerPower * e.value} power, +${RULES.towerSupply * e.value} supply per second. Stand a unit next to it to capture.`);
     else if (e.type === 'crate') this.toast(`Supply crate: drive any ground unit over it for +${RULES.crateValue}`);
-    else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`Enemy ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
-    else if (e.type === 'bld') this.toast(`Enemy ${BLDS[e.kind].name}`);
+    else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`${this.whose(e.owner)} ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
+    else if (e.type === 'bld') this.toast(`${this.whose(e.owner)} ${BLDS[e.kind].name}`);
   }
+
+  whose(o: number) { return this.world.isAlly(this.me, o) ? `${this.nameOf(o)}'s` : this.world.players.length > 2 ? `${this.nameOf(o)}'s` : 'Enemy'; }
 
   setRally(b: Ent, x: number, y: number) {
     this.issue({ t: 'rally', base: b.id, x, y });
@@ -522,3 +536,4 @@ export function bldInfo(k: string) {
   return '';
 }
 export { TICK_HZ };
+export const aiSeed = (seed: number, pid: number) => (seed ^ (0x5eed + pid * 7919)) >>> 0;

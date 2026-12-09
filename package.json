@@ -1,17 +1,21 @@
 {
   "name": "brinkline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Brinkline: browser RTS prototype (touch, Xbox controller, keyboard+mouse)",
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc -p .",
+    "relay": "esbuild server/node-relay.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.relay.mjs && node test/.relay.mjs",
+    "nettest": "esbuild test/netsim.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.netsim.mjs && node test/.netsim.mjs",
     "simtest": "esbuild test/simtest2.ts --bundle --platform=node --outfile=/tmp/simtest2.js && node /tmp/simtest2.js"
   },
   "author": "",
   "devDependencies": {
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "ws": "^8.23.1"
   },
   "private": true
 }

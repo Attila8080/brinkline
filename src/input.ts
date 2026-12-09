@@ -10,7 +10,8 @@ export class Input {
   paintR = 0;
   padActive = false;
   keys = new Set<string>();
-  menuNav: ((dir: number) => void) | null = null;
+  menuNav: ((dx: number, dy: number) => void) | null = null;
+  menuKey: ((e: KeyboardEvent) => boolean) | null = null; // a screen may take keys first (typing a code or a name)
   menuConfirm: (() => void) | null = null;
   menuBack: (() => void) | null = null;
   menuOpen: () => boolean = () => false;
@@ -133,8 +134,11 @@ export class Input {
     window.addEventListener('keydown', e => {
       const g = this.get();
       if (this.menuOpen()) {
-        if (e.key === 'ArrowDown' || e.key === 's') { this.menuNav?.(1); e.preventDefault(); }
-        if (e.key === 'ArrowUp' || e.key === 'w') { this.menuNav?.(-1); e.preventDefault(); }
+        if (this.menuKey?.(e)) return;
+        if (e.key === 'ArrowDown') { this.menuNav?.(0, 1); e.preventDefault(); }
+        if (e.key === 'ArrowUp') { this.menuNav?.(0, -1); e.preventDefault(); }
+        if (e.key === 'ArrowRight') { this.menuNav?.(1, 0); e.preventDefault(); }
+        if (e.key === 'ArrowLeft') { this.menuNav?.(-1, 0); e.preventDefault(); }
         if (e.key === 'Escape') this.menuBack?.();
         return;
       }
@@ -190,10 +194,12 @@ export class Input {
     // menus (start / pause / game over)
     if (this.menuOpen()) {
       this.menuRepeat -= dt;
-      const v = pressed(12) ? -1 : pressed(13) ? 1 : 0;
-      const sv = Math.abs(ls.y) > 0.6 && this.menuRepeat <= 0 ? Math.sign(ls.y) : 0;
-      if (v || sv) { this.menuNav?.(v || sv); this.menuRepeat = 0.25; }
-      if (Math.abs(ls.y) < 0.3) this.menuRepeat = 0;
+      const v = pressed(12) ? -1 : pressed(13) ? 1 : 0, hz = pressed(14) ? -1 : pressed(15) ? 1 : 0;
+      const big = Math.max(Math.abs(ls.x), Math.abs(ls.y));
+      let sx = 0, sy = 0;
+      if (big > 0.6 && this.menuRepeat <= 0) { if (Math.abs(ls.y) >= Math.abs(ls.x)) sy = Math.sign(ls.y); else sx = Math.sign(ls.x); }
+      if (v || hz || sx || sy) { this.menuNav?.(hz || sx, v || sy); this.menuRepeat = 0.25; }
+      if (big < 0.3) this.menuRepeat = 0;
       if (pressed(0)) this.menuConfirm?.();
       if (pressed(1) || pressed(9)) this.menuBack?.();
       this.prevBtn = btn; return;

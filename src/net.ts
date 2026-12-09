@@ -1,0 +1,119 @@
+// Relay client: talks to the small WebSocket relay that forwards lobby and lockstep messages.
+// The relay only ever sees room codes, nicknames and game orders. Players never connect to each other,
+// so nobody learns anyone else's IP address. No DOM in here, so Node tests use it too.
+
+import { AiLevel } from './ai';
+
+// Easy to read and to pick on a controller: no 0/O, 1/I/L, 5/S, 2/Z, 8/B lookalikes.
+export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
+export const CODE_LEN = 5;
+export const MAX_PLAYERS = 4;
+export const NAME_MAX = 16;
+
+export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
+export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
+
+export interface Peer { id: number; name: string }
+export type SlotState =
+  | { s: 'open' } | { s: 'closed' }
+  | { s: 'human'; peer: number; name: string }
+  | { s: 'ai'; level: Exclude<AiLevel, 'passive'> };
+export type Mode = 'ffa' | '2v2';
+
+export interface Lobby { slots: SlotState[]; mode: Mode }
+
+export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number }
+export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number }
+
+// The host owns the lobby: it fills slots as people join and tells everyone the layout.
+export function emptyLobby(host: Peer): Lobby {
+  return { mode: 'ffa', slots: [{ s: 'human', peer: host.id, name: host.name }, { s: 'open' }, { s: 'ai', level: 'normal' }, { s: 'closed' }] };
+}
+export function seatPeer(l: Lobby, p: Peer): boolean {
+  if (l.slots.some(s => s.s === 'human' && s.peer === p.id)) return true;
+  let i = l.slots.findIndex(s => s.s === 'open');
+  if (i < 0) i = l.slots.findIndex(s => s.s === 'ai'); // an AI gives its seat to a person
+  if (i < 0) return false;
+  l.slots[i] = { s: 'human', peer: p.id, name: p.name };
+  return true;
+}
+export function unseatPeer(l: Lobby, peer: number) {
+  l.slots = l.slots.map(s => (s.s === 'human' && s.peer === peer ? { s: 'open' } : s));
+}
+export function lobbyPlayers(l: Lobby) { return l.slots.filter(s => s.s === 'human' || s.s === 'ai').length; }
+export function canStart(l: Lobby) {
+  const n = lobbyPlayers(l);
+  if (n < 2) return 'Need at least two players (people or AI)';
+  if (l.mode === '2v2' && n !== 4) return '2v2 needs all four seats filled';
+  return '';
+}
+// slot order -> player ids; 2v2 = seats 1+2 against seats 3+4
+export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
+  const players: MatchPlayer[] = [];
+  l.slots.forEach((s, i) => {
+    if (s.s !== 'human' && s.s !== 'ai') return;
+    const pid = players.length;
+    const team = l.mode === '2v2' ? (i < 2 ? 0 : 1) : pid;
+    if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team });
+    else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team });
+  });
+  return { seed, mode: l.mode, players, delay };
+}
+
+export type NetEvent =
+  | { k: 'welcome'; code: string; you: number; host: number; peers: Peer[] }
+  | { k: 'peer'; id: number; name: string }
+  | { k: 'gone'; id: number }
+  | { k: 'error'; msg: string }
+  | { k: 'closed' }
+  | { k: 'msg'; from: number; d: any };
+
+export class RelayClient {
+  ws: WebSocket | null = null;
+  code = ''; you = -1; host = -1;
+  peers = new Map<number, string>();
+  onEvent: (e: NetEvent) => void = () => {};
+  closedByMe = false;
+
+  constructor(public url: string) {}
+
+  open(params: { create?: boolean; code?: string; name: string }) {
+    const u = new URL(this.url.replace(/\/+$/, '') + '/ws');
+    if (params.create) u.searchParams.set('create', '1');
+    if (params.code) u.searchParams.set('code', params.code);
+    u.searchParams.set('name', cleanName(params.name) || 'Player');
+    const ws = new WebSocket(u.toString());
+    this.ws = ws;
+    ws.onmessage = ev => {
+      let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      switch (m.k) {
+        case 'welcome':
+          this.code = m.code; this.you = m.you; this.host = m.host;
+          for (const p of m.peers) this.peers.set(p.id, p.name);
+          this.onEvent(m); break;
+        case 'peer': this.peers.set(m.id, m.name); this.onEvent(m); break;
+        case 'gone': this.peers.delete(m.id); this.onEvent(m); break;
+        case 'error': this.onEvent(m); break;
+        case 'm': this.onEvent({ k: 'msg', from: m.f, d: m.d }); break;
+      }
+    };
+    ws.onclose = () => { if (this.ws === ws) { this.ws = null; if (!this.closedByMe) this.onEvent({ k: 'closed' }); } };
+    ws.onerror = () => { /* onclose follows */ };
+  }
+
+  send(d: any) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(d)); }
+  kick(peer: number) { this.send({ k: 'kick', id: peer }); }
+  lock() { this.send({ k: 'lock' }); }
+  close() { this.closedByMe = true; try { this.ws?.close(); } catch { /* ignore */ } this.ws = null; }
+  get isHost() { return this.you === this.host; }
+}
+
+// Where the relay lives: ?relay=... on the page URL wins (for testing), then the address baked in at build time.
+declare const __RELAY_URL__: string;
+export function relayUrl(search = ''): string {
+  const q = new URLSearchParams(search).get('relay');
+  const built = typeof __RELAY_URL__ === 'string' ? __RELAY_URL__ : '';
+  const u = (q || built || '').trim();
+  return u.replace(/^http/, 'ws');
+}
