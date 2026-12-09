@@ -21,7 +21,7 @@ const phone = await page('phone', { viewport: { width: 844, height: 390 }, devic
 const pc = await page('pc', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 
 await host.goto(url);
-await host.click('#b-online');
+await host.click('#b-press'); await host.click('#b-online');
 await host.fill('#on-name', 'Attila');
 await host.click('#b-create');
 await host.waitForSelector('#lobby.show');
@@ -34,7 +34,7 @@ await phone.waitForSelector('#join.show');
 await phone.tap('#b-join-go');
 // pc joins by typing the code
 await pc.goto(url);
-await pc.click('#b-online');
+await pc.click('#b-press'); await pc.click('#b-online');
 await pc.fill('#on-name', 'Friend PC');
 await pc.click('#b-join');
 await pc.keyboard.type(code.toLowerCase());
