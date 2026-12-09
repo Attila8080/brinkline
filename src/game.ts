@@ -10,6 +10,17 @@ import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 
+// Camera projection. 'top' = straight down (live game). 'iso' = 2:1 isometric mock-up: the map is turned 45 degrees and
+// tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
+// Toggle with ?view=iso in the URL or the V key. The sim never sees any of this: it is camera + drawing only.
+export const VIEW = { iso: typeof location !== 'undefined' && /[?&]view=iso/.test(location.search), tilt: 0.5 };
+export const ISO_K = Math.SQRT1_2;
+export function proj(x: number, y: number) { return VIEW.iso ? { x: (x - y) * ISO_K, y: (x + y) * ISO_K * VIEW.tilt } : { x, y }; }
+export function unproj(x: number, y: number) {
+  if (!VIEW.iso) return { x, y };
+  const a = x / ISO_K, b = y / (ISO_K * VIEW.tilt); return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
 // The lockstep command session lives in lockstep.ts (no DOM, so tests share it).
 export { Session };
 
@@ -181,11 +192,11 @@ export class Game {
   }
 
   // ----- camera helpers -----
-  w2s(x: number, y: number) { return { x: (x - this.cam.x) * this.cam.zoom + this.view.w / 2, y: (y - this.cam.y) * this.cam.zoom + this.view.h / 2 }; }
-  s2w(x: number, y: number) { return { x: (x - this.view.w / 2) / this.cam.zoom + this.cam.x, y: (y - this.view.h / 2) / this.cam.zoom + this.cam.y }; }
+  w2s(x: number, y: number) { const p = proj(x - this.cam.x, y - this.cam.y); return { x: p.x * this.cam.zoom + this.view.w / 2, y: p.y * this.cam.zoom + this.view.h / 2 }; }
+  s2w(x: number, y: number) { const p = unproj((x - this.view.w / 2) / this.cam.zoom, (y - this.view.h / 2) / this.cam.zoom); return { x: p.x + this.cam.x, y: p.y + this.cam.y }; }
   onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
   // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
-  minZoom() { const m = this.world.map; return Math.max(this.view.w / (m.w * 0.55), this.view.h / (m.h * 0.7)); }
+  minZoom() { const m = this.world.map; const pw = VIEW.iso ? (m.w + m.h) * ISO_K : m.w, ph = VIEW.iso ? (m.w + m.h) * ISO_K * VIEW.tilt : m.h; return Math.max(this.view.w / (pw * 0.55), this.view.h / (ph * 0.7)); }
   clampCam() {
     // the camera centre may reach every point of the map, so a centre-screen cursor (controller) can touch everything
     const m = this.world.map; this.cam.zoom = Math.max(this.minZoom(), Math.min(2, this.cam.zoom));
@@ -366,7 +377,7 @@ export class Game {
       case 'radialConfirm': this.radialConfirm(); break;
       case 'radialBack': this.radialBack(); break;
       case 'sell': this.sellSelected(); break;
-      case 'pan': this.cam.x += ac.dx; this.cam.y += ac.dy; this.clampCam(); break;
+      case 'pan': { const d = unproj(ac.dx, ac.dy); this.cam.x += d.x; this.cam.y += d.y; this.clampCam(); break; }
       case 'zoom': {
         const before = ac.sx !== undefined ? this.s2w(ac.sx, ac.sy!) : null;
         this.cam.zoom *= ac.f; this.clampCam();

@@ -1,6 +1,6 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
-import { Game, RItem, soloSetup } from './game';
+import { Game, RItem, soloSetup, VIEW } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
@@ -154,7 +154,7 @@ const miniJump = (e: PointerEvent) => {
 };
 mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerCapture(e.pointerId); miniJump(e); });
 mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') miniJump(e); });
-window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; });
+window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement) && game) { VIEW.iso = !VIEW.iso; game.clampCam(); } });
 
 // ---------- HUD ----------
 const setText = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; };

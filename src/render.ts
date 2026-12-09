@@ -3,7 +3,7 @@
 // Every shape here is drawn in code. Assets.teamSprite(key, owner) replaces any of them with art.
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
-import { Game } from './game';
+import { Game, VIEW, ISO_K, proj } from './game';
 import { Ent } from './sim';
 import { UNITS, BLDS, RULES, TEAM_COLORS } from './data';
 import { Assets } from './assets';
@@ -34,8 +34,9 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const { w, h } = g.view; const z = g.cam.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
-  ctx.save();
-  ctx.translate(w / 2, h / 2); ctx.scale(z, z); ctx.translate(-g.cam.x, -g.cam.y);
+  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y };
+  const ISO = VIEW.iso;
+  ground(ctx);
   const m = g.world.map;
 
   // battlefield: painted once, craters and tracks stamped in as the match goes on
@@ -48,7 +49,8 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   tickUnits(g.world, dt, frame);
   const ents = [...g.world.ents.values()];
   // what is on screen (with margin), so off-screen things cost nothing
-  const tl = g.s2w(-80, -80), br = g.s2w(w + 80, h + 80);
+  const cs = [g.s2w(-80, -80), g.s2w(w + 80, -80), g.s2w(-80, h + 80), g.s2w(w + 80, h + 80)];
+  const tl = { x: Math.min(...cs.map(c => c.x)), y: Math.min(...cs.map(c => c.y)) }, br = { x: Math.max(...cs.map(c => c.x)), y: Math.max(...cs.map(c => c.y)) };
   const vis = (e: Ent) => e.x + e.radius * 3 > tl.x && e.x - e.radius * 3 < br.x && e.y + e.radius * 3 > tl.y && e.y - e.radius * 3 < br.y;
 
   for (const e of ents) {
@@ -80,9 +82,11 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
 
   // selection rings sit on the ground, under the unit
-  for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' ? 22 : 0), u.radius, '#9fffb0'); }
+  for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' && !ISO ? 22 : 0), u.radius, '#9fffb0'); }
   for (const b of blds) if (g.selBld === b.id) selRing(ctx, b.x, b.y, b.radius + 4, '#9fffb0');
 
+  if (ISO) { drawIsoScene(ctx, g, ents, units, blds, pos, vis, dt); }
+  else {
   // shadows (one pass, so they never draw on top of a neighbour)
   ctx.fillStyle = PAL.shadow;
   for (const b of blds) shadowBld(ctx, b);
@@ -95,23 +99,31 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
+  }
 
   // bars and pips above everything
   for (const b of blds) {
     const d = BLDS[b.kind];
     const prog = !b.built ? b.prog / (d.time * 20) : b.queue.length ? b.prodT / (UNITS[b.queue[0]].time * 20) : -1;
+    const H = bldH(b);
+    ground(ctx, H);
     if (prog >= 0) {
       ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 7, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = b.built ? '#9fffb0' : '#ffe066'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog); ctx.stroke();
-      if (b.queue.length > 1) { pill(ctx, b.x + b.radius + 12, b.y - b.radius, '+' + (b.queue.length - 1), '#9fffb0'); }
+      upright(ctx, b.x, b.y, H);
+      if (b.queue.length > 1) { pill(ctx, b.x + b.radius + 12, b.y - (ISO ? b.radius * 0.5 : b.radius), '+' + (b.queue.length - 1), '#9fffb0'); }
     }
-    if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - b.radius - 16, b.radius * 1.8, b, b.owner);
+    upright(ctx, b.x, b.y, H);
+    if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
   }
   for (const u of units) {
     const p = pos.get(u.id)!; const r = u.radius; const air = UNITS[u.kind].cls === 'air';
-    for (let i = 0; i < u.vet; i++) chevron(ctx, p.x - r + 2 + i * 8, p.y + r + 7);
-    if (u.hp < u.maxHp || g.sel.has(u.id)) hpBar(ctx, p.x, p.y - r - (air ? 14 : 10), Math.max(22, r * 2), u, u.owner);
+    upright(ctx, p.x, p.y, 0);
+    for (let i = 0; i < u.vet; i++) chevron(ctx, p.x - r + 2 + i * 8, p.y + (ISO ? r * 0.7 + 5 : r + 7));
+    upright(ctx, p.x, p.y, unitH(u));
+    if (u.hp < u.maxHp || g.sel.has(u.id)) hpBar(ctx, p.x, p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), Math.max(22, r * 2), u, u.owner);
+    ground(ctx);
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
   }
 
@@ -119,15 +131,17 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const f of g.fx) {
     const k = f.life / f.max;
     if (f.t === 'ring') {
+      ground(ctx);
       ctx.strokeStyle = f.color; ctx.globalAlpha = k; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(f.x, f.y, f.x2 * (1.4 - k * 0.4), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
     } else if (f.t === 'text') {
+      upright(ctx, f.x, f.y, 10);
       ctx.globalAlpha = k; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center';
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(f.text!, f.x, f.y - 20 - (1 - k) * 30);
       ctx.fillStyle = f.color; ctx.fillText(f.text!, f.x, f.y - 20 - (1 - k) * 30); ctx.globalAlpha = 1;
     }
   }
-  ctx.restore();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // screen-space overlays
   if (ov.box) {
@@ -145,7 +159,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
     if (ov.paintR > 0) { ctx.strokeStyle = 'rgba(159,255,176,0.8)'; ctx.beginPath(); ctx.arc(cx, cy, ov.paintR, 0, Math.PI * 2); ctx.stroke(); }
     // hover hint
     const wpt = g.s2w(cx, cy); const e = g.entityAt(wpt.x, wpt.y, 34);
-    if (e) { const s = g.w2s(e.x, e.y); ctx.strokeStyle = e.owner === g.me ? '#9fffb0' : e.owner >= 0 ? '#ff7a6a' : '#ffe066'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s.x, s.y, e.radius * z + 8, 0, Math.PI * 2); ctx.stroke(); }
+    if (e) { const s = g.w2s(e.x, e.y); ctx.strokeStyle = e.owner === g.me ? '#9fffb0' : e.owner >= 0 ? '#ff7a6a' : '#ffe066'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(s.x, s.y, e.radius * z + 8, (e.radius * z + 8) * (ISO ? VIEW.tilt * 1.05 : 1), 0, 0, Math.PI * 2); ctx.stroke(); }
   }
 }
 
@@ -584,6 +598,166 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     else if (e.type === 'bld') { ctx.fillStyle = TEAM_COLORS[e.owner]; const k = e.kind === 'hq' ? 5 : 3; ctx.fillRect(x - k, y - k, k * 2, k * 2); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'unit') { ctx.fillStyle = TEAM_COLORS[e.owner]; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
   }
-  const tl = g.s2w(0, 0), br = g.s2w(g.view.w, g.view.h);
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(tl.x * s, tl.y * s, (br.x - tl.x) * s, (br.y - tl.y) * s);
+  const cs = [g.s2w(0, 0), g.s2w(g.view.w, 0), g.s2w(g.view.w, g.view.h), g.s2w(0, g.view.h)];
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); cs.forEach((c, i) => i ? ctx.lineTo(c.x * s, c.y * s) : ctx.moveTo(c.x * s, c.y * s)); ctx.closePath(); ctx.stroke();
+}
+
+// ======================================================================================
+// Isometric mock-up (VIEW.iso). Same code-drawn art, seen from a tilted camera:
+// the top-down drawings become roofs and hull tops, lifted by a height, with walls made by
+// stacking the outline downwards (cheap "slice" extrusion). Sun from the back-left, so
+// shadows fall to the lower right of the screen. Draw order = depth (x + y).
+// ======================================================================================
+let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0 };
+// world drawing on the ground plane, or lifted `lift` px straight up (top-down view: lift ignored)
+function ground(ctx: CanvasRenderingContext2D, lift = 0) {
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
+  if (VIEW.iso) { if (lift) ctx.translate(0, -lift); ctx.transform(ISO_K, ISO_K * VIEW.tilt, -ISO_K, ISO_K * VIEW.tilt, 0, 0); }
+  ctx.translate(-RS.cx, -RS.cy);
+}
+// screen-upright drawing (text, bars, pips) anchored at world (x, y), lifted `lift`; call with world coords as before
+function upright(ctx: CanvasRenderingContext2D, x: number, y: number, lift = 0) {
+  if (!VIEW.iso) { ground(ctx); return; }
+  const p = proj(x - RS.cx, y - RS.cy);
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
+  ctx.translate(p.x - x, p.y - lift - y);
+}
+
+const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
+function bldH(b: Ent) {
+  if (!VIEW.iso) return 0;
+  const H = BLD_H[b.kind] ?? 20;
+  return b.built ? H : 3 + H * 0.85 * Math.min(1, b.prog / (BLDS[b.kind].time * 20));
+}
+function unitH(u: Ent) {
+  if (!VIEW.iso) return 0;
+  const c = UNITS[u.kind].cls;
+  return c === 'air' ? 46 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' ? 12 : u.kind === 'scout' ? 7 : 9;
+}
+const SUN = { x: 0.85, y: 0.2 }; // shadow offset per px of height, in world units (lower right on screen)
+const ROCK_H = 26, MAST_H = 52;
+
+// footprint outline as a sub-path (no beginPath, so several can be unioned into one shadow fill)
+function footprint(ctx: CanvasRenderingContext2D, b: Ent, ox = 0, oy = 0) {
+  const r = b.radius, x = b.x + ox, y = b.y + oy;
+  if (b.kind === 'hq' || b.kind === 'outpost') {
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.closePath();
+  } else if (b.kind === 'turret') { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
+  else { const k = b.kind === 'pad' ? r * 1.05 : r; ctx.roundRect(x - k, y - k, k * 2, k * 2, 4); }
+}
+// a wall gradient across the screen: lit on the left face, darker on the right
+function wallGrad(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, lit: string, dark: string) {
+  const gr = ctx.createLinearGradient(x - r, y + r, x + r, y - r);
+  gr.addColorStop(0, lit); gr.addColorStop(0.5, lit); gr.addColorStop(0.5001, dark); gr.addColorStop(1, dark);
+  return gr;
+}
+function slices(ctx: CanvasRenderingContext2D, H: number, fill: (lift: number) => void, minStep = 1) {
+  const step = Math.max(minStep, 1.2 / RS.z);
+  for (let l = 0; l < H; l += step) { ground(ctx, l); fill(l); }
+}
+
+function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units: Ent[], blds: Ent[], pos: Map<number, { x: number; y: number }>, vis: (e: Ent) => boolean, dt: number) {
+  const m = g.world.map;
+  const towers = ents.filter(e => e.type === 'tower' && vis(e)), crates = ents.filter(e => e.type === 'crate' && vis(e));
+  // ---- shadows, all on the ground, unioned per object so they never stack darker
+  ground(ctx); ctx.fillStyle = PAL.shadow;
+  for (const r of m.rocks) { ctx.beginPath(); for (let k = 0; k <= 1; k += 0.25) ctx.roundRect(r.x + SUN.x * ROCK_H * k, r.y + SUN.y * ROCK_H * k, r.w, r.h, 16); ctx.fill(); }
+  for (const b of blds) { const H = bldH(b); ctx.beginPath(); for (let k = 0; k <= 1; k += 0.2) footprint(ctx, b, SUN.x * H * k, SUN.y * H * k); ctx.fill(); }
+  for (const t of towers) {
+    const L = MAST_H * (t.value > 1 ? 1.3 : 1);
+    ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(Math.atan2(SUN.y, SUN.x)); ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(L * Math.hypot(SUN.x, SUN.y), -3); ctx.lineTo(L * Math.hypot(SUN.x, SUN.y), 3); ctx.lineTo(0, 6); ctx.fill(); ctx.restore();
+  }
+  for (const u of units) { const p = pos.get(u.id)!; const H = unitH(u); unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
+
+  // ---- rock plateaus: extruded cliffs, lit top (drawn first: they are low and mostly behind things)
+  for (const r of m.rocks) {
+    slices(ctx, ROCK_H, l => { ctx.fillStyle = wallGrad(ctx, r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) / 2, l < 2 ? '#4a3622' : '#8c6c47', l < 2 ? '#3a2a1a' : '#6a4f32'); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill(); }, 2.5);
+    ground(ctx, ROCK_H);
+    const gr = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h); gr.addColorStop(0, PAL.rockTop); gr.addColorStop(1, PAL.rock);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,42,25,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,235,200,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.x + 16, r.y + r.h); ctx.lineTo(r.x + 4, r.y + r.h); ctx.lineTo(r.x, r.y + r.h - 6); ctx.lineTo(r.x, r.y + 16); ctx.stroke();
+  }
+
+  // ---- everything standing on the ground, back to front
+  type Item = { d: number; f: () => void };
+  const items: Item[] = [];
+  for (const t of towers) items.push({ d: t.x + t.y, f: () => drawTowerIso(ctx, t) });
+  for (const c of crates) items.push({ d: c.x + c.y, f: () => { slices(ctx, 9, l => { ctx.fillStyle = l < 1 ? '#3d3420' : '#6a5a30'; ctx.fillRect(c.x - 11, c.y - 11, 22, 22); }); ground(ctx, 9); drawCrate(ctx, c); } });
+  for (const b of blds) items.push({ d: b.x + b.y, f: () => drawBldIso(ctx, b) });
+  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: p.x + p.y, f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
+  items.sort((a, b) => a.d - b.d);
+  for (const it of items) it.f();
+
+  ground(ctx, 9); drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke at gun height
+  for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; ground(ctx, unitH(u)); drawUnit(ctx, u, p.x, p.y); }
+  ground(ctx);
+}
+
+function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
+  const H = bldH(b), r = b.radius, p = palFor(b.owner);
+  const built = b.built;
+  const lit = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#9a9483' : p.light) : '#8a8472';
+  const dark = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#6e695c' : p.dark) : '#5d594e';
+  slices(ctx, H, l => {
+    ctx.fillStyle = l < 1.5 ? '#2b2a25' : wallGrad(ctx, b.x, b.y, r, lit, dark);
+    ctx.beginPath(); footprint(ctx, b); ctx.fill();
+  });
+  // a team-colour band round the wall, a third of the way up
+  if (built && H > 10) { ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); }
+  if (!built) { // scaffold poles at the corners
+    ctx.strokeStyle = 'rgba(232,196,64,0.9)'; ctx.lineWidth = 2;
+    for (const [sx, sy] of [[-1, 1], [1, 1], [1, -1]]) { upright(ctx, b.x + sx * r, b.y + sy * r, 0); ctx.beginPath(); ctx.moveTo(b.x + sx * r, b.y + sy * r); ctx.lineTo(b.x + sx * r, b.y + sy * r - H - 8); ctx.stroke(); }
+  }
+  ground(ctx, H); drawBld(ctx, b);
+  ctx.strokeStyle = 'rgba(255,250,235,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); // roof edge catches the light
+}
+
+function drawUnitIso(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  const H = unitH(u), p = palFor(u.owner);
+  slices(ctx, H, l => unitSil(ctx, u, x, y, 1, l < 1 ? '#22231f' : l < H * 0.5 ? p.tread : p.dark));
+  ground(ctx, H); drawUnit(ctx, u, x, y);
+}
+
+// the unit's outline, filled (hull box, squad bodies or gunship body)
+function unitSil(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, k = 1, col?: string) {
+  const r = u.radius, ang = Math.atan2(u.fy, u.fx), c = UNITS[u.kind].cls;
+  if (col) ctx.fillStyle = col;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  if (c === 'inf') { ctx.beginPath(); for (const [dx, dy] of squad(u)) { ctx.moveTo(dx + r * 0.3 * k, dy); ctx.arc(dx, dy, r * 0.3 * k, 0, Math.PI * 2); } ctx.fill(); }
+  else if (c === 'air') { ctx.beginPath(); ctx.ellipse(-r * 0.1, 0, r * 1.05 * k, r * 0.35 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(0, 0, r * 1.2, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+  else { roundRect(ctx, -r * 1.0 * k, -r * 0.8 * k, r * 2.0 * k, r * 1.6 * k, r * 0.25); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
+  const col = t.owner >= 0 ? TEAM_COLORS[t.owner] : NEUTRAL;
+  const s = t.value > 1 ? 1.3 : 1, H = MAST_H * s, q = 6 * s;
+  ground(ctx);
+  ctx.fillStyle = PAL.concreteDark; ctx.beginPath(); ctx.arc(t.x, t.y, 17 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = PAL.concrete; ctx.beginPath(); ctx.arc(t.x - 1, t.y - 1, 14 * s, 0, Math.PI * 2); ctx.fill();
+  // lattice mast: four legs tapering to the top, with cross bracing
+  upright(ctx, t.x, t.y, 0);
+  const P = (dx: number, dy: number, l: number, taper: number) => { const p = proj(dx * taper, dy * taper); return { x: t.x + p.x, y: t.y + p.y - l }; };
+  const legs = [[-q, -q], [q, -q], [q, q], [-q, q]];
+  ctx.strokeStyle = PAL.metal; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const [dx, dy] of legs) { const a = P(dx, dy, 0, 1), b = P(dx, dy, H, 0.35); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  for (let k = 0; k < 4; k++) { const l0 = (H * k) / 4, l1 = (H * (k + 1)) / 4, t0 = 1 - 0.65 * (k / 4), t1 = 1 - 0.65 * ((k + 1) / 4);
+    for (const [i, j] of [[0, 1], [1, 2], [2, 3]]) { const a = P(legs[i][0], legs[i][1], l0, t0), b = P(legs[j][0], legs[j][1], l1, t1); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } }
+  ctx.stroke();
+  // antenna arms + beacon at the top
+  ground(ctx, H);
+  ctx.strokeStyle = '#2a2c2a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(t.x - 12 * s, t.y); ctx.lineTo(t.x + 12 * s, t.y); ctx.moveTo(t.x, t.y - 12 * s); ctx.lineTo(t.x, t.y + 12 * s); ctx.stroke();
+  const pulse = 0.6 + 0.4 * Math.sin(time * 3 + t.id);
+  upright(ctx, t.x, t.y, H);
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = t.owner >= 0 ? 0.6 * pulse : 0.25;
+  const gs = 30 * s; ctx.drawImage(tinted(col), t.x - gs, t.y - gs, gs * 2, gs * 2);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = t.owner >= 0 ? col : '#f4f1e6'; ctx.beginPath(); ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1d1e1b'; ctx.lineWidth = 1.5; ctx.stroke();
+  if (t.value > 1) { upright(ctx, t.x, t.y, 0); pill(ctx, t.x, t.y + 26, '×2', '#fff'); }
 }
