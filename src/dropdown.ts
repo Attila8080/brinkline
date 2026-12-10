@@ -40,7 +40,9 @@ function fill(d: Dd) {
     li.setAttribute('aria-selected', String(v === cur));
     li.textContent = label;
     if (sub) { const s = document.createElement('small'); s.textContent = sub; li.appendChild(s); }
-    li.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); pick(d, v); });
+    // pick on click (not pointerdown) so a finger can swipe the list to scroll it without picking
+    li.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.pointerType === 'mouse') e.preventDefault(); });
+    li.addEventListener('click', e => { e.stopPropagation(); pick(d, v); });
     li.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') highlight(d, i); });
     d.list.appendChild(li);
   });

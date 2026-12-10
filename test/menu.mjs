@@ -34,9 +34,9 @@ for (const vp of [{ width: 1280, height: 720, n: 'pc' }, { width: 844, height: 3
   // mouse: open mode dropdown and pick Sandbox, then Online, then back to Vs AI
   await page.click('[data-dd=mode] button'); log(vp.n, 'click mode', await st());
   await page.screenshot({ path: `/tmp/menu-${vp.n}-dd.png` });
-  await page.locator('[data-dd=mode] li', { hasText: 'Online' }).dispatchEvent('pointerdown'); await page.waitForTimeout(150);
+  await page.locator('[data-dd=mode] li', { hasText: 'Online' }).click(); await page.waitForTimeout(150);
   log(vp.n, 'online picked', await st());
-  await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).dispatchEvent('pointerdown'); await page.waitForTimeout(150);
+  await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click(); await page.waitForTimeout(150);
   log(vp.n, 'ai picked', await st());
   // start via keyboard Enter on START
   await page.click('#b-go'); await page.waitForTimeout(600);

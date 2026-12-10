@@ -166,7 +166,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 .dd .ddb{width:100%;min-height:42px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px 0 12px;font-size:15px}
 .dd .ddb i{font-style:normal;color:var(--dim);font-weight:500;font-size:12px}
 .dd .ddb i::before{content:"◂ ▸"}
-.dd ul{position:absolute;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px;list-style:none;background:#141a11;border:1.5px solid var(--ok);border-radius:8px;z-index:20;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5);max-height:min(320px,60vh);overflow:auto}
+.dd ul{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;position:absolute;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px;list-style:none;background:#141a11;border:1.5px solid var(--ok);border-radius:8px;z-index:20;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5);max-height:min(320px,60vh);overflow:auto}
 .dd.open ul{display:block}
 .dd li{padding:9px 10px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;gap:8px}
 .dd li small{color:var(--dim);font-size:11px}
