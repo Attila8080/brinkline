@@ -4,7 +4,7 @@ const page = await browser.newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
 await page.click('#b-press'); await page.waitForTimeout(200);
-const pick = async (k, t) => { await page.click(`[data-dd=${k}] button`); await page.locator(`[data-dd=${k}] li`, { hasText: t }).dispatchEvent('pointerdown'); await page.waitForTimeout(100); };
+const pick = async (k, t) => { await page.click(`[data-dd=${k}] button`); await page.locator(`[data-dd=${k}] li`, { hasText: t }).click(); await page.waitForTimeout(100); };
 await pick('mode', 'Online'); await page.click('#b-go'); await page.waitForTimeout(300);
 console.log('online shown', await page.evaluate(() => document.getElementById('online').classList.contains('show')));
 await page.reload(); await page.waitForTimeout(300); await page.click('#b-press'); await page.waitForTimeout(200);

@@ -129,8 +129,8 @@ export class Input {
       e.preventDefault(); const g = this.get(); if (!g) return; g.mode = 'mouse';
       const p = this.local(e); this.act({ a: 'zoom', f: Math.exp(-e.deltaY * 0.0015), sx: p.x, sy: p.y });
     }, { passive: false });
-    // stop iOS page gestures
-    document.addEventListener('touchmove', e => { if ((e.target as HTMLElement)?.closest?.('.scrollable')) return; e.preventDefault(); }, { passive: false });
+    // stop iOS page gestures, but let menus (any open overlay) and dropdown lists scroll with a swipe
+    document.addEventListener('touchmove', e => { if ((e.target as HTMLElement)?.closest?.('.scrollable, .overlay.show, .dd ul')) return; e.preventDefault(); }, { passive: false });
     document.addEventListener('gesturestart', e => e.preventDefault());
   }
 

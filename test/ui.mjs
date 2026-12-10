@@ -9,7 +9,7 @@ await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/s1-start.png' });
 await page.tap('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).dispatchEvent('pointerdown'); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).dispatchEvent('pointerdown'); await page.tap('#b-go');
+await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click(); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).click(); await page.tap('#b-go');
 await page.waitForTimeout(800);
 await page.screenshot({ path: '/tmp/s2-game.png' });
 // tap own HQ to open radial

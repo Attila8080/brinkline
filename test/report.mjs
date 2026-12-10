@@ -4,7 +4,7 @@ const page = await (await browser.newContext({ viewport: { width: 844, height: 3
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
 await page.tap('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).dispatchEvent('pointerdown'); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).dispatchEvent('pointerdown'); await page.tap('#b-go'); await page.waitForTimeout(500);
+await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click(); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).click(); await page.tap('#b-go'); await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/r0.png' });
 await page.tap('[data-a="selectAll"]');
 const t = await page.evaluate(() => { const g = window.__game(); return g.w2s(g.cam.x + 300, g.cam.y); });

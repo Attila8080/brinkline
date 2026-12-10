@@ -4,7 +4,7 @@ const page = await (await browser.newContext({ viewport: { width: 1280, height: 
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
 await page.click('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Sandbox' }).dispatchEvent('pointerdown'); await page.click('#b-go'); await page.waitForTimeout(300);
+await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Sandbox' }).click(); await page.click('#b-go'); await page.waitForTimeout(300);
 const g = (f) => page.evaluate(f);
 const hq = await g(() => { const g = window.__game(); const h = g.world.get(g.pl.hq); return g.w2s(h.x, h.y); });
 await page.mouse.click(hq.x, hq.y); await page.waitForTimeout(150);
