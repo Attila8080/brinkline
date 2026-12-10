@@ -72,7 +72,7 @@ export const BIOMES: Record<string, BiomePal> = {
     rock: '#7c7868', rockTop: '#9a9686', rockDark: '#4f4c40', rockShadow: 'rgba(25,32,15,0.40)', crack: 'rgba(50,48,38,0.5)', cliffLit: '#8a8574', cliffDark: '#5d5a4c',
     water: '#6f817c', waterDeep: '#56685f', bank: '#75634a', canopy: '#2f3a29', canopyLight: '#46553a', canopyDark: '#222b1e',
     edge: '#2b3228', edgeLight: '#3d4a33', mini: '#6c7038', miniRock: '#2f3a29' },
-  rocky: { base: '#82776a', light: 'rgba(154,143,128,0.40)', dark: 'rgba(90,89,84,0.38)', gritDark: 'rgba(50,48,44,0.40)', gritLight: 'rgba(200,186,167,0.35)', track: 'rgba(60,55,48,0.22)',
+  rocky: { base: '#82776a', light: 'rgba(154,143,128,0.40)', dark: 'rgba(90,89,84,0.24)', gritDark: 'rgba(50,48,44,0.40)', gritLight: 'rgba(200,186,167,0.35)', track: 'rgba(60,55,48,0.22)',
     rock: '#8a857c', rockTop: '#a39d92', rockDark: '#4a4f52', rockShadow: 'rgba(18,22,26,0.45)', crack: 'rgba(55,58,60,0.55)', cliffLit: '#6e7172', cliffDark: '#4a4f52',
     water: '#3f4c52', waterDeep: '#2f3a3f', bank: '#5a5954', canopy: '#59473a', canopyLight: '#6f5a48', canopyDark: '#40332a',
     edge: '#3b444a', edgeLight: '#5d6266', mini: '#625a50', miniRock: '#33393d' },
@@ -169,8 +169,10 @@ export function obstacles(m: MapDef, kind: string): Shape[] {
 }
 function shapePath(c: CanvasRenderingContext2D, s: Shape, grow = 0, dx = 0, dy = 0, rad = 16) {
   c.beginPath();
-  if (s.rect) roundRect(c, s.rect.x - grow + dx, s.rect.y - grow + dy, s.rect.w + grow * 2, s.rect.h + grow * 2, rad + grow);
-  else if (s.circ) c.arc(s.circ.x + dx, s.circ.y + dy, s.circ.r + grow, 0, Math.PI * 2);
+  if (s.rect) {
+    const w = Math.max(2, s.rect.w + grow * 2), h = Math.max(2, s.rect.h + grow * 2);
+    roundRect(c, s.rect.x + (s.rect.w - w) / 2 + dx, s.rect.y + (s.rect.h - h) / 2 + dy, w, h, Math.max(0, Math.min(rad + grow, w / 2, h / 2)));
+  } else if (s.circ) c.arc(s.circ.x + dx, s.circ.y + dy, Math.max(1, s.circ.r + grow), 0, Math.PI * 2);
 }
 function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
   // water: banks first, then the water, so touching pieces of one river join up
