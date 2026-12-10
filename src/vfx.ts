@@ -228,7 +228,7 @@ export function explode(x: number, y: number, r: number, crate: boolean) {
 }
 
 // ---------- per-frame: movement dust, tread marks, damaged-building smoke ----------
-export function tickUnits(w: World, dt: number, frame: number) {
+export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent) => boolean) {
   frameNo = frame;
   for (const e of w.ents.values()) {
     if (e.type !== 'unit' && e.type !== 'bld') continue;
@@ -243,7 +243,7 @@ export function tickUnits(w: World, dt: number, frame: number) {
       const d = UNITS[e.kind];
       const dx = e.x - v.lx, dy = e.y - v.ly, moved = Math.sqrt(dx * dx + dy * dy);
       v.lx = e.x; v.ly = e.y;
-      if (moved > 0 && moved < 60) {
+      if (moved > 0 && moved < 60 && !(hidden && hidden(e))) { // no dust or tracks from units in the fog
         v.track += moved;
         if (d.cls === 'veh') {
           v.dustT -= moved;

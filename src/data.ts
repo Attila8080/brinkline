@@ -100,3 +100,48 @@ export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tie
 
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
 export const TEAM_NAMES = ['Cobalt Accord', 'Freeholders', 'Green', 'Yellow'];
+
+// ---------- Fog of war: how far things see (world px). Shared by the sim (aiming powers, AI) and the haze. ----------
+export const SIGHT = {
+  cell: 50, // sight grid cell (same as the path grid)
+  every: 10, // ticks between sight updates (0.5 s)
+  scout: 430, air: 380, inf: 300, veh: 320,
+  hq: 420, outpost: 360, turret: 300, bld: 240, building: 160, mast: 200,
+};
+
+// ---------- Commander powers ----------
+// Command points (★): earned in battle, spent on powers from one menu (LT / T / ★ button).
+export const CP = {
+  perValue: 1 / 25, // ★ per supply+power worth of enemy destroyed (rifle ~3★, tank ~10★)
+  mast: 4, // ★ for capturing a signal mast
+  trickle: 1 / 20, // ★ per second, so a defender still earns
+  max: 30, // bank cap
+  start: 0,
+};
+export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage';
+export interface PowerDef {
+  key: PowerKind; name: string; tier: number; cost: number; cd: number; // cost in ★, cooldown in seconds
+  r: number; // radius of the area (airstrike: half-width of the strip)
+  delay: number; // seconds of visible warning before it lands
+  dur: number; // seconds it lasts
+  aimAnywhere?: boolean; // may be aimed into the dust (only the flare)
+  info: string;
+}
+export const POWERS: Record<PowerKind, PowerDef> = {
+  flare: { key: 'flare', name: 'Recon flare', tier: 1, cost: 3, cd: 45, r: 420, delay: 0, dur: 20, aimAnywhere: true, info: 'Lights up a wide circle through the dust for 20s' },
+  repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 60, r: 200, delay: 0, dur: 6, info: 'Repairs your units and buildings in the circle by 40% over 6s' },
+  drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 5, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
+  airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, info: 'Two jets bomb a line after a 3s warning everyone can see' },
+  screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
+  barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
+};
+export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
+export const STRIKE = {
+  dropValue: 200,
+  airLen: 420, airBombs: 5, airDmg: 150, // strip length, bombs along it, damage per bomb (radius = POWERS.airstrike.r)
+  shells: 12, shellR: 55, shellDmg: 90, // barrage
+  repairShare: 0.4, // of max HP, spread over the duration
+  screenSeeIn: 120, // enemies closer than this still see (and shoot) units in a dust screen
+};
+// 8 directions for the airstrike line (no trig in the sim)
+export const DIR8 = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];

@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8 } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -10,13 +10,13 @@ export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 // income = share of normal income (handicap, applied in the sim). armyCap = army population it stops training at.
 // queue = units queued per factory. Waves: first at firstAttack minutes with attackAt pop, then +grow per wave up to
 // waveMax, at least pause seconds apart; retreat = pull back after losing half a wave. maxTier = highest tech tier.
-export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number }
+export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: PowerKind[] }
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1 },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.7,  armyCap: 14,  queue: 1, firstAttack: 10,  attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2 },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3 },
-  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 4,   attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3 },
-  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3 },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: [] },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.7,  armyCap: 14,  queue: 1, firstAttack: 10,  attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: ['repair', 'drop'] },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'barrage'] },
+  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 4,   attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'barrage'] },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [] },
 };
 
 const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'turret', 'airpad', 'pad', 'turret'];
@@ -41,7 +41,7 @@ export class AI {
     if (w.tick % p.thinkEvery !== (this.me * 7) % p.thinkEvery) return [];
     this.tokens = Math.min(4, this.tokens + p.apm * p.thinkEvery / (60 * 20));
     if (this.tokens < 1) return [];
-    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
+    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' || c.t === 'power' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
     const out = this.think(w).map((c, i) => ({ c, i })).sort((a, b) => pri(a.c) - pri(b.c) || a.i - b.i).map(x => x.c);
     const n = Math.min(out.length, Math.floor(this.tokens));
     this.tokens -= n;
@@ -58,7 +58,7 @@ export class AI {
       if (e.type === 'tower') towers.push(e);
       else if (e.type === 'site') sites.push(e);
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
-      else if (e.type === 'unit' && w.isEnemy(this.me, e.owner)) enemies.push(e);
+      else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e)) enemies.push(e); // the AI obeys the fog too
     }
     const bases = blds.filter(b => (b.kind === 'hq' || b.kind === 'outpost') && b.built);
 
@@ -131,6 +131,7 @@ export class AI {
 
     // 5. army orders
     const army = mine.filter(u => UNITS[u.kind].dmg > 0 || u.kind === 'engineer');
+    this.powers(w, out, army, enemies, hq);
     const armyPop = army.reduce((s, u) => s + UNITS[u.kind].pop, 0);
     const threat = enemies.find(e => blds.some(b => dd(e, b) < 480 * 480));
     if (threat) {
@@ -171,6 +172,46 @@ export class AI {
     return out;
   }
 
+  // commander powers: one per think at most, only what this level knows, only where it can see
+  powers(w: World, out: Command[], army: Ent[], enemies: Ent[], hq: Ent) {
+    const pl = w.players[this.me];
+    const know = this.prof.powers;
+    if (!know.length) return;
+    const ready = (k: PowerKind) => know.includes(k) && pl.tier >= POWERS[k].tier && pl.cp >= POWERS[k].cost && (pl.pready[k] || 0) <= w.tick;
+    const cast = (k: PowerKind, x: number, y: number, dir = 0) => { if (!w.canAim(this.me, k, x, y)) return false; out.push({ t: 'power', kind: k, x, y, dir }); return true; };
+    const fighting = army.filter(u => enemies.some(e => dd(e, u) < 350 * 350));
+    // 1. patch up an army that is hurting in a fight
+    if (ready('repair') && fighting.length >= 3) {
+      const hurt = fighting.filter(u => u.hp < u.maxHp * 0.6);
+      if (hurt.length >= Math.max(3, fighting.length * 0.4)) { const c = centre(hurt); if (cast('repair', c.x, c.y)) return; }
+    }
+    if (ready('repair') && hq.hp < hq.maxHp * 0.5 && enemies.some(e => dd(e, hq) < 400 * 400)) { if (cast('repair', hq.x, hq.y)) return; }
+    // 2. bomb the biggest enemy group it can see
+    const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
+    let best: Ent | null = null, bestN = 0;
+    for (const e of ground) { let n = 0; for (const o of ground) if (dd(o, e) < 130 * 130) n += UNITS[o.kind].pop; if (n > bestN) { bestN = n; best = e; } }
+    if (best && bestN >= 8 && ready('barrage') && !army.some(u => dd(u, best!) < (POWERS.barrage.r + 60) ** 2)) { if (cast('barrage', best.x, best.y)) return; }
+    if (best && bestN >= 6 && ready('airstrike')) {
+      let bd = 0, bh = -1;
+      for (let d = 0; d < 4; d++) { // the line through the group that hits most and none of our own
+        const v = DIR8[d]; let hits = 0, own = 0;
+        const along = (u: Ent) => { const rx = u.x - best!.x, ry = u.y - best!.y, t = rx * v[0] + ry * v[1], q = -rx * v[1] + ry * v[0]; return Math.abs(t) < STRIKE.airLen / 2 + 30 && Math.abs(q) < POWERS.airstrike.r + 10; };
+        for (const o of ground) if (along(o)) hits += UNITS[o.kind].pop;
+        for (const u of army) if (along(u)) own++;
+        if (own === 0 && hits > bh) { bh = hits; bd = d; }
+      }
+      if (bh >= 5 && cast('airstrike', best.x, best.y, bd)) return;
+    }
+    // 3. cover a retreat, or light up where the army is heading
+    if (ready('screen') && this.attacking && fighting.length >= 4 && fighting.filter(u => u.hp < u.maxHp * 0.4).length >= fighting.length / 2) { const c = centre(fighting); if (cast('screen', c.x, c.y)) return; }
+    if (ready('flare') && this.attacking && army.length) {
+      const c = centre(army); const goal = army[0].order;
+      if (goal.t === 'amove' && !w.visibleTo(this.me, goal.x, goal.y) && dd(goal, c) < 900 * 900 && cast('flare', goal.x, goal.y)) return;
+    }
+    // 4. spare points: a supply drop where the army gathers at home
+    if (ready('drop') && pl.cp >= 18 && !enemies.some(e => dd(e, hq) < 500 * 500)) cast('drop', hq.rallyX, hq.rallyY);
+  }
+
   // send small groups to take neutral or enemy towers near home
   towers(w: World, out: Command[], army: Ent[], towers: Ent[], hq: Ent, maxDist: number) {
     const want = towers.filter(t => !w.isAlly(this.me, t.owner) && dd(t, hq) < maxDist * maxDist).sort((a, b) => dd(a, hq) - dd(b, hq));
@@ -192,3 +233,5 @@ export class AI {
 }
 
 function dd(a: { x: number; y: number }, b: { x: number; y: number }) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+
+function centre(us: Ent[]) { return us.reduce((a, u) => ({ x: a.x + u.x / us.length, y: a.y + u.y / us.length }), { x: 0, y: 0 }); }

@@ -5,7 +5,8 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS } from './data';
+import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { playMusic } from './assets';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
@@ -154,7 +155,9 @@ $('#btn-pause').addEventListener('click', () => game?.act({ a: 'pause' }));
 document.querySelectorAll<HTMLButtonElement>('[data-a]').forEach(b => {
   b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (game) { game.act({ a: b.dataset.a as any }); } });
 });
-$('#target button').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'cancel' }); });
+$('#target-cancel').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'cancel' }); });
+$('#target-turn').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'turnAim', d: 1 }); });
+$('#c-cp').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.act({ a: 'powers' }); });
 
 // minimap: tap or drag to move the camera
 const miniJump = (e: PointerEvent) => {
@@ -174,6 +177,10 @@ viewLabels();
 function rotLabels() { document.querySelectorAll<HTMLElement>('[data-rot] b').forEach(b => { b.textContent = VIEW.rotOn ? 'free' : 'off'; }); }
 document.querySelectorAll<HTMLButtonElement>('[data-rot]').forEach(b => b.addEventListener('click', () => { setRotOn(!VIEW.rotOn); rotLabels(); }));
 rotLabels();
+// Dust motion: the haze can drift (default) or stand still
+function dustLabels() { document.querySelectorAll<HTMLElement>('[data-dust] b').forEach(b => { b.textContent = FOG.motion ? 'on' : 'off'; }); }
+document.querySelectorAll<HTMLButtonElement>('[data-dust]').forEach(b => b.addEventListener('click', () => { setDustMotion(!FOG.motion); dustLabels(); }));
+dustLabels();
 
 // ---------- HUD ----------
 const setText = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; };
@@ -184,6 +191,9 @@ function hud() {
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`); setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s`);
   setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
+  const readyN = POWER_KEYS.filter(k => g.powerReady(k)).length;
+  setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
+  $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
   const nt = TIERS[pl.tier + 1];
   setText($('#r-tier'), pl.tier >= 3 ? 'T3 max' : pl.tierProg ? `T${pl.tier} → T${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : `T${pl.tier} → T${pl.tier + 1}: ${nt!.s}${nt!.p ? ' · ' + nt!.p + '⚡' : ''}`);
   const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
@@ -216,7 +226,9 @@ function hud() {
 
   // target mode banner
   $('#target').classList.toggle('show', !!g.targetMode);
-  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? ': aim and press X' : g.mode === 'touch' ? ': tap the map' : ': click the map'));
+  const turn = g.targetMode?.power === 'airstrike';
+  $('#target').classList.toggle('turn', turn);
+  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power ? ': aim, A or X to call in' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
 
   // info line: radial item details, else selection summary
   let info = g.selectionSummary();
@@ -312,7 +324,7 @@ function gameOver(g: Game) {
 
   const st = g.pl.stats;
   $('#over .stats').innerHTML = '';
-  for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
+  for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Commander powers used', `${st.powers} (${Math.floor(st.cpEarned)}★ earned)`], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
     const row = el('div'); row.append(el('span', '', k), el('b', '', String(v))); $('#over .stats').appendChild(row);
   }
   show('#over');
@@ -401,7 +413,7 @@ function frame(now: number) {
     }
     for (const f of g.fx) f.life -= dt * 60;
     g.fx = g.fx.filter(f => f.life > 0);
-    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial }, dpr);
+    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }
@@ -416,5 +428,6 @@ $('#b-press').addEventListener('click', () => { unlock(); show('#start'); });
 show('#press');
 requestAnimationFrame(frame);
 (window as any).__game = () => game; // for automated tests
+(window as any).__fog = FOG;
 (window as any).__music = musicDebug;
 (window as any).__forceMedia = forceMedia;

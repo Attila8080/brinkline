@@ -7,7 +7,7 @@
 // Every second each frame also carries a checksum of the world; a mismatch means a desync.
 
 import { World, Command, Cmd } from './sim';
-import { RULES, UNITS, BLDS } from './data';
+import { RULES, UNITS, BLDS, POWERS } from './data';
 
 export const HASH_EVERY = 20; // ticks (1 s)
 
@@ -28,6 +28,9 @@ export function validCommand(c: any): c is Command {
     case 'outpost': return Number.isInteger(c.site);
     case 'rally': return Number.isInteger(c.base) && num(c.x) && num(c.y);
     case 'surrender': return true;
+    case 'sell': return Number.isInteger(c.bld);
+    case 'research': return Number.isInteger(c.base) && c.kind === 'salvage';
+    case 'power': return typeof c.kind === 'string' && Object.prototype.hasOwnProperty.call(POWERS, c.kind) && num(c.x) && num(c.y) && Number.isInteger(c.dir);
   }
   return false;
 }
