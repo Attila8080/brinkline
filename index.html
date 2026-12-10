@@ -146,6 +146,36 @@ body.portrait #rotate{display:block;color:var(--amber);margin:-8px 0 14px}
 body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 @media (max-height:430px){#tright{grid-template-columns:repeat(3,54px)}.tb{height:42px}#tleft{bottom:calc(var(--mh,84px) + 14px + var(--sab))}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* menus: grouped settings with dropdowns */
+#start.bgart{background:linear-gradient(90deg,rgba(10,12,8,.93) 0%,rgba(10,12,8,.8) 50%,rgba(10,12,8,.35) 100%),url(ui/start-bg.jpg) center 40%/cover no-repeat,#20180e}
+.menu2{width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px 18px;align-content:start}
+.menu2 .logo,.menu2 .snd-status,.menu2 #rotate,.menu2 .help{grid-column:1/-1}
+.menu2 .logo h1{margin:0}.menu2 .logo .sub{margin:4px 0 2px}
+.menu2 .side{display:grid;gap:12px;align-content:start}
+.menu1{width:min(540px,100%)}
+.menu1 h2{margin-bottom:8px}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.grp{align-self:start;background:rgba(18,22,16,.88);border:1px solid var(--line);border-radius:10px;padding:8px 12px 10px;margin-bottom:12px}
+.menu2 .grp{margin-bottom:0}
+.grp h3{margin:0 0 4px;font-size:13px;color:var(--dim);font-weight:500}
+.grp .row{display:grid;grid-template-columns:118px minmax(0,1fr);align-items:center;gap:8px;margin:6px 0}
+.grp .row label{font-size:14px}
+.grp .ro{color:var(--dim);font-size:14px}
+.dd{position:relative}
+.dd .ddb{width:100%;min-height:42px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px 0 12px;font-size:15px}
+.dd .ddb i{font-style:normal;color:var(--dim);font-weight:500;font-size:12px}
+.dd .ddb i::before{content:"◂ ▸"}
+.dd ul{position:absolute;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px;list-style:none;background:#141a11;border:1.5px solid var(--ok);border-radius:8px;z-index:20;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5);max-height:min(320px,60vh);overflow:auto}
+.dd.open ul{display:block}
+.dd li{padding:9px 10px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.dd li small{color:var(--dim);font-size:11px}
+.dd li[aria-selected=true]{color:var(--amber)}
+.dd li.hi{background:#24361f}
+.bigstart{width:100%;min-height:58px;margin-top:8px;font-size:22px;letter-spacing:.03em}
+.bigstart small{font-size:12px;letter-spacing:0;color:#bcd3ff}
+@media(max-width:700px){.menu2{grid-template-columns:minmax(0,1fr)}.grp .row{grid-template-columns:100px minmax(0,1fr)}}
+@media(max-height:430px){.menu2 .logo h1{font-size:30px}.menu2 .logo .sub{display:none}.grp .row{margin:4px 0}.dd .ddb{min-height:38px}.bigstart{min-height:50px;font-size:19px}}
 </style>
 </head>
 <body data-mode="touch">
@@ -192,22 +222,30 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <p class="sub snd-status"></p>
 </div></div>
 
-<div class="overlay" id="start"><div class="panel">
-  <h1>BRINK<span>LINE</span></h1>
-  <p class="sub">Prototype 0.3 · play online with friends (Xbox, PC and phone together) or against the AI. Capture signal masts, build up your base, and destroy enemy command bases.</p>
-  <div class="mbs">
-    <button class="mb primary" id="b-online">Play online<small>2-4 players, room code</small></button>
-    <button class="mb" data-start="recruit">Play vs AI<small>recruit (learning)</small></button>
-    <button class="mb" data-start="easy">Play vs AI<small>easy</small></button>
-    <button class="mb" data-start="normal">Play vs AI<small>normal</small></button>
-    <button class="mb" data-start="hard">Play vs AI<small>hard</small></button>
-    <button class="mb" data-start="passive">Sandbox<small>passive AI, 5000 supply</small></button>
-    <button class="mb" id="b-solo-speed">Speed <b>Normal</b><small>slow · normal · fast</small></button>
-    <button class="mb" data-help>Controls and rules</button>
-    <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
-    <button class="mb" data-view>Camera <b></b><small>top-down or isometric · V key</small></button>
-    <button class="mb" data-rot>Camera turning <b></b><small>right stick · Z / C · two-finger twist</small></button>
-    <button class="mb" data-dust>Dust motion <b></b><small>the drifting sandstorm haze</small></button>
+<div class="overlay bgart" id="start"><div class="panel menu2">
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><p class="sub">Prototype 0.3 · play online with friends (Xbox, PC and phone together) or against the AI.</p></div>
+  <div class="grp">
+    <h3>Play</h3>
+    <div class="row"><label>Mode</label><div class="dd" data-dd="mode"></div></div>
+    <div class="row" id="row-diff"><label>Difficulty</label><div class="dd" data-dd="diff"></div></div>
+    <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
+    <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
+    <button class="mb" id="b-online" hidden>Play online</button>
+  </div>
+  <div class="side">
+    <div class="grp">
+      <h3>Visual</h3>
+      <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
+      <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
+      <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div>
+    </div>
+    <div class="grp">
+      <h3>Sound</h3>
+      <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
+      <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
+      <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
+    </div>
+    <div class="mbs"><button class="mb" data-help>Controls and rules</button></div>
   </div>
   <p class="sub snd-status"></p>
   <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
@@ -286,19 +324,26 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="mbs"><button class="mb primary" id="b-msg-ok">OK</button></div>
 </div></div>
 
-<div class="overlay" id="pause"><div class="panel">
+<div class="overlay" id="pause"><div class="panel menu1 scrollable">
   <h2>Paused</h2>
-  <div class="mbs">
-    <button class="mb primary" id="b-resume">Resume</button>
+  <div class="acts">
+    <button class="mb primary" id="b-resume" data-autofocus>Resume</button>
     <button class="mb solo" id="b-restart">Restart match</button>
     <button class="mb" id="b-surrender">Surrender<small>end match, see report</small></button>
     <button class="mb" id="b-quit">Main menu<small class="onl">leave the match, an AI takes over</small></button>
-    <button class="mb" data-snd="music">Music <b></b><small>press to change</small></button>
-    <button class="mb" data-snd="sfx">Effects <b></b><small>press to change</small></button>
-    <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
-    <button class="mb" data-view>Camera <b></b><small>top-down or isometric · V key</small></button>
-    <button class="mb" data-rot>Camera turning <b></b><small>right stick · Z / C · two-finger twist</small></button>
-    <button class="mb" data-dust>Dust motion <b></b><small>the drifting sandstorm haze</small></button>
+  </div>
+  <div class="grp">
+    <h3>Visual</h3>
+    <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
+    <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
+    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div>
+    <div class="row"><label>Game speed</label><span class="ro" id="pause-speed">Normal</span></div>
+  </div>
+  <div class="grp">
+    <h3>Sound</h3>
+    <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
+    <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
+    <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
   </div>
 </div></div>
 
