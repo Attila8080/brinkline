@@ -64,11 +64,15 @@ export interface Setup {
   seed: number;
   mode: 'ffa' | '2v2';
   label: string; // shown in the report: 'easy', 'online FFA', ...
+  map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1): Setup {
-  return { speed, players: [{ name: TEAM_NAMES[0], human: true }, { name: TEAM_NAMES[1], ai: level }], teams: [0, 1], me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string): Setup {
+  const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
+  const ps: Setup['players'] = [{ name: TEAM_NAMES[0], human: true }];
+  for (let i = 1; i < n; i++) ps.push({ name: TEAM_NAMES[i], ai: level });
+  return { speed, map, players: ps, teams: ps.map((_, i) => i), me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
 }
 
 // ---------- Actions: the shared vocabulary of every input device ----------
@@ -127,7 +131,7 @@ export class Game {
     this.level = setup.label;
     this.me = setup.me;
     const n = setup.players.length;
-    this.world = new World(mapFor(n, setup.mode), n, setup.seed, setup.players.map(p => p.name), setup.teams);
+    this.world = new World(mapFor(n, setup.mode, setup.map), n, setup.seed, setup.players.map(p => p.name), setup.teams);
     this.session = new Session(this.world);
     resetVfx();
     setup.players.forEach((p, i) => {
@@ -140,7 +144,9 @@ export class Game {
       this.world.players[this.me].supply = 5000; this.world.players[this.me].power = 2000;
     }
     const hq = this.world.get(this.world.players[this.me].hq)!;
-    this.cam.x = hq.x + (hq.x < this.world.map.w / 2 ? 300 : -300); this.cam.y = hq.y;
+    // start looking a little toward the middle of the map, whichever side the base is on
+    const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
+    this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
   }
 
   get pl() { return this.world.players[this.me]; }

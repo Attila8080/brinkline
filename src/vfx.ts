@@ -56,33 +56,80 @@ export function groundFor(map: MapDef) {
 
 function seeded(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
+// per-biome ground colours (grassland and rocky from Attila's Leonardo mood images, 10 Dec)
+export interface BiomePal {
+  base: string; light: string; dark: string; gritDark: string; gritLight: string; track: string;
+  rock: string; rockTop: string; rockDark: string; rockShadow: string; crack: string; cliffLit: string; cliffDark: string;
+  water: string; waterDeep: string; bank: string; canopy: string; canopyLight: string; canopyDark: string;
+  edge: string; edgeLight: string; mini: string; miniRock: string;
+}
+export const BIOMES: Record<string, BiomePal> = {
+  desert: { base: PAL.sand, light: 'rgba(222,190,138,0.30)', dark: 'rgba(130,95,55,0.22)', gritDark: 'rgba(90,65,38,0.35)', gritLight: 'rgba(235,205,150,0.35)', track: 'rgba(95,68,38,0.18)',
+    rock: PAL.rock, rockTop: PAL.rockTop, rockDark: PAL.rockDark, rockShadow: 'rgba(60,38,15,0.40)', crack: 'rgba(70,50,30,0.5)', cliffLit: '#8c6c47', cliffDark: '#6a4f32',
+    water: '#4f7f86', waterDeep: '#3d666d', bank: '#9a7547', canopy: '#5f6b3a', canopyLight: '#76824a', canopyDark: '#45502a',
+    edge: '#a47d4c', edgeLight: '#c9a56c', mini: '#7a6040', miniRock: '#4a3622' },
+  grassland: { base: '#90954d', light: 'rgba(177,172,96,0.40)', dark: 'rgba(103,102,45,0.38)', gritDark: 'rgba(70,68,34,0.35)', gritLight: 'rgba(196,190,125,0.30)', track: 'rgba(117,99,74,0.30)',
+    rock: '#7c7868', rockTop: '#9a9686', rockDark: '#4f4c40', rockShadow: 'rgba(25,32,15,0.40)', crack: 'rgba(50,48,38,0.5)', cliffLit: '#8a8574', cliffDark: '#5d5a4c',
+    water: '#6f817c', waterDeep: '#56685f', bank: '#75634a', canopy: '#2f3a29', canopyLight: '#46553a', canopyDark: '#222b1e',
+    edge: '#2b3228', edgeLight: '#3d4a33', mini: '#6c7038', miniRock: '#2f3a29' },
+  rocky: { base: '#82776a', light: 'rgba(154,143,128,0.40)', dark: 'rgba(90,89,84,0.38)', gritDark: 'rgba(50,48,44,0.40)', gritLight: 'rgba(200,186,167,0.35)', track: 'rgba(60,55,48,0.22)',
+    rock: '#8a857c', rockTop: '#a39d92', rockDark: '#4a4f52', rockShadow: 'rgba(18,22,26,0.45)', crack: 'rgba(55,58,60,0.55)', cliffLit: '#6e7172', cliffDark: '#4a4f52',
+    water: '#3f4c52', waterDeep: '#2f3a3f', bank: '#5a5954', canopy: '#59473a', canopyLight: '#6f5a48', canopyDark: '#40332a',
+    edge: '#3b444a', edgeLight: '#5d6266', mini: '#625a50', miniRock: '#33393d' },
+};
+export const biomeOf = (m: MapDef) => BIOMES[m.biome || 'desert'] || BIOMES.desert;
+
 function paintGround(c: CanvasRenderingContext2D, m: MapDef) {
-  const R = seeded(m.w * 7 + m.h);
-  c.fillStyle = PAL.sand; c.fillRect(0, 0, m.w, m.h);
-  // big soft dunes: light and dark blotches
+  const R = seeded(m.w * 7 + m.h), B = biomeOf(m), biome = m.biome || 'desert';
+  c.fillStyle = B.base; c.fillRect(0, 0, m.w, m.h);
+  // big soft patches: dunes, sunlit fields, gravel beds
   for (let i = 0; i < 160; i++) {
     const x = R() * m.w, y = R() * m.h, r = 80 + R() * 260, light = R() < 0.5;
     const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, light ? 'rgba(222,190,138,0.30)' : 'rgba(130,95,55,0.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    g.addColorStop(0, light ? B.light : B.dark); g.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  // wind ripples
-  c.strokeStyle = 'rgba(110,80,45,0.10)'; c.lineWidth = 3;
-  for (let i = 0; i < 900; i++) {
-    const x = R() * m.w, y = R() * m.h, l = 20 + R() * 40;
-    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l / 2, y - 4, x + l, y + 1); c.stroke();
+  if (biome === 'desert') {
+    // wind ripples
+    c.strokeStyle = 'rgba(110,80,45,0.10)'; c.lineWidth = 3;
+    for (let i = 0; i < 900; i++) {
+      const x = R() * m.w, y = R() * m.h, l = 20 + R() * 40;
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l / 2, y - 4, x + l, y + 1); c.stroke();
+    }
+  } else if (biome === 'grassland') {
+    // grass tufts: short strokes leaning with the wind
+    c.lineWidth = 2;
+    for (let i = 0; i < 2600; i++) {
+      const x = R() * m.w, y = R() * m.h, l = 6 + R() * 8;
+      c.strokeStyle = R() < 0.5 ? 'rgba(60,66,28,0.35)' : 'rgba(190,186,110,0.30)';
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + l * 0.4, y - l); c.stroke();
+    }
+    // wildflower specks
+    for (let i = 0; i < 260; i++) { c.fillStyle = R() < 0.5 ? 'rgba(235,228,190,0.55)' : 'rgba(200,170,90,0.5)'; c.fillRect(R() * m.w, R() * m.h, 3, 3); }
+  } else {
+    // flat slabs and tawny grass in the cracks
+    for (let i = 0; i < 140; i++) {
+      const x = R() * m.w, y = R() * m.h, w = 30 + R() * 70, h = 20 + R() * 40;
+      c.fillStyle = R() < 0.5 ? 'rgba(160,150,135,0.30)' : 'rgba(80,78,72,0.25)';
+      c.save(); c.translate(x, y); c.rotate(R() * Math.PI); roundRect(c, -w / 2, -h / 2, w, h, 6); c.fill(); c.restore();
+    }
+    c.lineWidth = 2;
+    for (let i = 0; i < 900; i++) {
+      const x = R() * m.w, y = R() * m.h, l = 5 + R() * 7;
+      c.strokeStyle = 'rgba(146,130,107,0.45)'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + l * 0.3, y - l); c.stroke();
+    }
   }
   // grit and pebbles
   for (let i = 0; i < 5000; i++) {
     const x = R() * m.w, y = R() * m.h, s = 2 + R() * 4;
-    c.fillStyle = R() < 0.5 ? 'rgba(90,65,38,0.35)' : 'rgba(235,205,150,0.35)';
+    c.fillStyle = R() < 0.5 ? B.gritDark : B.gritLight;
     c.fillRect(x, y, s, s);
   }
   // old tyre tracks, slightly curved
   for (let i = 0; i < 24; i++) {
     let x = R() * m.w, y = R() * m.h, a = R() * Math.PI * 2;
     const n = 12 + Math.floor(R() * 20);
-    c.lineWidth = 7; c.strokeStyle = 'rgba(95,68,38,0.18)';
+    c.lineWidth = 7; c.strokeStyle = B.track;
     for (const off of [-14, 14]) {
       let px = x, py = y, pa = a; c.beginPath(); c.moveTo(px - Math.sin(pa) * off, py + Math.cos(pa) * off);
       const RR = seeded(i * 99 + 1);
@@ -92,7 +139,7 @@ function paintGround(c: CanvasRenderingContext2D, m: MapDef) {
   }
   // old craters
   for (let i = 0; i < 10; i++) crater(c, R() * m.w, R() * m.h, 14 + R() * 18, R);
-  // map decoration: dry riverbeds where the old code drew dark lines
+  // map decoration: dry riverbeds on the two original desert maps
   c.lineCap = 'round';
   const bed = (pts: number[][]) => {
     for (const [w, col] of [[44, 'rgba(120,88,52,0.35)'], [26, 'rgba(95,68,40,0.35)'], [8, 'rgba(70,50,30,0.30)']] as [number, string][]) {
@@ -102,26 +149,91 @@ function paintGround(c: CanvasRenderingContext2D, m: MapDef) {
   if (m.name === 'Fault Line') {
     bed([[m.w / 2 - 300, 0], [m.w / 2 - 190, m.h / 4 - 120], [m.w / 2 - 80, m.h / 2 - 300]]);
     bed([[m.w / 2 + 80, m.h / 2 + 300], [m.w / 2 + 190, m.h * 0.75 + 120], [m.w / 2 + 300, m.h]]);
-  } else {
+  } else if (m.name === 'Crossroads') {
     bed([[m.w / 2, 420], [m.w / 2 + 30, m.h / 4], [m.w / 2, m.h / 2 - 160]]);
     bed([[m.w / 2, m.h / 2 + 160], [m.w / 2 - 30, m.h * 0.75], [m.w / 2, m.h - 420]]);
     bed([[420, m.h / 2], [m.w / 4, m.h / 2 + 30], [m.w / 2 - 160, m.h / 2]]);
     bed([[m.w / 2 + 160, m.h / 2], [m.w * 0.75, m.h / 2 - 30], [m.w - 420, m.h / 2]]);
   }
-  // rock plateaus: long shadow, cliff face, lit top
-  for (const r of m.rocks) {
-    const sh = 16;
-    c.fillStyle = 'rgba(60,38,15,0.40)'; roundRect(c, r.x + sh, r.y + sh, r.w, r.h, 18); c.fill();
-    c.fillStyle = PAL.rockDark; roundRect(c, r.x, r.y + 6, r.w, r.h, 16); c.fill();
-    c.fillStyle = PAL.rock; roundRect(c, r.x, r.y, r.w, r.h - 6, 16); c.fill();
-    const g = c.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
-    g.addColorStop(0, PAL.rockTop); g.addColorStop(1, PAL.rock);
-    c.fillStyle = g; roundRect(c, r.x + 8, r.y + 6, r.w - 16, r.h - 20, 12); c.fill();
-    const RR = seeded(r.x * 31 + r.y);
-    c.strokeStyle = 'rgba(70,50,30,0.5)'; c.lineWidth = 2;
-    for (let k = 0; k < (r.w * r.h) / 2500; k++) { const x = r.x + 12 + RR() * (r.w - 24), y = r.y + 10 + RR() * (r.h - 30); c.beginPath(); c.moveTo(x, y); c.lineTo(x + 8 + RR() * 14, y + (RR() - 0.5) * 10); c.stroke(); }
-    c.strokeStyle = PAL.rockDark; c.lineWidth = 3; roundRect(c, r.x, r.y, r.w, r.h, 16); c.stroke();
+  paintObstacles(c, m, B);
+  if (m.arena) paintArenaEdge(c, m, B);
+}
+
+type Shape = { rect?: { x: number; y: number; w: number; h: number }; circ?: { x: number; y: number; r: number } };
+// every obstacle as a shape, grouped by kind
+export function obstacles(m: MapDef, kind: string): Shape[] {
+  const out: Shape[] = [];
+  for (const r of m.rocks) if ((r.kind || 'rock') === kind) out.push({ rect: r });
+  for (const b of m.blobs || []) if ((b.kind || 'rock') === kind) out.push({ circ: b });
+  return out;
+}
+function shapePath(c: CanvasRenderingContext2D, s: Shape, grow = 0, dx = 0, dy = 0, rad = 16) {
+  c.beginPath();
+  if (s.rect) roundRect(c, s.rect.x - grow + dx, s.rect.y - grow + dy, s.rect.w + grow * 2, s.rect.h + grow * 2, rad + grow);
+  else if (s.circ) c.arc(s.circ.x + dx, s.circ.y + dy, s.circ.r + grow, 0, Math.PI * 2);
+}
+function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
+  // water: banks first, then the water, so touching pieces of one river join up
+  const water = obstacles(m, 'water');
+  for (const s of water) { c.fillStyle = B.bank; shapePath(c, s, 14, 0, 0, 10); c.fill(); }
+  for (const s of water) { c.fillStyle = B.water; shapePath(c, s, 0, 0, 0, 8); c.fill(); }
+  for (const s of water) { c.fillStyle = B.waterDeep; shapePath(c, s, -18, 0, 0, 6); c.fill(); }
+  const RW = seeded(m.w + 5); c.strokeStyle = 'rgba(230,240,235,0.18)'; c.lineWidth = 3;
+  for (const s of water) for (let k = 0; k < 4; k++) {
+    const b = s.rect ? { x: s.rect.x + 15 + RW() * Math.max(1, s.rect.w - 50), y: s.rect.y + 15 + RW() * Math.max(1, s.rect.h - 30) } : { x: s.circ!.x + (RW() - 0.5) * s.circ!.r, y: s.circ!.y + (RW() - 0.5) * s.circ!.r };
+    c.beginPath(); c.moveTo(b.x, b.y); c.quadraticCurveTo(b.x + 10, b.y - 4, b.x + 22, b.y); c.stroke();
   }
+  // rock plateaus: long shadow, cliff face, lit top
+  for (const s of obstacles(m, 'rock')) {
+    c.fillStyle = B.rockShadow; shapePath(c, s, 0, 16, 16, 18); c.fill();
+    c.fillStyle = B.rockDark; shapePath(c, s, 0, 0, 6); c.fill();
+    c.fillStyle = B.rock; shapePath(c, s, 0, 0, -3); c.fill();
+    const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
+    const g = c.createLinearGradient(bb.x, bb.y, bb.x + bb.w, bb.y + bb.h);
+    g.addColorStop(0, B.rockTop); g.addColorStop(1, B.rock);
+    c.fillStyle = g; shapePath(c, s, -8, 0, -4, 12); c.fill();
+    const RR = seeded(bb.x * 31 + bb.y);
+    c.strokeStyle = B.crack; c.lineWidth = 2;
+    for (let k = 0; k < (bb.w * bb.h) / 2500; k++) {
+      const x = bb.x + 12 + RR() * (bb.w - 24), y = bb.y + 10 + RR() * (bb.h - 30);
+      if (s.circ && (x - s.circ.x) ** 2 + (y - s.circ.y) ** 2 > (s.circ.r - 14) ** 2) continue;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + 8 + RR() * 14, y + (RR() - 0.5) * 10); c.stroke();
+    }
+    c.strokeStyle = B.rockDark; c.lineWidth = 3; shapePath(c, s); c.stroke();
+  }
+  // trees and scrub: a shadow, then clumps of round canopies
+  const trees = obstacles(m, 'trees');
+  for (const s of trees) { c.fillStyle = B.rockShadow; shapePath(c, s, 4, 14, 14, 30); c.fill(); }
+  for (const s of trees) {
+    const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
+    c.fillStyle = B.canopyDark; shapePath(c, s, 2, 0, 0, 30); c.fill();
+    const RR = seeded(bb.x * 17 + bb.y * 3), n = Math.max(3, Math.round((bb.w * bb.h) / 1400));
+    for (let k = 0; k < n; k++) {
+      let x = bb.x + 18 + RR() * Math.max(1, bb.w - 36), y = bb.y + 18 + RR() * Math.max(1, bb.h - 36);
+      if (s.circ) { const a = RR() * Math.PI * 2, d = Math.sqrt(RR()) * (s.circ.r - 22); x = s.circ.x + Math.cos(a) * d; y = s.circ.y + Math.sin(a) * d; }
+      const r = 16 + RR() * 14;
+      c.fillStyle = B.canopy; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      c.fillStyle = B.canopyLight; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, Math.PI * 2); c.fill();
+    }
+  }
+}
+// outside a round arena: dunes, forest or cliffs, with a cliff rim at the edge
+function paintArenaEdge(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
+  const a = m.arena!, R = seeded(a.r * 13);
+  c.save();
+  c.beginPath(); c.rect(0, 0, m.w, m.h); c.arc(a.cx, a.cy, a.r, 0, Math.PI * 2, true); c.clip('evenodd');
+  c.fillStyle = B.edge; c.fillRect(0, 0, m.w, m.h);
+  for (let i = 0; i < 900; i++) {
+    const ang = R() * Math.PI * 2, d = a.r + 30 + R() * a.r * 0.6, x = a.cx + Math.cos(ang) * d, y = a.cy + Math.sin(ang) * d;
+    if (a.kind === 'forest') { const r = 18 + R() * 16; c.fillStyle = R() < 0.5 ? B.canopyLight : B.canopy; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+    else if (a.kind === 'dunes') { c.strokeStyle = R() < 0.5 ? B.edgeLight : 'rgba(90,60,30,0.4)'; c.lineWidth = 6; c.beginPath(); c.moveTo(x - 30, y); c.quadraticCurveTo(x, y - 14, x + 30, y); c.stroke(); }
+    else { c.fillStyle = R() < 0.5 ? B.edgeLight : 'rgba(20,22,24,0.45)'; c.fillRect(x, y, 16 + R() * 30, 10 + R() * 20); }
+  }
+  c.restore();
+  // the rim: shadow inside the lit side, a dark wall line and a light lip
+  c.lineWidth = 26; c.strokeStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.arc(a.cx + 8, a.cy + 8, a.r + 6, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 10; c.strokeStyle = B.rockDark; c.beginPath(); c.arc(a.cx, a.cy, a.r + 8, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 4; c.strokeStyle = B.edgeLight; c.beginPath(); c.arc(a.cx, a.cy, a.r + 14, 0, Math.PI * 2); c.stroke();
 }
 
 function crater(c: CanvasRenderingContext2D, x: number, y: number, r: number, R: () => number = Math.random) {
