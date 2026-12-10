@@ -2,7 +2,8 @@
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
 import { SPEEDS, SpeedKey, SPEED_NAMES } from './data';
-import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
+import { mapsFor } from './map';
+import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { TEAM_COLORS } from './data';
@@ -47,6 +48,12 @@ export class OnlineUi {
     $('#b-join-go').addEventListener('click', () => this.joinCode());
     $('#b-join-back').addEventListener('click', () => host.show('#online'));
     $('#b-speed').addEventListener('click', () => { if (this.lobby && this.isHost) { const ks = Object.keys(SPEEDS) as SpeedKey[]; this.lobby.speed = ks[(ks.indexOf(this.lobby.speed || 'normal') + 1) % ks.length]; this.pushLobby(); } });
+    $('#b-map').addEventListener('click', () => {
+      if (!this.lobby || !this.isHost) return;
+      const ids = ['random', ...mapsFor(lobbyPlayers(this.lobby)).map(m => m.id)];
+      const cur = ids.indexOf(this.lobby.map || 'random');
+      this.lobby.map = ids[(cur + 1) % ids.length]; this.pushLobby();
+    });
     $('#b-mode').addEventListener('click', () => { if (this.lobby && this.isHost) { this.lobby.mode = this.lobby.mode === 'ffa' ? '2v2' : 'ffa'; this.pushLobby(); } });
     $('#b-start').addEventListener('click', () => this.start());
     $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
@@ -203,6 +210,9 @@ export class OnlineUi {
     $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
     $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
     $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;
+    const mapId = typeof l.map === 'string' ? l.map : 'random', fit = mapsFor(lobbyPlayers(l)).find(m => m.id === mapId);
+    $('#b-map').textContent = `Map: ${fit ? fit.name : 'Random'}`;
+    $<HTMLButtonElement>('#b-map').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
     $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it.';

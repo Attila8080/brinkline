@@ -227,7 +227,9 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="grp">
     <h3>Play</h3>
     <div class="row"><label>Mode</label><div class="dd" data-dd="mode"></div></div>
+    <div class="row" id="row-players"><label>Players</label><div class="dd" data-dd="players"></div></div>
     <div class="row" id="row-diff"><label>Difficulty</label><div class="dd" data-dd="diff"></div></div>
+    <div class="row" id="row-map"><label>Map</label><div class="dd" data-dd="map"></div></div>
     <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
     <button class="mb" id="b-online" hidden>Play online</button>
@@ -312,6 +314,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="mbs">
     <button class="mb" id="b-mode">Mode</button>
     <button class="mb" id="b-speed">Speed: Normal</button>
+    <button class="mb" id="b-map">Map: Random</button>
     <button class="mb primary" id="b-start">Start match</button>
     <button class="mb" id="b-leave">Leave room</button>
   </div>

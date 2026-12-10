@@ -8,7 +8,7 @@ import { Ent, Zone } from './sim';
 import { UNITS, BLDS, RULES, TEAM_COLORS, POWERS, STRIKE, DIR8 } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
 const DARK = ['#173a6b', '#6b2a17', '#174d2e', '#5c4c10'];
 const NEUTRAL = '#d8d4c4';
@@ -608,8 +608,13 @@ void glowImg;
 export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number, H: number, dpr: number) {
   const m = g.world.map; const s = Math.min(W / m.w, H / m.h);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#7a6040'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#4a3622'; for (const r of m.rocks) ctx.fillRect(r.x * s, r.y * s, r.w * s, r.h * s);
+  const B = biomeOf(m);
+  ctx.fillStyle = B.mini; ctx.fillRect(0, 0, W, H);
+  for (const k of ['water', 'rock', 'trees']) {
+    ctx.fillStyle = k === 'water' ? B.water : k === 'trees' ? B.canopy : B.miniRock;
+    for (const o of obstacles(m, k)) { ctx.beginPath(); if (o.rect) ctx.rect(o.rect.x * s, o.rect.y * s, o.rect.w * s, o.rect.h * s); else if (o.circ) ctx.arc(o.circ.x * s, o.circ.y * s, o.circ.r * s, 0, Math.PI * 2); ctx.fill(); }
+  }
+  if (m.arena) { const a = m.arena; ctx.fillStyle = B.edge; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(a.cx * s, a.cy * s, a.r * s, 0, Math.PI * 2, true); ctx.fill('evenodd'); }
   const V = visionOf(g); V.drawMini(ctx, s);
   for (const e of g.world.ents.values()) {
     if ((e.type === 'unit' || e.type === 'crate') && !V.canSee(e)) continue;
@@ -654,7 +659,13 @@ function unitH(u: Ent) {
   return c === 'air' ? 46 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' ? 12 : u.kind === 'scout' ? 7 : 9;
 }
 const SUN = { x: 0.85, y: 0.2 }; // shadow offset per px of height, in world units (lower right on screen)
-const ROCK_H = 26, MAST_H = 52;
+const ROCK_H = 26, MAST_H = 52, TREE_H = 22;
+// an obstacle outline as points (circles as 16-gons) for walls and shadows
+function shapePts(o: { rect?: { x: number; y: number; w: number; h: number }; circ?: { x: number; y: number; r: number } }): Pt[] {
+  if (o.rect) return rectPts(o.rect.x, o.rect.y, o.rect.w, o.rect.h);
+  const c = o.circ!; return [...Array(16)].map((_, i) => ({ x: c.x + Math.cos(i * Math.PI / 8) * c.r, y: c.y + Math.sin(i * Math.PI / 8) * c.r }));
+}
+function polyPts(ctx: CanvasRenderingContext2D, p: Pt[]) { ctx.beginPath(); p.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); }
 
 // footprint outline as a sub-path (no beginPath, so several can be unioned into one shadow fill)
 function footprint(ctx: CanvasRenderingContext2D, b: Ent, ox = 0, oy = 0) {
@@ -724,7 +735,10 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   const towers = ents.filter(e => e.type === 'tower' && vis(e)), crates = ents.filter(e => e.type === 'crate' && vis(e));
   // ---- shadows, all on the ground, unioned per object so they never stack darker
   ground(ctx); ctx.fillStyle = PAL.shadow;
-  for (const r of m.rocks) castShadow(ctx, rectPts(r.x, r.y, r.w, r.h), ROCK_H);
+  const B = biomeOf(m);
+  const rocks = obstacles(m, 'rock').map(shapePts), trees = obstacles(m, 'trees').map(shapePts);
+  for (const p of rocks) castShadow(ctx, p, ROCK_H);
+  for (const p of trees) castShadow(ctx, p, TREE_H);
   for (const b of blds) castShadow(ctx, fpPoints(b), bldH(b));
   for (const t of towers) {
     const L = MAST_H * (t.value > 1 ? 1.3 : 1);
@@ -734,13 +748,20 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   for (const u of units) { const p = pos.get(u.id)!; const H = unitH(u); unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
 
   // ---- rock plateaus: extruded cliffs, lit top (drawn first: they are low and mostly behind things)
-  for (const r of m.rocks) {
-    walls(ctx, rectPts(r.x, r.y, r.w, r.h), ROCK_H, '#8c6c47', '#6a4f32', 'rgba(40,28,15,0.6)');
+  for (const p of rocks) {
+    walls(ctx, p, ROCK_H, B.cliffLit, B.cliffDark, 'rgba(30,24,15,0.6)');
     ground(ctx, ROCK_H);
-    const gr = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h); gr.addColorStop(0, PAL.rockTop); gr.addColorStop(1, PAL.rock);
-    ctx.fillStyle = gr; ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.fill();
-    ctx.strokeStyle = 'rgba(60,42,25,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,235,200,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.x + 16, r.y + r.h); ctx.lineTo(r.x + 4, r.y + r.h); ctx.lineTo(r.x, r.y + r.h); ctx.lineTo(r.x, r.y + 16); ctx.stroke();
+    const xs = p.map(q => q.x), ys = p.map(q => q.y), x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+    const gr = ctx.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, B.rockTop); gr.addColorStop(1, B.rock);
+    ctx.fillStyle = gr; polyPts(ctx, p); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,36,30,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
+    ground(ctx);
+  }
+  // tree clumps: a short canopy block, darker sides
+  for (const p of trees) {
+    walls(ctx, p, TREE_H, B.canopy, B.canopyDark, 'rgba(10,15,8,0.5)');
+    ground(ctx, TREE_H); ctx.fillStyle = B.canopyLight; polyPts(ctx, p); ctx.fill(); ctx.strokeStyle = B.canopyDark; ctx.lineWidth = 2; ctx.stroke();
+    ground(ctx);
   }
 
   // ---- everything standing on the ground, back to front

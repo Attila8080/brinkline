@@ -1,16 +1,24 @@
 // Map layouts and grid pathfinding.
+// Nine maps: three each for 2, 3 and 4 players, one of each in the desert, grassland and rocky biomes.
 // "Fault Line": 1v1, point-mirrored so both starts are equal.
-// "Crossroads": 3-4 players, mirrored on both axes so all four corners are equal.
+// "Crossroads": 4 players, mirrored on both axes so all four corners are equal.
+// The other seven are baked in maps-data.ts (2p point-mirrored, 3p turned in thirds on a round arena, 4p mirrored or pinwheel).
+import { PACK } from './maps-data';
 
 export const CELL = 50;
 
+export type Biome = 'desert' | 'grassland' | 'rocky';
+export type ObstacleKind = 'rock' | 'trees' | 'water';
 export interface MapDef {
-  name: string; w: number; h: number;
+  id?: string; name: string; w: number; h: number;
+  biome?: Biome; players?: number;
   starts: { x: number; y: number }[];
   sites: { x: number; y: number }[]; // expansion sites
   towers: { x: number; y: number; value: number }[];
   crateSpots: { x: number; y: number }[];
-  rocks: { x: number; y: number; w: number; h: number }[]; // rectangles in px
+  rocks: { x: number; y: number; w: number; h: number; kind?: ObstacleKind }[]; // rectangles in px; blocked for ground units, air flies over
+  blobs?: { x: number; y: number; r: number; kind?: ObstacleKind }[]; // round obstacles
+  arena?: { cx: number; cy: number; r: number; kind: string }; // round playable area; outside it is blocked
 }
 
 function mirror(m: { w: number; h: number }, p: { x: number; y: number }) { return { x: m.w - p.x, y: m.h - p.y }; }
@@ -34,7 +42,7 @@ export function makeMap(): MapDef {
   const sc = <T extends Record<string, number>>(o: T): T => { const r: any = { ...o }; for (const k of ['x', 'y', 'w', 'h']) if (k in r) r[k] = Math.round(r[k] * K); return r; };
   half.starts = half.starts.map(sc); half.sites = half.sites.map(sc); half.towers = half.towers.map(sc); half.crateSpots = half.crateSpots.map(sc); half.rocks = half.rocks.map(sc);
   Object.assign(base, sc(base));
-  const m: MapDef = { name: 'Fault Line', w: base.w, h: base.h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
+  const m: MapDef = { id: 'fault-line', biome: 'desert', players: 2, name: 'Fault Line', w: base.w, h: base.h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
   m.starts = [half.starts[0], mirror(base, half.starts[0])];
   m.sites = [half.sites[0], mirror(base, half.sites[0])];
   for (const t of half.towers) { m.towers.push(t, { ...mirror(base, t), value: t.value }); }
@@ -60,7 +68,7 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   const fourRect = (r: { x: number; y: number; w: number; h: number }) => [
     r, { ...r, x: w - r.x - r.w }, { ...r, y: h - r.y - r.h }, { ...r, x: w - r.x - r.w, y: h - r.y - r.h }];
   const start = { x: 350, y: 350 };
-  const m: MapDef = { name: 'Crossroads', w, h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
+  const m: MapDef = { id: 'crossroads', biome: 'desert', players: 4, name: 'Crossroads', w, h, starts: [], sites: [], towers: [], crateSpots: [], rocks: [] };
   const corners = four(start);
   m.starts = order.map(i => corners[i]);
   m.sites = four({ x: 350, y: 875 });
@@ -72,7 +80,34 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   return m;
 }
 
-export function mapFor(players: number, mode: 'ffa' | '2v2') { return players <= 2 ? makeMap() : makeCrossMap(startOrder(mode)); }
+export interface MapInfo { id: string; name: string; biome: Biome; players: number }
+export const MAPS: MapInfo[] = [
+  { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2 },
+  { id: 'crossroads', name: 'Crossroads', biome: 'desert', players: 4 },
+  ...PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players! })),
+];
+export const mapsFor = (players: number) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)));
+// a map id that fits this player count; anything unknown (or 'random') falls back to a seeded pick / the first map
+export function pickMap(id: unknown, players: number, seed = 0): string {
+  const list = mapsFor(players);
+  if (typeof id === 'string' && list.some(m => m.id === id)) return id;
+  if (id === 'random') return list[Math.abs(seed) % list.length].id;
+  return list[0].id;
+}
+
+export function mapFor(players: number, mode: 'ffa' | '2v2', id?: string): MapDef {
+  const want = pickMap(id, players);
+  if (want === 'fault-line') return makeMap();
+  if (want === 'crossroads') return makeCrossMap(startOrder(mode));
+  const src = PACK.find(m => m.id === want)!;
+  const m: MapDef = JSON.parse(JSON.stringify(src));
+  if (m.starts.length === 4) {
+    // Four Fields uses the Crossroads corner order; The Quarry is a pinwheel listed round the ring (left, top, right, bottom)
+    const order = m.id === 'the-quarry' ? (mode === '2v2' ? [0, 1, 2, 3] : [0, 2, 1, 3]) : startOrder(mode);
+    m.starts = order.map(i => src.starts[i]);
+  }
+  return m;
+}
 
 export class Grid {
   cols: number; rows: number; blocked: Uint8Array;
@@ -83,6 +118,13 @@ export class Grid {
       for (let cy = Math.floor(r.y / CELL); cy < Math.ceil((r.y + r.h) / CELL); cy++)
         for (let cx = Math.floor(r.x / CELL); cx < Math.ceil((r.x + r.w) / CELL); cx++)
           if (cx >= 0 && cy >= 0 && cx < this.cols && cy < this.rows) this.blocked[cy * this.cols + cx] = 1;
+    }
+    // round obstacles and the round arena edge: a cell is blocked when its centre is inside (integer maths only)
+    const a = map.arena;
+    for (let cy = 0; cy < this.rows; cy++) for (let cx = 0; cx < this.cols; cx++) {
+      const px = cx * CELL + CELL / 2, py = cy * CELL + CELL / 2;
+      if (a && (px - a.cx) * (px - a.cx) + (py - a.cy) * (py - a.cy) > a.r * a.r) { this.blocked[cy * this.cols + cx] = 1; continue; }
+      for (const b of map.blobs || []) if ((px - b.x) * (px - b.x) + (py - b.y) * (py - b.y) <= b.r * b.r) { this.blocked[cy * this.cols + cx] = 1; break; }
     }
   }
   cellOf(x: number, y: number) {

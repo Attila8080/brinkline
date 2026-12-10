@@ -8,6 +8,7 @@ import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
+import { MAPS, mapsFor, pickMap } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
@@ -113,7 +114,8 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
 function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
-  const g = new Game(soloSetup(level, (Date.now() & 0xffff) + 1, SPEEDS[soloSpeed]));
+  const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed)));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -127,19 +129,33 @@ const MODES = ['ai', 'sandbox', 'online'];
 const DIFFS: AiLevel[] = ['recruit', 'easy', 'normal', 'hard'];
 let soloMode = recall('brinkline.mode', 'ai', MODES);
 let soloDiff = recall('brinkline.diff', 'easy', DIFFS) as AiLevel;
-registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); startLabels(); },
+registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); },
   opts: () => [['ai', 'Vs AI'], ['sandbox', 'Sandbox', 'passive AI, 5000 supply'], ['online', 'Online', '2-4 players, room code']] });
 registerDropdown('diff', { get: () => soloDiff, set: v => { soloDiff = v as AiLevel; store('brinkline.diff', v); startLabels(); },
   opts: () => [['recruit', 'Recruit', 'learning'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] });
+// players (vs AI: you plus 1-3 AI, free-for-all) and map, remembered per device; the map list follows the player count
+let soloPlayers = recall('brinkline.players', '2', ['2', '3', '4']);
+const soloMaps: Record<string, string> = {};
+for (const n of [2, 3, 4]) soloMaps[n] = recall('brinkline.map' + n, 'random', ['random', ...mapsFor(n).map(m => m.id)]);
+const soloMapFor = (n: number) => soloMaps[n] || 'random';
+const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky' };
+const curN = () => (soloMode === 'sandbox' ? 2 : +soloPlayers);
+registerDropdown('players', { get: () => soloPlayers, set: v => { soloPlayers = v; store('brinkline.players', v); refreshDropdowns(); startLabels(); },
+  opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'free-for-all, two AI'], ['4', '4 players', 'free-for-all, three AI']] });
+registerDropdown('map', { get: () => soloMapFor(curN()), set: v => { soloMaps[curN()] = v; store('brinkline.map' + curN(), v); startLabels(); },
+  opts: () => [['random', 'Random', 'any ' + curN() + '-player map'], ...mapsFor(curN()).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
 registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
   opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
 function startLabels() {
   const online = soloMode === 'online';
   $('#row-diff').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-map').style.display = online ? 'none' : '';
+  const mp = soloMapFor(curN()), mapName = mp === 'random' ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map';
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
-  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${sp} speed` : `vs ${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${sp} speed`;
+  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `vs ${+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : ''}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${mapName} · ${sp} speed`;
 }
 $('#b-go').addEventListener('click', () => {
   if (soloMode === 'online') $('#b-online').click();
@@ -288,7 +304,7 @@ function gameOver(g: Game) {
   const foes = humanFoes.length ? humanFoes : enemies;
   const foeAbs = foes.length ? foes.reduce((a, id) => a + reps[id].absolute, 0) / foes.length : reps[g.me].absolute;
   const me = withRelative(reps[g.me], foeAbs);
-  const vsLabel = !match ? `vs ${g.level === 'passive' ? 'sandbox' : g.level} AI` : humanFoes.length ? `vs ${humanFoes.map(id => w.players[id].name).join(', ')}` : 'vs the AI seats';
+  const vsLabel = !match ? `vs ${g.level === 'passive' ? 'sandbox' : (w.players.length > 2 ? w.players.length - 1 + ' ' : '') + g.level} AI` : humanFoes.length ? `vs ${humanFoes.map(id => w.players[id].name).join(', ')}` : 'vs the AI seats';
   {
     if (!ongoing) saveHistory({ at: new Date().toISOString(), level: g.level, result: win ? 'win' : 'loss', device, apm: Math.round(me.apm), abs: Math.round(me.absolute), absGrade: me.absGrade,
       rel: Math.round(me.relative), relGrade: me.relGrade, minutes: +me.minutes.toFixed(1), cats: Object.fromEntries(me.cats.map(c => [c.key, Math.round(c.score)])) });

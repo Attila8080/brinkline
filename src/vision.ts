@@ -21,7 +21,8 @@ export function setDustMotion(on: boolean) { FOG.motion = on; try { localStorage
 
 // haze look. Unseen = denser; seen-before = a thin veil. Visible = clear.
 const ALPHA_UNSEEN = 0.80, ALPHA_SEEN = 0.46;
-const HAZE = [201, 176, 138]; // pale dust, lighter than the sand so it reads as air, not as darkness
+// pale dust, lighter than the ground so it reads as air, not as darkness: sand haze, grassland mist, rocky grey dust
+const HAZES: Record<string, number[]> = { desert: [201, 176, 138], grassland: [192, 196, 168], rocky: [184, 180, 172] };
 
 export class Vision {
   cols: number; rows: number;
@@ -35,7 +36,9 @@ export class Vision {
   dustA: CanvasPattern | null = null; dustB: CanvasPattern | null = null;
   t = 0;
 
+  haze: number[];
   constructor(public world: World, public me: number) {
+    this.haze = HAZES[world.map.biome || 'desert'] || HAZES.desert;
     this.cols = world.sCols; this.rows = world.sRows;
     const n = this.cols * this.rows;
     this.target = new Float32Array(n).fill(ALPHA_UNSEEN); this.alpha = new Float32Array(n).fill(ALPHA_UNSEEN);
@@ -107,7 +110,7 @@ export class Vision {
     for (let y = 0; y < R + 2; y++) for (let x = 0; x < W; x++) {
       const cx = Math.min(C - 1, Math.max(0, x - 1)), cy = Math.min(R - 1, Math.max(0, y - 1));
       const a = this.alpha[cy * C + cx], o = (y * W + x) * 4;
-      d[o] = HAZE[0]; d[o + 1] = HAZE[1]; d[o + 2] = HAZE[2]; d[o + 3] = Math.round(a * 255);
+      const HAZE = this.haze; d[o] = HAZE[0]; d[o + 1] = HAZE[1]; d[o + 2] = HAZE[2]; d[o + 3] = Math.round(a * 255);
     }
     this.mctx.putImageData(this.img, 0, 0);
 
@@ -132,7 +135,7 @@ export class Vision {
     const now = this.world.vis[this.team], seen = this.world.seen[this.team];
     for (let y = 0; y < this.rows; y++) for (let x = 0; x < this.cols; x++) {
       const i = y * this.cols + x; if (now[i]) continue;
-      ctx.fillStyle = seen[i] ? 'rgba(201,176,138,0.45)' : 'rgba(150,128,96,0.85)';
+      const H = this.haze; ctx.fillStyle = seen[i] ? `rgba(${H[0]},${H[1]},${H[2]},0.45)` : `rgba(${H[0] - 51},${H[1] - 48},${H[2] - 42},0.85)`;
       ctx.fillRect(x * CELL * s, y * CELL * s, CELL * s + 0.6, CELL * s + 0.6);
     }
   }

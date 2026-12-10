@@ -11,7 +11,7 @@ export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
   return {
     players: cfg.players.map(p => ({ name: p.name, ai: p.ai, human: p.peer !== undefined })),
     teams: cfg.players.map(p => p.team),
-    me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed),
+    me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed), map: typeof cfg.map === 'string' ? cfg.map : undefined,
     label: cfg.mode === '2v2' ? 'online 2v2' : `online FFA (${cfg.players.length})`,
   };
 }
