@@ -120,7 +120,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   // bars and pips above everything
   for (const b of blds) {
     const d = BLDS[b.kind];
-    const prog = !b.built ? b.prog / (d.time * 20) : b.queue.length ? b.prodT / (UNITS[b.queue[0]].time * 20) : -1;
+    const prog = !b.built ? b.prog / (d.time * 20) : b.queue.length ? b.prodT / g.world.trainTicks(b, b.queue[0]) : -1;
     const H = bldH(b);
     ground(ctx, H);
     if (prog >= 0) {
@@ -130,13 +130,23 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
       upright(ctx, b.x, b.y, H);
       if (b.queue.length > 1) { pill(ctx, b.x + b.radius + 12, b.y - (ISO ? b.radius * 0.5 : b.radius), '+' + (b.queue.length - 1), '#9fffb0'); }
     }
+    if (b.built && (b.lvl > 1 || b.upProg > 0) && g.seesEnt(b)) { // factory level badge, and a brass ring while upgrading
+      ground(ctx, H);
+      if (b.upProg > 0) {
+        const nx = g.world.nextLevel(b), k = nx ? b.upProg / (nx.time * 20) : 0;
+        ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 14, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#d9a92b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+      }
+      upright(ctx, b.x, b.y, H);
+      if (b.lvl > 1) pill(ctx, b.x - b.radius - 10, b.y - (ISO ? b.radius * 0.5 : b.radius), 'L' + b.lvl, '#ffe066');
+    }
     upright(ctx, b.x, b.y, H);
     if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
   }
   for (const u of units) {
     const p = pos.get(u.id)!; const r = u.radius; const air = UNITS[u.kind].cls === 'air';
     upright(ctx, p.x, p.y, 0);
-    for (let i = 0; i < u.vet; i++) chevron(ctx, p.x - r + 2 + i * 8, p.y + (ISO ? r * 0.7 + 5 : r + 7));
+    rankBadge(ctx, u.vet, p.x - r + 2, p.y + (ISO ? r * 0.7 + 5 : r + 7));
     upright(ctx, p.x, p.y, unitH(u));
     if (u.hp < u.maxHp || g.sel.has(u.id)) hpBar(ctx, p.x, p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), Math.max(22, r * 2), u, u.owner);
     ground(ctx);
@@ -584,6 +594,18 @@ function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, e
   const seg = e.maxHp > 1500 ? 500 : 100; ctx.fillStyle = 'rgba(15,12,8,0.6)';
   for (let k = seg; k < e.maxHp; k += seg) ctx.fillRect(x0 + (w * k) / e.maxHp - 0.5, y, 1, h);
   if (owner >= 0) { ctx.fillStyle = TEAM_COLORS[owner]; ctx.fillRect(x0 - 1.5, y - 1.5, 2.5, h + 3); }
+}
+// rank badge under a unit: Sergeant one chevron, Major two, General a star
+function rankBadge(ctx: CanvasRenderingContext2D, rank: number, x: number, y: number) {
+  if (rank >= 3) { star(ctx, x + 3, y); return; }
+  for (let i = 0; i < rank; i++) chevron(ctx, x + i * 8, y);
+}
+function star(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 2.6 : 6; ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.fillStyle = '#ffe066'; ctx.fill();
 }
 function chevron(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(x - 3, y - 2); ctx.lineTo(x, y + 1); ctx.lineTo(x + 3, y - 2); ctx.stroke();

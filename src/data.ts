@@ -86,7 +86,7 @@ export const RULES = {
   towerRadius: 70, captureTicks: sec(14),
   crateValue: 100, crateEvery: sec(35), crateMax: 5, crateRadius: 28,
   counterMul: 1.5, counteredMul: 0.67,
-  vetKills: [2, 5, 9], vetBonus: 0.1,
+  vetKills: [2, 5, 9], // kills to reach Sergeant, Major, General (see RANKS)
   scoreWinShare: 0.6, scoreWinTicks: sec(240),
   inputDelay: 2, // ticks between a command being issued and executed (lockstep buffer)
   hqSlots: 6, outpostSlots: 3,
@@ -94,6 +94,32 @@ export const RULES = {
   // selling: unfinished = full refund (cancel); finished = sellRefund, or 100% with Salvage Protocols
   sellRefund: 0.75, sellTime: sec(3), sellHitLock: sec(5),
 };
+
+// ---------- Unit ranks ----------
+// Private (no badge) -> Sergeant (one chevron) -> Major (two chevrons) -> General (star).
+// Earned by kills (RULES.vetKills), by training at a Level 3 factory (Sergeant), or by the Promote power (+1 rank).
+// Each rank adds `bonus` to damage and speed, and armour: damage taken / (1 + bonus * rank). Picked with the balance sim (0.1 / 0.15 / 0.2 tried).
+export const RANKS = {
+  names: ['Private', 'Sergeant', 'Major', 'General'],
+  bonus: 0.2,
+  heal: [0, 0, 0.005, 0.015], // share of max HP healed per second (Major slow, General fast)
+};
+
+// ---------- Factory levels (Barracks, Garage, Airfield) ----------
+// Bought per building; lost if it is destroyed or sold. Production keeps going while it upgrades.
+// Level 2: trains faster and the building is tougher. Level 3: units leave as Sergeants.
+export interface FactoryLevel { s: number; p: number; time: number; tier: number }
+export const FACTORY_LEVELS: Record<string, FactoryLevel[]> = { // [to level 2, to level 3]
+  barracks: [{ s: 125, p: 30, time: 30, tier: 2 }, { s: 200, p: 90, time: 40, tier: 2 }],
+  garage: [{ s: 150, p: 40, time: 30, tier: 2 }, { s: 250, p: 110, time: 40, tier: 2 }],
+  airpad: [{ s: 150, p: 40, time: 30, tier: 2 }, { s: 250, p: 110, time: 40, tier: 2 }],
+};
+export const FACTORY = {
+  trainMul: 0.8, // level 2+: training takes 80% of the time (25% faster)
+  hpMul: 1.25, // level 2+: building HP
+  vetRank: 1, // level 3: rank units leave with (Sergeant)
+};
+export const FACTORY_NAMES = ['', 'Standard', 'Level 2: faster training', 'Level 3: trains Sergeants'];
 
 // Command base research. Salvage Protocols: finished buildings sell for 100%.
 export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tier: 2 };
@@ -118,7 +144,7 @@ export const CP = {
   max: 30, // bank cap
   start: 0,
 };
-export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage';
+export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage' | 'promote';
 export interface PowerDef {
   key: PowerKind; name: string; tier: number; cost: number; cd: number; // cost in ★, cooldown in seconds
   r: number; // radius of the area (airstrike: half-width of the strip)
@@ -133,6 +159,7 @@ export const POWERS: Record<PowerKind, PowerDef> = {
   drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 7, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
   airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, info: 'Two jets bomb a line after a 3s warning everyone can see' },
   screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
+  promote: { key: 'promote', name: 'Promote', tier: 2, cost: 10, cd: 90, r: 200, delay: 0, dur: 0, info: 'Your units in the circle go up one rank (up to General)' },
   barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
 };
 export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
