@@ -4,9 +4,10 @@
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
 import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
-import { Ent } from './sim';
-import { UNITS, BLDS, RULES, TEAM_COLORS } from './data';
+import { Ent, Zone } from './sim';
+import { UNITS, BLDS, RULES, TEAM_COLORS, POWERS, STRIKE, DIR8 } from './data';
 import { Assets } from './assets';
+import { Vision } from './vision';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis } from './vfx';
 
 const DARK = ['#173a6b', '#6b2a17', '#174d2e', '#5c4c10'];
@@ -27,7 +28,7 @@ const WHITE: Pal = { hull: '#fff', light: '#fff', dark: '#fff', metal: '#fff', l
 
 let lastT = 0, frame = 0, time = 0;
 
-export interface Overlay { box: { x0: number; y0: number; x1: number; y1: number } | null; paintR: number; cursor: boolean }
+export interface Overlay { box: { x0: number; y0: number; x1: number; y1: number } | null; paintR: number; cursor: boolean; aim?: { x: number; y: number } | null }
 
 export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: Overlay, dpr: number) {
   const now = performance.now(); const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now; frame++; time += dt;
@@ -47,8 +48,16 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   // map edge
   ctx.strokeStyle = 'rgba(40,28,15,0.6)'; ctx.lineWidth = 10; ctx.strokeRect(-5, -5, m.w + 10, m.h + 10);
 
-  tickUnits(g.world, dt, frame);
-  const ents = [...g.world.ents.values()];
+  // fog: enemy units and crates only where my team sees now; enemy buildings as they were when last seen
+  const V = visionOf(g); V.update();
+  tickUnits(g.world, dt, frame, e => !V.canSee(e));
+  const ents: Ent[] = [];
+  for (const e of g.world.ents.values()) {
+    if (e.type === 'bld') { const b = V.bldView(e); if (b) ents.push(b); }
+    else if (e.type === 'unit' || e.type === 'crate') { if (V.canSee(e)) ents.push(e); }
+    else ents.push(e);
+  }
+  ents.push(...V.staleGhosts());
   // what is on screen (with margin), so off-screen things cost nothing
   const cs = [g.s2w(-80, -80), g.s2w(w + 80, -80), g.s2w(-80, h + 80), g.s2w(w + 80, h + 80)];
   const tl = { x: Math.min(...cs.map(c => c.x)), y: Math.min(...cs.map(c => c.y)) }, br = { x: Math.max(...cs.map(c => c.x)), y: Math.max(...cs.map(c => c.y)) };
@@ -101,6 +110,12 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   }
+
+  // the sandstorm haze, on the ground plane over everything standing (works for top-down, iso and turned cameras)
+  ground(ctx); V.draw(ctx, dt);
+  // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
+  for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
+  if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
   // bars and pips above everything
   for (const b of blds) {
@@ -251,6 +266,10 @@ function tinted(col: string) {
 }
 
 function drawCrate(ctx: CanvasRenderingContext2D, c: Ent) {
+  if (c.kind === 'drop') { ctx.save(); ctx.translate(c.x, c.y); ctx.scale(1.5, 1.5); ctx.translate(-c.x, -c.y); drawCrate1(ctx, c); ctx.restore(); return; }
+  drawCrate1(ctx, c);
+}
+function drawCrate1(ctx: CanvasRenderingContext2D, c: Ent) {
   const bob = Math.sin(time * 2.5 + c.id) * 0.5 + 0.5;
   ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 + bob * 0.2;
   ctx.drawImage(tinted('#ffd34a'), c.x - 26, c.y - 26, 52, 52); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -591,7 +610,10 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#7a6040'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#4a3622'; for (const r of m.rocks) ctx.fillRect(r.x * s, r.y * s, r.w * s, r.h * s);
+  const V = visionOf(g); V.drawMini(ctx, s);
   for (const e of g.world.ents.values()) {
+    if ((e.type === 'unit' || e.type === 'crate') && !V.canSee(e)) continue;
+    if (e.type === 'bld' && !V.bldView(e)) continue;
     const x = e.x * s, y = e.y * s;
     if (e.type === 'tower') { ctx.fillStyle = e.owner >= 0 ? TEAM_COLORS[e.owner] : '#eee'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
     else if (e.type === 'crate') { ctx.fillStyle = '#ffd34a'; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
@@ -798,4 +820,82 @@ function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
   ctx.fillStyle = t.owner >= 0 ? col : '#f4f1e6'; ctx.beginPath(); ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#1d1e1b'; ctx.lineWidth = 1.5; ctx.stroke();
   if (t.value > 1) { upright(ctx, t.x, t.y, 0); pill(ctx, t.x, t.y + 26, '×2', '#fff'); }
+}
+
+// one Vision per game (made on first draw: it needs a canvas)
+const visions = new WeakMap<Game, Vision>();
+export function visionOf(g: Game) { let v = visions.get(g); if (!v) { v = new Vision(g.world, g.me); visions.set(g, v); } return v; }
+
+// ---------- commander powers on the map ----------
+const AIR_LEN = STRIKE.airLen;
+function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number) {
+  const ang = Math.atan2(dy, dx), L = AIR_LEN / 2;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); ctx.moveTo(-L, -r); ctx.lineTo(L, -r); ctx.arc(L, 0, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(-L, r); ctx.arc(-L, 0, r, Math.PI / 2, Math.PI * 1.5);
+  ctx.restore();
+}
+function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: number) {
+  ground(ctx);
+  const pend = tick < z.start;
+  const mine = z.owner === me;
+  if (z.kind === 'airstrike' || z.kind === 'barrage') {
+    if (!pend && z.kind === 'airstrike') return;
+    const k = pend ? 1 - (z.start - tick) / (POWERS[z.kind].delay * 20) : 1; // warning fills up
+    const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -time * 30; ctx.lineWidth = 3;
+    ctx.strokeStyle = mine ? 'rgba(255,224,102,0.9)' : `rgba(255,90,60,${0.6 + pulse * 0.4})`;
+    ctx.fillStyle = mine ? 'rgba(255,224,102,0.10)' : `rgba(255,80,50,${0.10 + k * 0.12})`;
+    if (z.kind === 'airstrike') strip(ctx, z.x, z.y, z.dx, z.dy, z.r); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
+    ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    if (pend) { // countdown sweep
+      ctx.strokeStyle = mine ? '#ffe066' : '#ff6a4a'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(z.x, z.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+    }
+    return;
+  }
+  if (z.kind === 'drop' && pend) {
+    const k = 1 - (z.start - tick) / (POWERS.drop.delay * 20);
+    ctx.strokeStyle = 'rgba(255,224,102,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(z.x, z.y, 40 - k * 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    return;
+  }
+  const left = (z.end - tick) / 20, fade = Math.min(1, left / 1.5, (tick - z.start) / 10 + 0.2);
+  if (z.kind === 'flare') {
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16 * fade;
+    ctx.drawImage(tinted('#ffd9a0'), z.x - z.r, z.y - z.r, z.r * 2, z.r * 2);
+    ctx.globalAlpha = (0.7 + 0.3 * Math.sin(time * 20)) * fade; ctx.drawImage(tinted('#fff2c0'), z.x - 24, z.y - 24, 48, 48);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  } else if (z.kind === 'repair') {
+    ctx.strokeStyle = `rgba(125,255,176,${0.75 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([10, 10]); ctx.lineDashOffset = time * 20;
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(125,255,176,${(1 - p) * 0.5 * fade})`; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke();
+  } else if (z.kind === 'screen') {
+    // a thick, slowly churning dust cloud (same palette as the haze)
+    for (let i = 0; i < 7; i++) {
+      const a = i * 0.9 + time * 0.15 * (i % 2 ? 1 : -1), rr = z.r * (i ? 0.55 : 0.2);
+      const x = z.x + Math.cos(a) * rr, y = z.y + Math.sin(a) * rr, r = z.r * (i ? 0.6 : 0.8);
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(205,180,140,${0.55 * fade})`); gr.addColorStop(1, 'rgba(205,180,140,0)');
+      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+}
+// aiming preview at the cursor (green-ish = can call in here, grey = you have not seen this ground)
+function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: number, y: number, dir: number, ok: boolean) {
+  ground(ctx);
+  const d = POWERS[k];
+  ctx.setLineDash([10, 7]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
+  ctx.strokeStyle = ok ? '#ffe066' : 'rgba(255,255,255,0.6)'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.12)' : 'rgba(255,255,255,0.08)';
+  if (k === 'airstrike') {
+    const v = DIR8[dir];
+    strip(ctx, x, y, v[0], v[1], d.r); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    for (let i = 0; i < STRIKE.airBombs; i++) { const t = i / (STRIKE.airBombs - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * AIR_LEN * t, y + v[1] * AIR_LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
+    // arrow: the direction the jets fly
+    const ex = x - v[0] * (AIR_LEN / 2 + d.r + 10), ey = y - v[1] * (AIR_LEN / 2 + d.r + 10);
+    ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ex - v[0] * 40, ey - v[1] * 40); ctx.lineTo(ex, ey);
+    ctx.moveTo(ex - v[0] * 14 - v[1] * 10, ey - v[1] * 14 + v[0] * 10); ctx.lineTo(ex, ey); ctx.lineTo(ex - v[0] * 14 + v[1] * 10, ey - v[1] * 14 - v[0] * 10); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(x, y, d.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.lineDashOffset = 0;
 }

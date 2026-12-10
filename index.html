@@ -36,7 +36,7 @@ button{font:inherit;color:inherit}
 #toasts{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(560px,90vw)}
 #toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}
 #target{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:#3a3010;border:1px solid var(--amber);border-radius:8px;padding:6px 8px 6px 14px;color:var(--amber);font-weight:700}
-#target.show{display:flex}
+#target.show{display:flex}#target-turn{display:none}#target.turn #target-turn{display:block}#c-cp{cursor:pointer}#c-cp b{color:#ffe066}
 #target button{background:transparent;border:1px solid var(--amber);color:var(--amber);border-radius:6px;min-height:36px;padding:0 12px}
 #info{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sab));max-width:min(620px,58vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-size:14px;text-align:center;display:none;pointer-events:none}
 #info.show{display:block}
@@ -155,6 +155,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="res">
       <div class="chip"><span class="k">Supply</span><span class="ks">S</span><b id="r-sup">0</b><small id="r-sup-i"></small></div>
       <div class="chip"><span class="k">Power</span><span class="ks">P</span><b id="r-pow">0</b><small id="r-pow-i"></small></div>
+      <div class="chip" id="c-cp" title="Commander powers (T / LT)"><span class="k">Command</span><span class="ks">★</span><b id="r-cp">0</b><small id="r-cp-i"></small></div>
       <div class="chip"><span class="k">Pop</span><span class="ks">Pop</span><b id="r-pop">0</b></div>
       <div class="chip"><span class="k">Tier</span><span class="ks">T</span><b id="r-tier">1</b></div>
       <div class="chip" id="c-mast"><span class="k">Masts</span><span class="ks">M</span><b id="r-mast">0</b></div>
@@ -162,13 +163,14 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="right"><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="toasts"></div>
-  <div id="target"><span></span><button>Cancel</button></div>
+  <div id="target"><span></span><button id="target-turn">Turn</button><button id="target-cancel">Cancel</button></div>
   <div id="netbar"></div>
   <div id="info"></div>
   <canvas id="mini"></canvas>
   <div id="tleft" class="touch">
     <button class="tb" data-a="home">Base<small>jump</small></button>
     <button class="tb" data-a="alert">Alert<small>jump</small></button>
+    <button class="tb" data-a="powers">★ Powers<small>commander</small></button>
   </div>
   <div id="tright" class="touch">
     <button class="tb" data-a="selectScreen">Screen<small>select</small></button>
@@ -178,10 +180,10 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="tb needsel" data-a="stop">Stop</button>
     <button class="tb" data-a="cancel">Clear</button>
   </div>
-  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview</div>
+  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers</div>
   <div id="radial-back"></div>
   <div id="radial"></div>
-  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>Esc</b> back</div>
+  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers · <b>Esc</b> back</div>
 </div>
 
 <div class="overlay" id="press"><div class="panel press">
@@ -205,6 +207,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
     <button class="mb" data-view>Camera <b></b><small>top-down or isometric · V key</small></button>
     <button class="mb" data-rot>Camera turning <b></b><small>right stick · Z / C · two-finger twist</small></button>
+    <button class="mb" data-dust>Dust motion <b></b><small>the drifting sandstorm haze</small></button>
   </div>
   <p class="sub snd-status"></p>
   <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
@@ -295,6 +298,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" data-snd="mute">Sound <b></b><small>M key toggles</small></button>
     <button class="mb" data-view>Camera <b></b><small>top-down or isometric · V key</small></button>
     <button class="mb" data-rot>Camera turning <b></b><small>right stick · Z / C · two-finger twist</small></button>
+    <button class="mb" data-dust>Dust motion <b></b><small>the drifting sandstorm haze</small></button>
   </div>
 </div></div>
 
