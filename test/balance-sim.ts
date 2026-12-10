@@ -8,13 +8,14 @@
 //   curve    difficulty curve: bots at 15 / 25 / 40 APM vs every AI level
 //   all      everything above
 // Options:  --n 10 (seeds per pairing)   --patch path/to/patch.json   --out results/dir   --quiet
-// Patch file: { "units": { "tank": { "hp": 520 } }, "blds": { "turret": { "s": 140 } }, "rules": { "counterMul": 1.6 }, "tiers": { "2": { "time": 40 } }, "ai": { "hard": { "income": 0.9 } } }
+// Patch file: { "units": { "tank": { "hp": 520 } }, "blds": { "turret": { "s": 140 } }, "rules": { "counterMul": 1.6 }, "tiers": { "2": { "time": 40 } }, "ai": { "hard": { "income": 0.9 } }, "strike": { "airDmg": 120 }, "powers": { "drop": { "cost": 7 } }, "cp": { "trickle": 0.04 } }
 // (cd values are in ticks: 20 ticks = 1 second.)
 
 import * as fs from 'fs';
 import { World, Cmd, Command, Ent } from '../src/sim';
 import { mapFor, MapDef } from '../src/map';
 import { AI, AI_PROFILES, AiLevel, AiProfile } from '../src/ai';
+import * as DATA from '../src/data';
 import { RULES, UNITS, BLDS, TIERS, sec } from '../src/data';
 
 // ---------- options ----------
@@ -35,6 +36,10 @@ if (PATCH) {
   for (const [k, v] of Object.entries(p.tiers || {})) Object.assign((TIERS as any)[k], v);
   for (const [k, v] of Object.entries(p.ai || {})) Object.assign((AI_PROFILES as any)[k], v);
   Object.assign(RULES, p.rules || {});
+  const D = DATA as any; // commander powers (only present once powers are in the game)
+  if (p.strike && D.STRIKE) Object.assign(D.STRIKE, p.strike);
+  if (p.cp && D.CP) Object.assign(D.CP, p.cp);
+  for (const [k, v] of Object.entries(p.powers || {})) if (D.POWERS?.[k]) Object.assign(D.POWERS[k], v);
   log(`Patch applied: ${PATCH} ${JSON.stringify(p)}`);
 }
 
