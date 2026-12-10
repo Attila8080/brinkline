@@ -14,7 +14,7 @@ const stick = async (x, y, ms) => { await page.evaluate(([x, y]) => { window.__p
 await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(400);
 await press(0); await page.waitForTimeout(200); // A on the Press A screen
-await page.click('[data-start="normal"]');
+await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).dispatchEvent('pointerdown'); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).dispatchEvent('pointerdown'); await page.click('#b-go');
 await page.waitForTimeout(500);
 const s = () => page.evaluate(() => { const g = window.__game(); return { mode: g.mode, radial: g.radial && g.radial.title, hi: g.radial && g.radial.hi, sel: g.sel.size, selBld: g.selBld, blds: [...g.world.ents.values()].filter(e => e.type === 'bld' && e.owner === 0).map(e => e.kind), queue: [...g.world.ents.values()].filter(e => e.type === 'bld' && e.owner === 0).map(e => e.queue.length).join(), cam: [Math.round(g.cam.x), Math.round(g.cam.y)] }; });
 console.log('started', await s());

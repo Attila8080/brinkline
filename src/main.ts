@@ -8,6 +8,7 @@ import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
+import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
@@ -46,7 +47,11 @@ resize();
 const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg'];
 function show(id: string | null) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
-  menuIdx = 0; focusMenu();
+  closeDropdown();
+  menuIdx = 0;
+  const bs = menuButtons(); const af = bs.findIndex(b => b.hasAttribute('data-autofocus')); if (af >= 0) menuIdx = af;
+  if (id === '#pause' && game) $('#pause-speed').textContent = game.speed < 1 ? 'Slow (set before the match)' : game.speed > 1 ? 'Fast (set before the match)' : 'Normal (set before the match)';
+  focusMenu();
 }
 function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
 let menuIdx = 0;
@@ -60,6 +65,7 @@ function focusMenu() {
 input.menuOpen = () => !!openOverlay();
 // spatial menu navigation: D-pad / stick / arrows move to the nearest button in that direction (works for the letter grid)
 input.menuNav = (dx, dy) => {
+  if (ddNav(menuButtons()[menuIdx], dx, dy)) return;
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
   const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
@@ -75,9 +81,16 @@ input.menuNav = (dx, dy) => {
   if (best < 0) best = (menuIdx + (dx + dy > 0 ? 1 : -1) + n) % n; // wrap around at the edges
   menuIdx = best; focusMenu();
 };
-input.menuKey = e => online.menuKey(e);
-input.menuConfirm = () => { unlock(); const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
+input.menuKey = e => {
+  if (online.menuKey(e)) return true;
+  const cur = menuButtons()[menuIdx];
+  if (ddKey(e, cur)) return true;
+  if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLInputElement) && cur) { e.preventDefault(); input.menuConfirm?.(); return true; }
+  return false;
+};
+input.menuConfirm = () => { unlock(); if (ddConfirm()) return; const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
 input.menuBack = () => {
+  if (ddBack()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
 };
@@ -107,36 +120,46 @@ function start(level: AiLevel) {
 // solo game speed, remembered on this device
 const SPEED_KEY = 'brinkline.speed';
 let soloSpeed: SpeedKey = (() => { try { const v = localStorage.getItem(SPEED_KEY); return v && Object.prototype.hasOwnProperty.call(SPEEDS, v) ? v as SpeedKey : 'normal'; } catch { return 'normal'; } })();
-function showSoloSpeed() { $('#b-solo-speed b').textContent = SPEED_NAMES[soloSpeed]; }
-$('#b-solo-speed').addEventListener('click', () => {
-  const ks = Object.keys(SPEEDS) as SpeedKey[]; soloSpeed = ks[(ks.indexOf(soloSpeed) + 1) % ks.length];
-  try { localStorage.setItem(SPEED_KEY, soloSpeed); } catch { /* private mode */ }
-  showSoloSpeed();
+// remembered start-menu choices (mode and difficulty)
+const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+const recall = (k: string, def: string, ok: string[]) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : def; } catch { return def; } };
+const MODES = ['ai', 'sandbox', 'online'];
+const DIFFS: AiLevel[] = ['recruit', 'easy', 'normal', 'hard'];
+let soloMode = recall('brinkline.mode', 'ai', MODES);
+let soloDiff = recall('brinkline.diff', 'easy', DIFFS) as AiLevel;
+registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); startLabels(); },
+  opts: () => [['ai', 'Vs AI'], ['sandbox', 'Sandbox', 'passive AI, 5000 supply'], ['online', 'Online', '2-4 players, room code']] });
+registerDropdown('diff', { get: () => soloDiff, set: v => { soloDiff = v as AiLevel; store('brinkline.diff', v); startLabels(); },
+  opts: () => [['recruit', 'Recruit', 'learning'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] });
+registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
+  opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
+function startLabels() {
+  const online = soloMode === 'online';
+  $('#row-diff').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-speed').style.display = online ? 'none' : '';
+  const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
+  $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
+  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${sp} speed` : `vs ${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${sp} speed`;
+}
+$('#b-go').addEventListener('click', () => {
+  if (soloMode === 'online') $('#b-online').click();
+  else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
-showSoloSpeed();
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode });
 function resume() { if (game) game.paused = false; show(null); }
 
-document.querySelectorAll<HTMLButtonElement>('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start as AiLevel)));
 $('#b-resume').addEventListener('click', resume);
 
 // ---------- sound settings (buttons, so touch, mouse and controller all work the same) ----------
-const STEPS = [1, 0.8, 0.6, 0.4, 0.2, 0];
-const pct = (v: number) => Math.round(v * 100) + '%';
-function soundLabels() {
-  document.querySelectorAll<HTMLElement>('[data-snd="music"] b').forEach(b => { b.textContent = pct(AudioSettings.music); });
-  document.querySelectorAll<HTMLElement>('[data-snd="sfx"] b').forEach(b => { b.textContent = pct(AudioSettings.sfx); });
-  document.querySelectorAll<HTMLElement>('[data-snd="mute"] b').forEach(b => { b.textContent = AudioSettings.muted ? 'off' : 'on'; });
-}
-function nextStep(v: number) { const i = STEPS.findIndex(s => s <= v + 0.01); return STEPS[(i + 1) % STEPS.length]; }
+const VOL: [string, string][] = [...Array(11)].map((_, i) => [String(100 - i * 10), (100 - i * 10) + '%']);
+function soundLabels() { refreshDropdowns(); }
 function toggleMute() { AudioSettings.muted = !AudioSettings.muted; saveAudio(); soundLabels(); }
-document.querySelectorAll<HTMLButtonElement>('[data-snd]').forEach(b => b.addEventListener('click', () => {
-  const k = b.dataset.snd!;
-  if (k === 'mute') toggleMute();
-  else { AudioSettings[k as 'music' | 'sfx'] = nextStep(AudioSettings[k as 'music' | 'sfx']); if (AudioSettings.muted) AudioSettings.muted = false; saveAudio(); soundLabels(); }
-}));
-soundLabels();
+registerDropdown('snd', { get: () => (AudioSettings.muted ? 'off' : 'on'), set: v => { AudioSettings.muted = v === 'off'; saveAudio(); }, opts: () => [['on', 'On'], ['off', 'Off', 'M key toggles']] });
+for (const k of ['music', 'sfx'] as const) registerDropdown(k, {
+  get: () => String(Math.round(AudioSettings[k] * 10) * 10),
+  set: v => { AudioSettings[k] = +v / 100; if (AudioSettings.muted && +v > 0) AudioSettings.muted = false; saveAudio(); },
+  opts: () => VOL });
 window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 // browsers only start sound after the player touches, clicks or presses something
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
@@ -169,18 +192,13 @@ mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerC
 mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') miniJump(e); });
 window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement) && game) toggleView(); });
 // Camera: top-down or isometric (start menu, pause menu, V key); a plain menu button, so the controller reaches it too
-function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); viewLabels(); }
-function viewLabels() { document.querySelectorAll<HTMLElement>('[data-view] b').forEach(b => { b.textContent = VIEW.iso ? 'isometric' : 'top-down'; }); }
-document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.addEventListener('click', toggleView));
-viewLabels();
+function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); refreshDropdowns(); }
 // Camera turning: free (default) or off. Off locks the camera facing north, for when painted sprites arrive.
-function rotLabels() { document.querySelectorAll<HTMLElement>('[data-rot] b').forEach(b => { b.textContent = VIEW.rotOn ? 'free' : 'off'; }); }
-document.querySelectorAll<HTMLButtonElement>('[data-rot]').forEach(b => b.addEventListener('click', () => { setRotOn(!VIEW.rotOn); rotLabels(); }));
-rotLabels();
-// Dust motion: the haze can drift (default) or stand still
-function dustLabels() { document.querySelectorAll<HTMLElement>('[data-dust] b').forEach(b => { b.textContent = FOG.motion ? 'on' : 'off'; }); }
-document.querySelectorAll<HTMLButtonElement>('[data-dust]').forEach(b => b.addEventListener('click', () => { setDustMotion(!FOG.motion); dustLabels(); }));
-dustLabels();
+registerDropdown('view', { get: () => (VIEW.iso ? 'iso' : 'top'), set: v => { if ((v === 'iso') !== VIEW.iso) toggleView(); }, opts: () => [['top', 'Top-down'], ['iso', 'Isometric', 'V key']] });
+registerDropdown('rot', { get: () => (VIEW.rotOn ? 'free' : 'off'), set: v => setRotOn(v === 'free'), opts: () => [['free', 'Free turning'], ['off', 'Locked north']] });
+registerDropdown('dust', { get: () => (FOG.motion ? 'on' : 'off'), set: v => setDustMotion(v === 'on'), opts: () => [['on', 'Drifting'], ['off', 'Still']] });
+mountDropdowns();
+startLabels();
 
 // ---------- HUD ----------
 const setText = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; };

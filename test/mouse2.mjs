@@ -4,7 +4,7 @@ const page = await (await browser.newContext({ viewport: { width: 1280, height: 
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(300);
 await page.click('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-start="passive"]'); await page.waitForTimeout(300);
+await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Sandbox' }).dispatchEvent('pointerdown'); await page.click('#b-go'); await page.waitForTimeout(300);
 const g = (f, a) => page.evaluate(f, a);
 const st = (l) => g(() => { const g = window.__game(); return JSON.stringify({ r: g.radial && g.radial.title, tm: !!g.targetMode, sel: g.sel.size, selBld: g.selBld, tier: g.pl.tier, tp: g.pl.tierProg, q: [...g.world.ents.values()].filter(e=>e.type==='bld'&&e.owner===0).map(e=>e.kind+':'+e.queue.join('/')) }); }).then(s => console.log(l, s));
 const tick = n => g(n => { const g = window.__game(); for (let i = 0; i < n; i++) g.tick(); }, n);
