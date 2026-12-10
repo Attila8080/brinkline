@@ -7,7 +7,8 @@
     "typecheck": "tsc -p .",
     "relay": "esbuild server/node-relay.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.relay.mjs && node test/.relay.mjs",
     "nettest": "esbuild test/netsim.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.netsim.mjs && node test/.netsim.mjs",
-    "simtest": "esbuild test/simtest2.ts --bundle --platform=node --outfile=/tmp/simtest2.js && node /tmp/simtest2.js"
+    "simtest": "esbuild test/simtest2.ts --bundle --platform=node --outfile=/tmp/simtest2.js && node /tmp/simtest2.js",
+    "balance": "esbuild test/balance-sim.ts --bundle --platform=node --outfile=/tmp/balance-sim.js --log-level=warning && node /tmp/balance-sim.js"
   },
   "author": "",
   "devDependencies": {

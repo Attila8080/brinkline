@@ -1,0 +1,49 @@
+{
+ "units": {
+  "scout": {
+   "s": 75,
+   "hp": 150
+  },
+  "rocket": {
+   "weak": [
+    "inf",
+    "air"
+   ]
+  },
+  "gunship": {
+   "s": 170,
+   "p": 35,
+   "hp": 390
+  },
+  "tank": {
+   "hp": 520
+  }
+ },
+ "blds": {
+  "airpad": {
+   "p": 25
+  }
+ },
+ "tiers": {
+  "3": {
+   "s": 380,
+   "p": 160
+  }
+ },
+ "ai": {
+  "easy": {
+   "income": 0.8
+  },
+  "hard": {
+   "firstAttack": 4.5
+  }
+ },
+ "strike": {
+  "airDmg": 120
+ },
+ "powers": {
+  "drop": {
+   "cost": 7
+  }
+ }
+}

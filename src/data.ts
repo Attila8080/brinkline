@@ -26,20 +26,20 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<string, UnitDef> = {
-  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 170, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
-    s: 60, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 11, from: 'garage',
+  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 150, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
+    s: 75, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 11, from: 'garage',
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
   rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 9, range: 150, cd: sec(0.7), speed: 58,
     s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks',
     ability: { kind: 'grenade', name: 'Grenade', cd: 18, dur: 0 } },
   rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 195, dmg: 20, range: 175, cd: sec(1.4), speed: 53,
-    s: 95, p: 0, pop: 2, time: 10, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks',
+    s: 95, p: 0, pop: 2, time: 10, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 12, from: 'barracks',
     ability: { kind: 'rate', name: 'Lock-on', cd: 18, dur: 4 } },
-  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 570, dmg: 32, range: 185, cd: sec(1.3), speed: 58,
+  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 520, dmg: 32, range: 185, cd: sec(1.3), speed: 58,
     s: 210, p: 40, pop: 4, time: 17, strong: ['inf'], weak: ['air'], capMul: 1, radius: 16, from: 'garage',
     ability: { kind: 'armor', name: 'Harden', cd: 20, dur: 4 } },
-  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 350, dmg: 19, range: 165, cd: sec(0.8), speed: 100,
-    s: 190, p: 60, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 15, from: 'airpad',
+  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 390, dmg: 19, range: 165, cd: sec(0.8), speed: 100,
+    s: 170, p: 35, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 15, from: 'airpad',
     ability: { kind: 'speed', name: 'Afterburner', cd: 15, dur: 3 } },
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 60,
     s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
@@ -64,7 +64,7 @@ export const BLDS: Record<string, BldDef> = {
   pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
   barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'tank', 'artillery', 'warden'] },
-  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 50, time: 22, radius: 22, tier: 2, trains: ['gunship'] },
+  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
 };
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret'];
@@ -73,7 +73,7 @@ export const TIERS = [
   null,
   null,
   { s: 250, p: 80, time: 45 }, // to tier 2
-  { s: 450, p: 200, time: 60 }, // to tier 3
+  { s: 380, p: 160, time: 60 }, // to tier 3
 ];
 
 export const RULES = {
@@ -130,7 +130,7 @@ export interface PowerDef {
 export const POWERS: Record<PowerKind, PowerDef> = {
   flare: { key: 'flare', name: 'Recon flare', tier: 1, cost: 3, cd: 45, r: 420, delay: 0, dur: 20, aimAnywhere: true, info: 'Lights up a wide circle through the dust for 20s' },
   repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 60, r: 200, delay: 0, dur: 6, info: 'Repairs your units and buildings in the circle by 40% over 6s' },
-  drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 5, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
+  drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 7, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
   airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, info: 'Two jets bomb a line after a 3s warning everyone can see' },
   screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
   barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
@@ -138,7 +138,7 @@ export const POWERS: Record<PowerKind, PowerDef> = {
 export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
 export const STRIKE = {
   dropValue: 200,
-  airLen: 420, airBombs: 5, airDmg: 150, // strip length, bombs along it, damage per bomb (radius = POWERS.airstrike.r)
+  airLen: 420, airBombs: 5, airDmg: 120, // strip length, bombs along it, damage per bomb (radius = POWERS.airstrike.r)
   shells: 12, shellR: 55, shellDmg: 90, // barrage
   repairShare: 0.4, // of max HP, spread over the duration
   screenSeeIn: 120, // enemies closer than this still see (and shoot) units in a dust screen
