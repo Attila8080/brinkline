@@ -4,7 +4,7 @@
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
@@ -207,6 +207,8 @@ export class Game {
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
+        case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
+        case 'upgraded': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} upgraded. ${FACTORY_NAMES[e.prev!]}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
         case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
         case 'crate': this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 30, max: 30, color: '#ffe066', text: `+${e.x2 || RULES.crateValue}` }); if (e.owner === this.me) sfx('crate'); break;
@@ -550,11 +552,35 @@ export class Game {
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
     if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
     if (e.owner !== this.me) { this.radial = null; return; }
-    if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.sellItem(e, this.radial)); return; }
+    if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.upgradeItem(e), this.sellItem(e, this.radial)); return; }
     const r: Radial = { title: BLDS[e.kind].name, wx: e.x, wy: e.y, hi: 0, parent: null, items: [] };
     r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${BLDS[e.kind].income} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
     r.items.push(this.sellItem(e, r));
     this.radial = r;
+  }
+
+  // ----- factory levels -----
+  upgradeBlock(b: Ent): string {
+    if (!this.world.get(b.id)) return 'Gone';
+    if (b.upProg > 0) return 'Already upgrading';
+    if (b.sellT > 0) return 'Being sold';
+    const nx = this.world.nextLevel(b);
+    if (!nx) return 'Top level reached: this factory trains Sergeants';
+    if (!this.afford(nx.s, nx.p) || this.pl.tier < nx.tier) return this.shortReason(nx.s, nx.p, nx.tier);
+    return '';
+  }
+  upgradeItem(b: Ent): RItem {
+    const it: RItem = {
+      label: 'Upgrade', info: '',
+      enabled: () => !this.upgradeBlock(b), reason: () => this.upgradeBlock(b),
+      badge: () => b.upProg > 0 ? `${Math.floor(100 * b.upProg / sec(this.world.nextLevel(b)!.time))}%` : b.lvl >= 3 ? 'L3' : this.pl.tier < this.world.nextLevel(b)!.tier ? '🔒' : `L${b.lvl + 1}`,
+      progress: () => b.upProg > 0 ? b.upProg / sec(this.world.nextLevel(b)!.time) : 0,
+      run: () => { this.issue({ t: 'upgrade', bld: b.id }); this.toast(`Upgrading ${BLDS[b.kind].name} to Level ${b.lvl + 1}`); },
+    };
+    liveSub(it, () => { const nx = this.world.nextLevel(b); return !nx ? 'max' : this.pl.tier < nx.tier ? `🔒 T${nx.tier}` : this.costText(nx.s, nx.p); });
+    Object.defineProperty(it, 'info', { get: () => b.lvl >= 3 ? `Level 3: units leave as ${RANKS.names[1]}s` : b.lvl === 2
+      ? `Level 3: every unit trained here leaves as a ${RANKS.names[1]} (one chevron)` : 'Level 2: trains 25% faster and the building is tougher. Level 3 trains Sergeants.' });
+    return it;
   }
 
   // ----- selling -----
@@ -690,7 +716,7 @@ export class Game {
           return this.shortReason(d.s, d.p);
         },
         badge: () => { if (d.tier > this.pl.tier) return '🔒'; const n = (only ? [only] : this.myBlds(kind)).reduce((s, b) => s + b.queue.filter(q => q === k).length, 0); return n ? '×' + n : ''; },
-        progress: () => { const b = (only ? [only] : this.myBlds(kind)).find(b => b.queue[0] === k); return b ? b.prodT / sec(d.time) : 0; },
+        progress: () => { const b = (only ? [only] : this.myBlds(kind)).find(b => b.queue[0] === k); return b ? b.prodT / this.world.trainTicks(b, k) : 0; },
         run: () => { const b = pickBld(); if (b) this.issue({ t: 'train', bld: b.id, kind: k }); },
       };
     });

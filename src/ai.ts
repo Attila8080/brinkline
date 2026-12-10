@@ -10,13 +10,13 @@ export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 // income = share of normal income (handicap, applied in the sim). armyCap = army population it stops training at.
 // queue = units queued per factory. Waves: first at firstAttack minutes with attackAt pop, then +grow per wave up to
 // waveMax, at least pause seconds apart; retreat = pull back after losing half a wave. maxTier = highest tech tier.
-export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: PowerKind[] }
+export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: PowerKind[]; factoryMax: number }
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: [] },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.8,  armyCap: 14,  queue: 1, firstAttack: 10,  attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: ['repair', 'drop'] },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'barrage'] },
-  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'barrage'] },
-  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [] },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: [], factoryMax: 1 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.8,  armyCap: 14,  queue: 1, firstAttack: 10,  attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: ['repair', 'drop'], factoryMax: 2 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3 },
+  hard:    { thinkEvery: 10, apm: 70, income: 1,    armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3 },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [], factoryMax: 1 },
 };
 
 const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'turret', 'airpad', 'pad', 'turret'];
@@ -99,6 +99,17 @@ export class AI {
         const near = mine.some(u => dd(u, free) < 250 * 250);
         if (near) out.push({ t: 'outpost', site: free.id });
         else if (mine.length) { const u = mine.slice().sort((a, b) => dd(a, free) - dd(b, free))[0]; out.push({ t: 'move', ids: [u.id], x: free.x, y: free.y }); }
+      }
+    }
+
+    // 3b. upgrade factories once it has the tier and spare money, lowest level first, one at a time
+    if (minutes > 4 && !blds.some(b => b.upProg > 0)) {
+      const fac = blds.filter(b => b.built && !b.sellT && b.lvl < this.prof.factoryMax && w.nextLevel(b)).sort((a, b) => a.lvl - b.lvl || a.id - b.id);
+      for (const b of fac) {
+        const nx = w.nextLevel(b)!;
+        if (pl.tier < nx.tier) continue;
+        if (pl.supply >= nx.s + 150 + saveFor && pl.power >= nx.p) out.push({ t: 'upgrade', bld: b.id });
+        break;
       }
     }
 
@@ -186,6 +197,13 @@ export class AI {
       if (hurt.length >= Math.max(3, fighting.length * 0.4)) { const c = centre(hurt); if (cast('repair', c.x, c.y)) return; }
     }
     if (ready('repair') && hq.hp < hq.maxHp * 0.5 && enemies.some(e => dd(e, hq) < 400 * 400)) { if (cast('repair', hq.x, hq.y)) return; }
+    // 1b. promote the biggest clump of its own army
+    if (ready('promote')) {
+      const can = army.filter(u => u.vet < 3);
+      let pb: Ent | null = null, pn = 0;
+      for (const u of can) { let n = 0; for (const o of can) if (dd(o, u) < POWERS.promote.r * POWERS.promote.r) n += UNITS[o.kind].pop; if (n > pn) { pn = n; pb = u; } }
+      if (pb && pn >= 10 && cast('promote', pb.x, pb.y)) return;
+    }
     // 2. bomb the biggest enemy group it can see
     const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
     let best: Ent | null = null, bestN = 0;

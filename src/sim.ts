@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8 } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -19,6 +19,7 @@ export type Command =
   | { t: 'rally'; base: number; x: number; y: number }
   | { t: 'sell'; bld: number }
   | { t: 'research'; base: number; kind: 'salvage' }
+  | { t: 'upgrade'; bld: number }
   | { t: 'power'; kind: PowerKind; x: number; y: number; dir: number }
   | { t: 'surrender' };
 
@@ -36,6 +37,7 @@ export interface Ent {
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
+  lvl: number; upProg: number; // factory level (1-3) and ticks into an upgrade (0 = none)
   // towers / sites
   capOwner: number; capProg: number; value: number; taken: number;
   lastBy: number; // owner of the last thing that damaged it
@@ -65,7 +67,7 @@ export interface PlayerStats {
 export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0 });
 
 export interface SimEvent {
-  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike';
+  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded';
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
 }
 
@@ -155,7 +157,7 @@ export class World {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
       cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0,
-      base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y,
+      base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0 };
     this.ents.set(e.id, e);
     return e;
@@ -303,6 +305,14 @@ export class World {
         pl.supply -= SALVAGE.s; pl.power -= SALVAGE.p; pl.salvageProg = 1;
         break;
       }
+      case 'upgrade': {
+        const b = this.get(c.bld);
+        if (!b || b.type !== 'bld' || b.owner !== cmd.player || !b.built || b.sellT > 0 || b.upProg > 0) return;
+        const nx = this.nextLevel(b);
+        if (!nx || pl.tier < nx.tier || pl.supply < nx.s || pl.power < nx.p) return;
+        pl.supply -= nx.s; pl.power -= nx.p; b.upProg = 1;
+        break;
+      }
       case 'power': {
         const d = POWERS[c.kind];
         if (!d || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
@@ -348,6 +358,17 @@ export class World {
     return n;
   }
 
+  // ranks: Private 0, Sergeant 1, Major 2, General 3 (bonuses in RANKS, applied in damageFrom, hurt and stepToward)
+  setRank(u: Ent, rank: number) {
+    const r = Math.min(3, rank);
+    if (r <= u.vet) return;
+    u.vet = r; u.kills = Math.max(u.kills, RULES.vetKills[r - 1]);
+    this.events.push({ t: 'rank', owner: u.owner, x: u.x, y: u.y, kind: RANKS.names[r] });
+  }
+  // ticks a factory needs to train one unit (Level 2+ trains faster)
+  trainTicks(b: Ent, kind: string) { const t = sec(UNITS[kind].time); return b.lvl >= 2 ? Math.floor(t * FACTORY.trainMul) : t; }
+  nextLevel(b: Ent) { const l = FACTORY_LEVELS[b.kind]; return l ? l[b.lvl - 1] : undefined; } // undefined = max level or not a factory
+
   useAbility(u: Ent) {
     const d = UNITS[u.kind];
     if (u.abilCd > 0) return;
@@ -383,7 +404,7 @@ export class World {
 
   damageFrom(u: Ent, t: Ent) {
     const d = UNITS[u.kind];
-    let dmg = d.dmg * (1 + u.vet * RULES.vetBonus);
+    let dmg = d.dmg * (1 + u.vet * RANKS.bonus);
     if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
     if (t.type === 'unit') {
       const tc: Cls = UNITS[t.kind].cls;
@@ -395,6 +416,7 @@ export class World {
   }
 
   hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1) {
+    if (t.type === 'unit' && t.vet > 0) dmg = dmg / (1 + t.vet * RANKS.bonus); // rank armour
     if (t.hp <= 0) return;
     const dealt = Math.min(dmg, t.hp);
     t.hp -= dmg;
@@ -408,7 +430,7 @@ export class World {
     if (t.hp <= 0 && by && by.type === 'unit') {
       by.kills++;
       const v = RULES.vetKills.filter(k => by.kills >= k).length;
-      if (v > by.vet) { const ratio = by.hp / by.maxHp; by.vet = v; by.maxHp = UNITS[by.kind].hp * (1 + v * RULES.vetBonus); by.hp = by.maxHp * ratio; }
+      if (v > by.vet) this.setRank(by, v);
     }
     if (t.hp <= 0 && by && by.owner >= 0 && t.type === 'unit') this.players[by.owner].stats.kills++;
   }
@@ -453,6 +475,7 @@ export class World {
   }
 
   stepToward(u: Ent, tx: number, ty: number, speed: number) {
+    if (u.vet > 0 && u.type === 'unit') speed = speed * (1 + u.vet * RANKS.bonus); // rank speed
     const dx = tx - u.x, dy = ty - u.y;
     const d = Math.sqrt(dx * dx + dy * dy);
     if (d < 0.001) return true;
@@ -543,6 +566,7 @@ export class World {
           const rate = pl.salvage ? 1 : RULES.sellRefund;
           pl.supply += Math.floor(d.s * rate); pl.power += Math.floor(d.p * rate);
           for (const k of b.queue) { pl.supply += UNITS[k].s; pl.power += UNITS[k].p; } // queued units: full refund (pop is returned by removeEnt)
+          if (b.upProg > 0) { const nx = this.nextLevel(b)!; pl.supply += nx.s; pl.power += nx.p; } // unfinished upgrade: full refund
           this.events.push({ t: 'sold', owner: b.owner, x: b.x, y: b.y, kind: b.kind });
           this.removeEnt(b, false);
         }
@@ -554,13 +578,22 @@ export class World {
         if (b.prog >= sec(d.time)) { b.built = true; this.events.push({ t: 'built', owner: b.owner, x: b.x, y: b.y, kind: b.kind }); }
         continue;
       }
+      if (b.upProg > 0) { // factory upgrade (production keeps going)
+        b.upProg++;
+        if (b.upProg >= sec(this.nextLevel(b)!.time)) {
+          b.lvl++; b.upProg = 0;
+          if (b.lvl === 2) { const r = b.hp / b.maxHp; b.maxHp = d.hp * FACTORY.hpMul; b.hp = b.maxHp * r; }
+          this.events.push({ t: 'upgraded', owner: b.owner, x: b.x, y: b.y, kind: b.kind, prev: b.lvl });
+        }
+      }
       if (b.queue.length) {
         b.prodT++;
         const ud = UNITS[b.queue[0]];
-        if (b.prodT >= sec(ud.time)) {
+        if (b.prodT >= this.trainTicks(b, b.queue[0])) {
           const kind = b.queue.shift()!; b.prodT = 0;
           const base = this.get(b.base) || b;
           const u = this.spawnUnit(kind, b.owner, b.x + (base.rallyX > b.x ? 30 : -30), b.y + 10);
+          if (b.lvl >= 3) { u.vet = FACTORY.vetRank; u.kills = RULES.vetKills[FACTORY.vetRank - 1]; }
                     const spot = this.formation([u], base.rallyX, base.rallyY)[0];
           u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
           u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y);
@@ -682,6 +715,10 @@ export class World {
 
   economy(towers: Ent[]) {
     const totalMast = towers.reduce((a, t) => a + t.value, 0) || 1;
+    for (const e of this.ents.values()) { // rank healing: Major slow, General fast
+      if (e.type !== 'unit' || e.vet < 2 || e.hp <= 0 || e.hp >= e.maxHp) continue;
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * RANKS.heal[e.vet]);
+    }
     for (const pl of this.players) {
       if (!pl.alive) continue;
       const st = pl.stats;
@@ -885,6 +922,16 @@ export class World {
           }
           break;
         }
+        case 'promote':
+          if (z.n === 0) {
+            z.n = 1;
+            for (const e of this.ents.values()) {
+              if (e.type !== 'unit' || e.owner !== z.owner || e.hp <= 0 || e.vet >= 3) continue;
+              const rr = z.r + e.radius;
+              if (dist2(e, z) <= rr * rr) this.setRank(e, e.vet + 1);
+            }
+          }
+          break;
         case 'repair': {
           if ((t - z.start) % 10 === 0) {
             const share = STRIKE.repairShare / Math.max(1, (z.end - z.start) / 10);
@@ -898,7 +945,7 @@ export class World {
         }
       }
     }
-    this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || (z.kind === 'drop' && z.n === 0));
+    this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || ((z.kind === 'drop' || z.kind === 'promote') && z.n === 0));
   }
 
   // checksum for desync detection in lockstep
@@ -906,7 +953,7 @@ export class World {
     let h = 2166136261 >>> 0;
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
-    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); }
+    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); }
     for (const z of this.zones) { mix(z.id); mix(z.x); mix(z.y); mix(z.n); }
     return h >>> 0;
