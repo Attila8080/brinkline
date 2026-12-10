@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8 } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -19,6 +19,7 @@ export type Command =
   | { t: 'rally'; base: number; x: number; y: number }
   | { t: 'sell'; bld: number }
   | { t: 'research'; base: number; kind: 'salvage' }
+  | { t: 'power'; kind: PowerKind; x: number; y: number; dir: number }
   | { t: 'surrender' };
 
 export interface Cmd { tick: number; player: number; c: Command }
@@ -46,6 +47,8 @@ export interface Player {
   id: number; name: string; supply: number; power: number; tier: number; tierProg: number;
   pop: number; popCap: number; alive: boolean; towers: number; holdT: number; hq: number;
   salvage: boolean; salvageProg: number; // Salvage Protocols research
+  cp: number; // commander points (★)
+  pready: Record<string, number>; // tick each power is ready again
   stats: PlayerStats;
 }
 
@@ -57,11 +60,12 @@ export interface PlayerStats {
   bankSum: number; samples: number; // unspent supply, sampled once a second
   mastShare: number; // sum over seconds of (mast value held / total mast value)
   prodIdle: number; prodTotal: number; // production-building seconds idle / existing
+  powers: number; cpEarned: number; // commander powers used, ★ earned
 }
-export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0 });
+export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0 });
 
 export interface SimEvent {
-  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research';
+  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike';
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
 }
 
@@ -78,6 +82,20 @@ export class Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   int(n: number) { return Math.floor(this.next() * n); }
+}
+
+// A commander power on the map: pending (warning shown) until `start`, active until `end`.
+export interface Zone { id: number; kind: PowerKind; owner: number; x: number; y: number; r: number; dx: number; dy: number; start: number; end: number; n: number }
+
+// how far a thing sees (world px)
+export function sightOf(e: Ent): number {
+  if (e.type === 'unit') {
+    if (e.kind === 'scout') return SIGHT.scout;
+    const c = UNITS[e.kind].cls; return c === 'air' ? SIGHT.air : c === 'inf' ? SIGHT.inf : SIGHT.veh;
+  }
+  if (e.type === 'bld') return !e.built ? SIGHT.building : e.kind === 'hq' ? SIGHT.hq : e.kind === 'outpost' ? SIGHT.outpost : e.kind === 'turret' ? SIGHT.turret : SIGHT.bld;
+  if (e.type === 'tower') return e.owner >= 0 ? SIGHT.mast : 0;
+  return 0;
 }
 
 const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
@@ -98,6 +116,12 @@ export class World {
   crateTimer = 0;
   sandbox = false;
   incomeMul: number[] = []; // per player; AI difficulty handicap (1 = full income)
+  zones: Zone[] = []; // commander powers on the map
+  zoneId = 1;
+  // fog of war, per team: what is seen now and what has ever been seen (SIGHT.cell grid). Derived from positions,
+  // so it is the same on every client; used to aim powers and by the AI. The haze on screen draws from it too.
+  sCols = 0; sRows = 0;
+  vis: Uint8Array[] = []; seen: Uint8Array[] = [];
 
   constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
@@ -106,7 +130,7 @@ export class World {
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
-        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0, salvage: false, salvageProg: 0,
+        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, holdT: 0, hq: 0, salvage: false, salvageProg: 0, cp: CP.start, pready: {},
         stats: newStats() });
       const s = map.starts[i];
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
@@ -122,6 +146,9 @@ export class World {
     for (const t of map.towers) { const e = this.newEnt('tower', 'tower', -1, t.x, t.y, 1, 30); e.value = t.value; }
     for (const s of map.sites) this.newEnt('site', 'site', -1, s.x, s.y, 1, 36);
     for (let i = 0; i < 3; i++) this.spawnCrate();
+    this.sCols = Math.ceil(map.w / SIGHT.cell); this.sRows = Math.ceil(map.h / SIGHT.cell);
+    for (let t = 0; t < numPlayers; t++) { this.vis.push(new Uint8Array(this.sCols * this.sRows)); this.seen.push(new Uint8Array(this.sCols * this.sRows)); }
+    this.updateSight();
   }
 
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
@@ -157,7 +184,7 @@ export class World {
       const s = spots[this.rng.int(spots.length)];
       let free = true;
       for (const e of this.ents.values()) if (e.type === 'crate' && dist2(e, s) < 100 * 100) { free = false; break; }
-      if (free) { this.newEnt('crate', 'crate', -1, s.x + this.rng.int(60) - 30, s.y + this.rng.int(60) - 30, 1, 10); return; }
+      if (free) { const c = this.newEnt('crate', 'crate', -1, s.x + this.rng.int(60) - 30, s.y + this.rng.int(60) - 30, 1, 10); c.value = RULES.crateValue; return; }
     }
   }
 
@@ -274,6 +301,18 @@ export class World {
         if (!base || base.id !== pl.hq || c.kind !== 'salvage' || pl.salvage || pl.salvageProg > 0) return;
         if (pl.tier < SALVAGE.tier || pl.supply < SALVAGE.s || pl.power < SALVAGE.p) return;
         pl.supply -= SALVAGE.s; pl.power -= SALVAGE.p; pl.salvageProg = 1;
+        break;
+      }
+      case 'power': {
+        const d = POWERS[c.kind];
+        if (!d || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
+        if (pl.tier < d.tier || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
+        pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++;
+        const dir = DIR8[((c.dir | 0) % 8 + 8) % 8];
+        this.zones.push({ id: this.zoneId++, kind: c.kind, owner: cmd.player, x: c.x, y: c.y, r: d.r, dx: dir[0], dy: dir[1],
+          start: this.tick + sec(d.delay), end: this.tick + sec(d.delay) + sec(d.dur), n: 0 });
+        this.events.push({ t: 'power', owner: cmd.player, x: c.x, y: c.y, kind: c.kind });
+        if (c.kind === 'flare') this.updateSight();
         break;
       }
       case 'rally': {
@@ -393,6 +432,7 @@ export class World {
     for (const e of this.ents.values()) {
       if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(owner, e.owner) || e.hp <= 0) continue;
       if (!this.canHit(def, e)) continue;
+      if (this.zones.length && this.screened(e, owner, x, y)) continue;
       const r = range + e.radius;
       const dd = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
       if (dd > r * r) continue;
@@ -444,7 +484,7 @@ export class World {
       const d = e.type === 'unit' ? UNITS[e.kind] : BLDS[e.kind];
       const v = e.kind === 'hq' ? 1000 : d.s + d.p;
       this.players[e.owner].stats.valueLost += v;
-      if (e.lastBy >= 0 && e.lastBy !== e.owner) this.players[e.lastBy].stats.valueKilled += v;
+      if (e.lastBy >= 0 && e.lastBy !== e.owner) { this.players[e.lastBy].stats.valueKilled += v; this.addCp(e.lastBy, Math.min(v, 1000) * CP.perValue); }
     }
     if (e.type === 'unit') {
       const pl = this.players[e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
@@ -597,14 +637,17 @@ export class World {
         if (UNITS[u.kind].cls === 'air' || u.hp <= 0) continue;
         const r = RULES.crateRadius + u.radius;
         if (dist2(u, c) <= r * r) {
-          const pl = this.players[u.owner]; pl.supply += RULES.crateValue; pl.stats.crates++; pl.stats.supplyEarned += RULES.crateValue;
-          this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y });
+          const pl = this.players[u.owner]; pl.supply += c.value; pl.stats.crates++; pl.stats.supplyEarned += c.value;
+          this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y, x2: c.value });
           this.ents.delete(c.id); break;
         }
       }
     }
     this.crateTimer++;
-    if (this.crateTimer >= RULES.crateEvery) { this.crateTimer = 0; if (crates.length < RULES.crateMax) this.spawnCrate(); }
+    if (this.crateTimer >= RULES.crateEvery) { this.crateTimer = 0; if (crates.filter(c => c.kind === 'crate').length < RULES.crateMax) this.spawnCrate(); }
+
+    // commander powers
+    if (this.zones.length) this.powerStep();
 
     // towers
     for (const t of towers) this.towerStep(t, units);
@@ -614,6 +657,7 @@ export class World {
 
     this.checkWin(towers);
     this.tick++;
+    if (this.tick % SIGHT.every === 0) this.updateSight();
   }
 
   // per-second income for a player, with upkeep and underdog rules applied
@@ -648,6 +692,7 @@ export class World {
       pl.towers = r.towers;
       const m = this.incomeMul[pl.id] ?? 1;
       pl.supply += r.s * m; pl.power += r.p * m; pl.stats.supplyEarned += r.s * m;
+      this.addCp(pl.id, CP.trickle);
     }
   }
 
@@ -676,7 +721,7 @@ export class World {
     t.capProg += rate;
     if (t.capProg >= RULES.captureTicks) {
       t.owner = p; t.capProg = RULES.captureTicks;
-      this.players[p].stats.towersTaken++;
+      this.players[p].stats.towersTaken++; this.addCp(p, CP.mast);
       this.events.push({ t: 'tower', owner: p, prev: -1, x: t.x, y: t.y });
     }
   }
@@ -741,13 +786,129 @@ export class World {
   }
   teamWon(pid: number) { return this.winTeam >= 0 && this.teams[pid] === this.winTeam; }
 
+  // ---------- commander powers ----------
+  addCp(pid: number, v: number) {
+    const pl = this.players[pid]; if (!pl || !pl.alive) return;
+    const before = pl.cp; pl.cp = Math.min(CP.max, pl.cp + v); pl.stats.cpEarned += pl.cp - before;
+  }
+
+  // may this player aim this power here? Inside the map, and somewhere their team has seen (the flare goes anywhere)
+  canAim(pid: number, kind: PowerKind, x: number, y: number) {
+    if (!(x >= 0 && y >= 0 && x <= this.map.w && y <= this.map.h)) return false;
+    if (POWERS[kind].aimAnywhere) return true;
+    return this.exploredBy(pid, x, y);
+  }
+  cellOf(x: number, y: number) { const cx = Math.floor(x / SIGHT.cell), cy = Math.floor(y / SIGHT.cell); return cx < 0 || cy < 0 || cx >= this.sCols || cy >= this.sRows ? -1 : cy * this.sCols + cx; }
+  visibleTo(pid: number, x: number, y: number) { const i = this.cellOf(x, y); return i >= 0 && this.vis[this.teams[pid]][i] === 1; }
+  exploredBy(pid: number, x: number, y: number) { const i = this.cellOf(x, y); return i >= 0 && this.seen[this.teams[pid]][i] === 1; }
+  // is enemy unit e hidden from viewer `pid` (standing at vx, vy) by its own side's dust screen?
+  screened(e: Ent, pid: number, vx: number, vy: number) {
+    if (e.type !== 'unit') return false;
+    const see = STRIKE.screenSeeIn + e.radius;
+    if ((e.x - vx) * (e.x - vx) + (e.y - vy) * (e.y - vy) <= see * see) return false;
+    for (const z of this.zones) {
+      if (z.kind !== 'screen' || this.tick < z.start || !this.isAlly(z.owner, e.owner)) continue;
+      if ((e.x - z.x) * (e.x - z.x) + (e.y - z.y) * (e.y - z.y) <= z.r * z.r) return true;
+    }
+    return false;
+  }
+  // can player pid see thing e right now? (own and allied things always; enemies in sight and not in a dust screen
+  // unless one of pid's team is right next to them)
+  canSee(pid: number, e: Ent) {
+    if (e.owner >= 0 && this.isAlly(pid, e.owner)) return true;
+    const r = e.radius * 0.7;
+    const inSight = this.visibleTo(pid, e.x, e.y) || this.visibleTo(pid, e.x + r, e.y) || this.visibleTo(pid, e.x - r, e.y) || this.visibleTo(pid, e.x, e.y + r) || this.visibleTo(pid, e.x, e.y - r);
+    if (!inSight) return false;
+    if (e.type === 'unit' && this.zones.length && this.screened(e, pid, -1e9, -1e9)) {
+      const see = STRIKE.screenSeeIn + e.radius;
+      for (const o of this.ents.values()) if ((o.type === 'unit' || o.type === 'bld') && o.owner >= 0 && this.isAlly(pid, o.owner) && dist2(o, e) <= see * see) return true;
+      return false;
+    }
+    return true;
+  }
+
+  updateSight() {
+    const C = this.sCols, R = this.sRows, cell = SIGHT.cell;
+    for (const v of this.vis) v.fill(0);
+    const stamp = (team: number, x: number, y: number, r: number) => {
+      const vis = this.vis[team], seen = this.seen[team];
+      const c0 = Math.max(0, Math.floor((x - r) / cell)), c1 = Math.min(C - 1, Math.floor((x + r) / cell));
+      const r0 = Math.max(0, Math.floor((y - r) / cell)), r1 = Math.min(R - 1, Math.floor((y + r) / cell));
+      const rr = r * r;
+      for (let cy = r0; cy <= r1; cy++) {
+        const dy = (cy + 0.5) * cell - y;
+        for (let cx = c0; cx <= c1; cx++) { const dx = (cx + 0.5) * cell - x; if (dx * dx + dy * dy <= rr) { const i = cy * C + cx; vis[i] = 1; seen[i] = 1; } }
+      }
+    };
+    for (const e of this.ents.values()) {
+      if (e.owner < 0) continue;
+      const r = sightOf(e); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
+    }
+    for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end) stamp(this.teams[z.owner], z.x, z.y, z.r);
+  }
+
+  powerSplash(owner: number, x: number, y: number, r: number, dmg: number) {
+    this.events.push({ t: 'boom', owner, x, y, x2: r });
+    this.events.push({ t: 'strike', owner, x, y, x2: r });
+    for (const e of this.ents.values()) {
+      if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(owner, e.owner) || e.hp <= 0) continue;
+      if (e.type === 'unit' && UNITS[e.kind].cls === 'air') continue;
+      const rr = r + e.radius;
+      if (dist2(e, { x, y }) <= rr * rr) this.hurt(e, dmg, null, owner);
+    }
+  }
+
+  powerStep() {
+    const t = this.tick;
+    for (const z of this.zones) {
+      if (t < z.start) continue;
+      switch (z.kind) {
+        case 'drop':
+          if (z.n === 0) { const c = this.newEnt('crate', 'drop', -1, z.x, z.y, 1, 14); c.value = STRIKE.dropValue; this.events.push({ t: 'strike', owner: z.owner, x: z.x, y: z.y, x2: 30, kind: 'drop' }); z.n = 1; }
+          break;
+        case 'airstrike': {
+          // bombs walk along the strip, one every 3 ticks
+          if ((t - z.start) % 3 === 0 && z.n < STRIKE.airBombs) {
+            const k = z.n / (STRIKE.airBombs - 1) - 0.5;
+            this.powerSplash(z.owner, z.x + z.dx * STRIKE.airLen * k, z.y + z.dy * STRIKE.airLen * k, z.r, STRIKE.airDmg);
+            z.n++;
+          }
+          break;
+        }
+        case 'barrage': {
+          const every = Math.max(1, Math.floor((z.end - z.start) / STRIKE.shells));
+          if ((t - z.start) % every === 0 && z.n < STRIKE.shells) {
+            let px = 0, py = 0;
+            for (let k = 0; k < 8; k++) { px = (this.rng.next() * 2 - 1) * z.r; py = (this.rng.next() * 2 - 1) * z.r; if (px * px + py * py <= z.r * z.r) break; }
+            this.powerSplash(z.owner, z.x + px, z.y + py, STRIKE.shellR, STRIKE.shellDmg);
+            z.n++;
+          }
+          break;
+        }
+        case 'repair': {
+          if ((t - z.start) % 10 === 0) {
+            const share = STRIKE.repairShare / Math.max(1, (z.end - z.start) / 10);
+            for (const e of this.ents.values()) {
+              if ((e.type !== 'unit' && e.type !== 'bld') || e.owner !== z.owner || e.hp <= 0 || !e.built || e.hp >= e.maxHp) continue;
+              const rr = z.r + e.radius;
+              if (dist2(e, z) <= rr * rr) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * share); if (z.n++ % 4 === 0) this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y }); }
+            }
+          }
+          break;
+        }
+      }
+    }
+    this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || (z.kind === 'drop' && z.n === 0));
+  }
+
   // checksum for desync detection in lockstep
   hash() {
     let h = 2166136261 >>> 0;
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); }
-    for (const p of this.players) { mix(p.supply); mix(p.power); }
+    for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); }
+    for (const z of this.zones) { mix(z.id); mix(z.x); mix(z.y); mix(z.n); }
     return h >>> 0;
   }
 }

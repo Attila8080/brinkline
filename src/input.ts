@@ -8,6 +8,7 @@ type GetGame = () => Game | null;
 export class Input {
   box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   paintR = 0;
+  hover: { x: number; y: number } | null = null; // last mouse position (aiming previews)
   padActive = false;
   keys = new Set<string>();
   menuNav: ((dx: number, dy: number) => void) | null = null;
@@ -65,6 +66,7 @@ export class Input {
       const g = this.get(); if (!g) return;
       const q = pts.get(e.pointerId);
       const p = this.local(e);
+      if (e.pointerType === 'mouse') this.hover = p;
       if (!q) return;
       const dx = p.x - q.x, dy = p.y - q.y;
       q.x = p.x; q.y = p.y;
