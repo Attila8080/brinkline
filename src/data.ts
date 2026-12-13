@@ -12,7 +12,7 @@ export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', no
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
-export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg';
+export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload';
 
 export interface UnitDef {
   key: string; name: string; short: string; cls: Cls; tier: number;
@@ -29,6 +29,9 @@ export const UNITS: Record<string, UnitDef> = {
   scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 150, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
     s: 75, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 11, from: 'garage',
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
+  apc: { key: 'apc', name: 'APC', short: 'APC', cls: 'veh', tier: 1, hp: 430, dmg: 6, range: 150, cd: sec(0.5), speed: 92,
+    s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 15, from: 'garage',
+    ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
   rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 9, range: 150, cd: sec(0.7), speed: 58,
     s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks',
     ability: { kind: 'grenade', name: 'Grenade', cd: 18, dur: 0 } },
@@ -63,7 +66,7 @@ export const BLDS: Record<string, BldDef> = {
   outpost: { key: 'outpost', name: 'Outpost', short: 'OUT', hp: 1400, s: 350, p: 0, time: 38, radius: 36, tier: 1, income: 0.85, gun: { dmg: 8, range: 190, cd: sec(1) } },
   pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
   barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
-  garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'tank', 'artillery', 'warden'] },
+  garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
 };
@@ -93,6 +96,33 @@ export const RULES = {
   outpostRange: 400, // a unit this close to an expansion site lets you build the outpost
   // selling: unfinished = full refund (cancel); finished = sellRefund, or 100% with Salvage Protocols
   sellRefund: 0.75, sellTime: sec(3), sellHitLock: sec(5),
+};
+
+// ---------- APC ----------
+// Carries infantry only. Infantry ordered onto it walk up and climb in; clicking it again (or Unload) lets them out behind it.
+// Passengers are off the map while inside: they cannot shoot, be shot, see, capture or pick up crates.
+export const APC = {
+  seats: 3,
+  boardRange: 16, // px gap between APC and infantry at which they climb in
+  ejectDmg: 0.3, // share of max HP passengers lose when the APC is destroyed (they bail out alive)
+};
+
+// ---------- Engineer captures ----------
+// An engineer that reaches an enemy building takes it over and is used up. A Command base needs two engineers:
+// the first one breaches it and is thrown out stunned; a second one within hqWindow takes it, or the breach times out.
+export const CAPTURE = {
+  reach: 14, // px gap at which an engineer gets in
+  hqWindow: sec(60), // after the first engineer, the second must arrive within this (ticks)
+  stun: sec(15), // engineers thrown out of a Command base cannot move or act for this long (ticks)
+  stunDmgMul: 1.5, // stunned units take this much more damage (vulnerable)
+};
+
+// ---------- Crates ----------
+// Supply crates: RULES.crateEvery / crateMax / crateValue. Power crates (red, lightning) drop at half that rate and give
+// one of `values` power at random. Vehicle crates (big, blue) drop at a tenth of the rate and give a random vehicle.
+export const CRATES = {
+  power: { every: RULES.crateEvery * 2, max: 3, values: [25, 50, 75] },
+  vehicle: { every: RULES.crateEvery * 10, max: 1, kinds: ['scout', 'apc', 'tank', 'artillery'] },
 };
 
 // ---------- Unit ranks ----------

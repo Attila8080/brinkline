@@ -31,6 +31,8 @@ export function validCommand(c: any): c is Command {
     case 'sell': return Number.isInteger(c.bld);
     case 'research': return Number.isInteger(c.base) && c.kind === 'salvage';
     case 'upgrade': return Number.isInteger(c.bld);
+    case 'load': return ids(c.ids) && Number.isInteger(c.apc);
+    case 'unload': return ids(c.ids);
     case 'power': return typeof c.kind === 'string' && Object.prototype.hasOwnProperty.call(POWERS, c.kind) && num(c.x) && num(c.y) && Number.isInteger(c.dir);
   }
   return false;

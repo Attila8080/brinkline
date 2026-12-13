@@ -358,7 +358,7 @@ function gameOver(g: Game) {
 
   const st = g.pl.stats;
   $('#over .stats').innerHTML = '';
-  for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Commander powers used', `${st.powers} (${Math.floor(st.cpEarned)}★ earned)`], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
+  for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Buildings captured', st.captures], ['Commander powers used', `${st.powers} (${Math.floor(st.cpEarned)}★ earned)`], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
     const row = el('div'); row.append(el('span', '', k), el('b', '', String(v))); $('#over .stats').appendChild(row);
   }
   show('#over');

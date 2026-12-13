@@ -4,7 +4,7 @@
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
@@ -211,7 +211,30 @@ export class Game {
         case 'upgraded': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} upgraded. ${FACTORY_NAMES[e.prev!]}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
         case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
-        case 'crate': this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 30, max: 30, color: '#ffe066', text: `+${e.x2 || RULES.crateValue}` }); if (e.owner === this.me) sfx('crate'); break;
+        case 'crate': {
+          const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 || RULES.crateValue}`;
+          const color = e.kind === 'power' ? '#ff6b5a' : e.kind === 'vehicle' ? '#7fc4ff' : '#ffe066';
+          this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 36, max: 36, color, text });
+          if (e.owner === this.me) { sfx('crate'); if (e.kind === 'vehicle') this.toast(`Vehicle crate: a ${UNITS[e.cls!].name} joins you`); else if (e.kind === 'power') this.toast(`Power crate: +${e.x2} power`); }
+          break;
+        }
+        case 'load': if (e.owner === this.me) sfx('ui_command', 0.6); break;
+        case 'unload': if (e.owner === this.me) { sfx('ui_command', 0.6); if (this.onScreen(e.x, e.y)) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 34, y2: 0, life: 14, max: 14, color: '#9fffb0' }); } break;
+        case 'captured':
+          if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} captured`); sfx('tower_captured'); }
+          else if (e.prev === this.me) { this.toast(`Enemy engineers captured your ${BLDS[e.kind!].name}!`); sfx('under_attack'); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (this.world.isAlly(this.me, e.owner) && e.kind === 'hq') this.toast(`${this.nameOf(e.owner)} captured an enemy Command base`);
+          break;
+        case 'breach': {
+          const secs = Math.round(CAPTURE.hqWindow / TICK_HZ);
+          if (e.prev === this.me) { this.toast(`Enemy engineer breached your Command base! Kill the next engineer or it is taken (${secs}s)`); sfx('under_attack'); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (this.world.isAlly(this.me, e.owner)) this.toast(`Command base breached: get a second engineer in within ${secs}s`);
+          break;
+        }
+        case 'breachEnd':
+          if (e.prev === this.me) this.toast('Breach over: your Command base held');
+          else if (this.world.isAlly(this.me, e.owner)) this.toast('Breach timed out: it needs two engineers again');
+          break;
         case 'power': {
           const d = POWERS[e.kind as PowerKind];
           if (e.owner === this.me) { sfx('power_' + e.kind); this.toast(`${d.name} called in`); }
@@ -325,6 +348,7 @@ export class Game {
       case 'tap': {
         if (this.radial) { this.closeRadial(); return; }
         const e = this.entityAt(ac.x, ac.y, 26);
+        if (e && this.apcTap(e)) break;
         if (e && ((e.owner === this.me && (e.type === 'unit' || e.type === 'bld')) || e.type === 'site')) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
         if (this.sel.size) { this.act({ a: 'command', x: ac.x, y: ac.y }); return; }
         if (this.emptySlotAt(ac.x, ac.y)) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
@@ -335,6 +359,7 @@ export class Game {
       case 'pick': {
         if (this.radial) this.closeRadial();
         const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 34 : 22);
+        if (e && !ac.add && this.isMyApc(e) && this.sel.size === 1 && this.sel.has(e.id)) { this.unloadApc(e); break; }
         if (e && e.type === 'unit' && e.owner === this.me) {
           this.selections++;
           if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add);
@@ -374,6 +399,7 @@ export class Game {
         const ids = [...this.sel];
         const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 30 : 18);
         if (ids.length) {
+          if (e && this.apcTap(e)) break;
           if (e && (e.type === 'unit' || e.type === 'bld') && this.world.isEnemy(this.me, e.owner)) {
             this.issue({ t: 'attack', ids, target: e.id });
             this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#ff5a4a' });
@@ -480,11 +506,39 @@ export class Game {
 
   surrender() { this.issue({ t: 'surrender' }); this.paused = false; }
 
+  // ----- APC: order infantry onto it, click it again to let them out -----
+  isMyApc(e: Ent) { return e.type === 'unit' && e.kind === 'apc' && e.owner === this.me; }
+  // a tap / right-click / X on one of my APCs: load the selected infantry, or unload it if it is the one selected.
+  // Returns false when it is not an APC thing (the caller does its usual pick or command).
+  apcTap(e: Ent): boolean {
+    if (!this.isMyApc(e) || !this.sel.size) return false;
+    if (this.sel.has(e.id)) { this.unloadApc(e); return true; }
+    const sel = [...this.sel].map(i => this.world.get(i)).filter((u): u is Ent => !!u);
+    const inf = sel.filter(u => UNITS[u.kind].cls === 'inf');
+    if (!inf.length) return false;
+    const free = APC.seats - e.cargo.length;
+    if (free <= 0) { this.toast(`APC full (${APC.seats} infantry)`); sfx('ui_error'); return true; }
+    const go = inf.sort((a, b) => ((a.x - e.x) ** 2 + (a.y - e.y) ** 2) - ((b.x - e.x) ** 2 + (b.y - e.y) ** 2)).slice(0, free);
+    this.issue({ t: 'load', ids: go.map(u => u.id), apc: e.id });
+    const rest = sel.filter(u => !go.includes(u));
+    if (rest.length) this.issue({ t: 'move', ids: rest.map(u => u.id), x: e.x, y: e.y });
+    this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#9fffb0' });
+    this.toast(inf.length > free ? `${go.length} boarding, APC seats ${APC.seats}` : `${go.length} boarding the APC`);
+    sfx('ui_command');
+    return true;
+  }
+  unloadApc(e: Ent) {
+    if (!e.cargo.length) { this.toast('APC is empty: select infantry, then tap or right-click the APC to load'); sfx('ui_error'); return; }
+    this.issue({ t: 'unload', ids: [e.id] }); sfx('ui_command');
+  }
+
   defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }
 
   inspect(e: Ent) {
     if (e.type === 'tower') this.toast(`Signal mast: +${RULES.towerPower * e.value} power, +${RULES.towerSupply * e.value} supply per second. Stand a unit next to it to capture.`);
-    else if (e.type === 'crate') this.toast(`Supply crate: drive any ground unit over it for +${RULES.crateValue}`);
+    else if (e.type === 'crate') this.toast(e.kind === 'power' ? 'Power crate: drive any ground unit over it for 25, 50 or 75 power'
+      : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'
+      : `Supply crate: drive any ground unit over it for +${e.value || RULES.crateValue}`);
     else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`${this.whose(e.owner)} ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
     else if (e.type === 'bld') this.toast(`${this.whose(e.owner)} ${BLDS[e.kind].name}`);
   }
@@ -657,7 +711,7 @@ export class Game {
         reason: () => `Build ${/^[AEIOU]/.test(BLDS[kind].name) ? "an" : "a"} ${BLDS[kind].name} first`, badge: () => { const q = this.myBlds(kind).reduce((s, b) => s + b.queue.length, 0); return q ? String(q) : ''; },
         run: () => { this.radial = this.trainRadial(kind, null, r, base.x, base.y); } });
     }
-    if (base.kind === 'hq') {
+    if (base.kind === 'hq' && base.id === this.pl.hq) {
       r.items.push({ label: 'Tech up', sub: '', info: '',
         enabled: () => { const p = this.pl; if (p.tier >= 3 || p.tierProg > 0) return false; const t = TIERS[p.tier + 1]!; return this.afford(t.s, t.p); },
         reason: () => { const p = this.pl; if (p.tier >= 3) return 'Max tier reached'; if (p.tierProg) return 'Already researching'; const t = TIERS[p.tier + 1]!; return this.shortReason(t.s, t.p); },
@@ -677,7 +731,7 @@ export class Game {
       r.items.push(sv);
       r.items.push({ label: 'Expand', sub: `outpost ${BLDS.outpost.s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
         reason: () => 'No free expansion sites left', run: () => { const s = this.nearestSite(base)!; this.lookAt(s.x, s.y); this.selBld = s.id; this.radial = this.siteRadial(s); } });
-    } else r.items.push(this.sellItem(base, r));
+    } else if (base.kind !== 'hq') r.items.push(this.sellItem(base, r));
     r.items.push({ label: 'Rally', sub: 'set point', info: 'Where new units gather. Tap or press X on the map.', enabled: () => true,
       run: () => { this.radial = null; this.targetMode = { label: 'Choose rally point', run: (x, y) => this.setRally(base, x, y) }; } });
     return r;
@@ -782,7 +836,8 @@ export class Game {
     if (!this.sel.size) return '';
     const counts: Record<string, number> = {};
     for (const id of this.sel) { const u = this.world.get(id); if (u) counts[u.kind] = (counts[u.kind] || 0) + 1; }
-    return Object.entries(counts).map(([k, n]) => `${n} ${UNITS[k].name.replace(' (super unit)', '')}`).join(' · ');
+    let carried = 0; for (const id of this.sel) { const u = this.world.get(id); if (u) carried += u.cargo.length; }
+    return Object.entries(counts).map(([k, n]) => `${n} ${UNITS[k].name.replace(' (super unit)', '')}`).join(' · ') + (counts.apc ? `  · ${carried} aboard` : '');
   }
 }
 
@@ -790,7 +845,8 @@ export const POWERS_TITLE = 'Commander powers';
 export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry', veh: 'vehicles', air: 'air' } as any)[x]).join(', ') : 'nothing';
 export function unitInfo(k: string) {
   const d = UNITS[k];
-  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast' : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s'
+    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 export function bldInfo(k: string) {

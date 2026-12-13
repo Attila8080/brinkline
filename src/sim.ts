@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, CAPTURE, CRATES } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -21,6 +21,8 @@ export type Command =
   | { t: 'research'; base: number; kind: 'salvage' }
   | { t: 'upgrade'; bld: number }
   | { t: 'power'; kind: PowerKind; x: number; y: number; dir: number }
+  | { t: 'load'; ids: number[]; apc: number } // infantry climb into one of your APCs
+  | { t: 'unload'; ids: number[] } // APCs let their passengers out
   | { t: 'surrender' };
 
 export interface Cmd { tick: number; player: number; c: Command }
@@ -31,9 +33,11 @@ export interface Ent {
   id: number; type: EntType; kind: string; owner: number;
   x: number; y: number; hp: number; maxHp: number; radius: number;
   // units
-  order: { t: 'idle' | 'move' | 'amove' | 'attack'; x: number; y: number; target: number };
+  order: { t: 'idle' | 'move' | 'amove' | 'attack' | 'load'; x: number; y: number; target: number };
   path: { x: number; y: number }[]; repath: number; anchorX: number; anchorY: number;
   cd: number; kills: number; vet: number; abilCd: number; buffT: number; fx: number; fy: number; // facing
+  cargo: Ent[]; // APC passengers (off the map while inside)
+  stunT: number; // ticks left stunned (engineers thrown out of a Command base): no moving, no orders, extra damage taken
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
@@ -43,6 +47,7 @@ export interface Ent {
   lastBy: number; // owner of the last thing that damaged it
   hitT: number; // tick it was last damaged
   sellT: number; // ticks left while being sold (0 = not selling)
+  breachBy: number; breachEnd: number; breachEng: number; // Command base: player whose engineer breached it, tick the breach times out, that engineer
 }
 
 export interface Player {
@@ -63,11 +68,13 @@ export interface PlayerStats {
   mastShare: number; // sum over seconds of (mast value held / total mast value)
   prodIdle: number; prodTotal: number; // production-building seconds idle / existing
   powers: number; cpEarned: number; // commander powers used, ★ earned
+  captures: number; // enemy buildings taken with engineers
 }
-export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0 });
+export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0, captures: 0 });
 
 export interface SimEvent {
-  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded';
+  t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
+    | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd';
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
 }
 
@@ -115,7 +122,7 @@ export class World {
   winReason = '';
   teams: number[] = []; // team per player; allies never shoot each other and share masts for the win
   surrendered = '';
-  crateTimer = 0;
+  crateTimer = 0; powerCrateT = 0; vehicleCrateT = 0;
   sandbox = false;
   incomeMul: number[] = []; // per player; AI difficulty handicap (1 = full income)
   zones: Zone[] = []; // commander powers on the map
@@ -156,9 +163,9 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], stunT: 0,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
-      capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0 };
+      capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
     return e;
   }
@@ -180,13 +187,13 @@ export class World {
     return e;
   }
 
-  spawnCrate() {
+  spawnCrate(kind: 'crate' | 'power' | 'vehicle' = 'crate') {
     const spots = this.map.crateSpots;
     for (let tries = 0; tries < 6; tries++) {
       const s = spots[this.rng.int(spots.length)];
       let free = true;
       for (const e of this.ents.values()) if (e.type === 'crate' && dist2(e, s) < 100 * 100) { free = false; break; }
-      if (free) { const c = this.newEnt('crate', 'crate', -1, s.x + this.rng.int(60) - 30, s.y + this.rng.int(60) - 30, 1, 10); c.value = RULES.crateValue; return; }
+      if (free) { const c = this.newEnt('crate', kind, -1, s.x + this.rng.int(60) - 30, s.y + this.rng.int(60) - 30, 1, kind === 'vehicle' ? 16 : 10); c.value = kind === 'crate' ? RULES.crateValue : 0; return; }
     }
   }
 
@@ -207,7 +214,7 @@ export class World {
     if (!pl || !pl.alive) return;
     const c = cmd.c;
     pl.stats.cmds++;
-    const own = (ids: number[]) => ids.map(i => this.get(i)).filter((e): e is Ent => !!e && e.type === 'unit' && e.owner === cmd.player);
+    const own = (ids: number[]) => ids.map(i => this.get(i)).filter((e): e is Ent => !!e && e.type === 'unit' && e.owner === cmd.player && e.stunT <= 0);
     switch (c.t) {
       case 'move': case 'amove': {
         const us = own(c.ids);
@@ -325,6 +332,15 @@ export class World {
         if (c.kind === 'flare') this.updateSight();
         break;
       }
+      case 'load': {
+        const apc = this.get(c.apc);
+        if (!apc || apc.type !== 'unit' || apc.kind !== 'apc' || apc.owner !== cmd.player) return;
+        for (const u of own(c.ids)) if (UNITS[u.kind].cls === 'inf') { u.order = { t: 'load', x: apc.x, y: apc.y, target: apc.id }; u.path = []; u.repath = 0; }
+        break;
+      }
+      case 'unload':
+        for (const u of own(c.ids)) if (u.kind === 'apc') this.unload(u);
+        break;
       case 'rally': {
         const base = this.get(c.base);
         if (!base || base.owner !== cmd.player) return;
@@ -373,6 +389,7 @@ export class World {
     const d = UNITS[u.kind];
     if (u.abilCd > 0) return;
     const a = d.ability;
+    if (a.kind === 'unload') { this.unload(u); return; }
     if (a.kind === 'grenade') {
       let best: Ent | null = null, bd = 220 * 220;
       for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && this.isEnemy(u.owner, e.owner) && !(e.type === 'unit' && UNITS[e.kind].cls === 'air')) {
@@ -417,6 +434,7 @@ export class World {
 
   hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1) {
     if (t.type === 'unit' && t.vet > 0) dmg = dmg / (1 + t.vet * RANKS.bonus); // rank armour
+    if (t.stunT > 0) dmg *= CAPTURE.stunDmgMul; // stunned: vulnerable
     if (t.hp <= 0) return;
     const dealt = Math.min(dmg, t.hp);
     t.hp -= dmg;
@@ -509,6 +527,11 @@ export class World {
       this.players[e.owner].stats.valueLost += v;
       if (e.lastBy >= 0 && e.lastBy !== e.owner) { this.players[e.lastBy].stats.valueKilled += v; this.addCp(e.lastBy, Math.min(v, 1000) * CP.perValue); }
     }
+    if (e.type === 'unit' && e.cargo.length) { // an APC goes: passengers bail out hurt, or go with it if their side is out
+      const ps = e.cargo; e.cargo = [];
+      if (died && this.players[e.owner]?.alive) { this.dropOff(e, ps); for (const p of ps) p.hp = Math.max(1, p.hp - p.maxHp * APC.ejectDmg); }
+      else for (const p of ps) this.removeEnt(p, died);
+    }
     if (e.type === 'unit') {
       const pl = this.players[e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
       if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls });
@@ -521,12 +544,70 @@ export class World {
       if (base && base.slots[e.slot] === e.id) base.slots[e.slot] = 0;
       for (const sid of e.slots) { const s = this.get(sid); if (s) { s.hp = 0; } }
       for (const s of this.ents.values()) if (s.type === 'site' && s.taken === e.id) s.taken = 0;
-      if (e.kind === 'hq' && pl) {
-        pl.alive = false;
-        for (const o of this.ents.values()) if (o.owner === e.owner && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
-        for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === e.owner) { t.owner = -1; t.capProg = 0; }
-      }
+      if (e.kind === 'hq' && pl && pl.hq === e.id) this.eliminate(e.owner); // a captured enemy base is just a base
     }
+  }
+
+  // a player's own Command base is gone (destroyed or captured): everything else of theirs goes too
+  eliminate(pid: number) {
+    const pl = this.players[pid]; if (!pl || !pl.alive) return;
+    pl.alive = false;
+    for (const o of this.ents.values()) if (o.owner === pid && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
+    for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === pid) { t.owner = -1; t.capProg = 0; }
+  }
+
+  // ---------- APC ----------
+  // put units back on the map behind the APC
+  dropOff(apc: Ent, ps: Ent[]) {
+    const bx = apc.x - apc.fx * (apc.radius + 24), by = apc.y - apc.fy * (apc.radius + 24);
+    const spots = this.formation(ps, bx, by);
+    ps.forEach((u, i) => {
+      u.x = spots[i].x; u.y = spots[i].y; u.fx = apc.fx; u.fy = apc.fy;
+      u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.path = []; u.anchorX = u.x; u.anchorY = u.y;
+      this.ents.set(u.id, u);
+    });
+  }
+  unload(apc: Ent) {
+    if (!apc.cargo.length) return;
+    const ps = apc.cargo; apc.cargo = [];
+    this.dropOff(apc, ps);
+    this.events.push({ t: 'unload', owner: apc.owner, x: apc.x, y: apc.y, x2: ps.length });
+  }
+
+  // ---------- engineer captures ----------
+  // an engineer has reached enemy building b
+  capture(eng: Ent, b: Ent) {
+    const p = eng.owner;
+    if (b.kind === 'hq') {
+      // thrown out and stunned either way; the second engineer of the side within the window takes the base
+      const dx = eng.x - b.x, dy = eng.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const out = this.grid.nearestOpen(b.x + (dx / d) * (b.radius + eng.radius + 26), b.y + (dy / d) * (b.radius + eng.radius + 26));
+      eng.x = out.x; eng.y = out.y; eng.path = []; eng.order = { t: 'idle', x: eng.x, y: eng.y, target: 0 }; eng.anchorX = eng.x; eng.anchorY = eng.y;
+      eng.stunT = CAPTURE.stun;
+      if (b.breachBy >= 0 && this.isAlly(b.breachBy, p) && this.tick < b.breachEnd && b.breachEng !== eng.id) { this.takeBld(b, p); return; }
+      b.breachBy = p; b.breachEnd = this.tick + CAPTURE.hqWindow; b.breachEng = eng.id;
+      this.events.push({ t: 'breach', owner: p, prev: b.owner, x: b.x, y: b.y });
+      return;
+    }
+    this.takeBld(b, p);
+    this.removeEnt(eng, false); // used up
+  }
+  takeBld(b: Ent, p: number, child = false) {
+    const prev = b.owner, pp = this.players[prev];
+    if (pp) {
+      for (const k of b.queue) { pp.supply += UNITS[k].s; pp.power += UNITS[k].p; pp.pop -= UNITS[k].pop; } // their queue: refunded to them
+      if (b.upProg > 0) { const nx = this.nextLevel(b); if (nx) { pp.supply += nx.s; pp.power += nx.p; } }
+    }
+    b.queue = []; b.prodT = 0; b.upProg = 0; b.sellT = 0; b.breachBy = -1;
+    b.owner = p; b.lastBy = -1;
+    if (b.slots.length) { b.rallyX = b.x + (this.map.w / 2 > b.x ? 160 : -160); b.rallyY = b.y; }
+    for (const sid of b.slots) { const s = this.get(sid); if (s && s.owner === prev) this.takeBld(s, p, true); } // a base comes with what is built on it
+    if (child) return;
+    const v = b.kind === 'hq' ? 1000 : BLDS[b.kind].s + BLDS[b.kind].p;
+    const st = this.players[p].stats; st.captures++; st.valueKilled += v; if (pp) pp.stats.valueLost += v;
+    this.addCp(p, Math.min(v, 1000) * CP.perValue);
+    this.events.push({ t: 'captured', owner: p, prev, x: b.x, y: b.y, kind: b.kind });
+    if (b.kind === 'hq' && pp && pp.hq === b.id) this.eliminate(prev); // their main base is taken: they are out
   }
 
   // ---------- main step ----------
@@ -535,7 +616,7 @@ export class World {
     for (const c of cmds) this.apply(c);
     if (this.winner >= 0) { this.tick++; return; }
 
-    const units: Ent[] = [], blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
+    let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
     for (const e of this.ents.values()) {
       if (e.type === 'unit') units.push(e); else if (e.type === 'bld') blds.push(e);
       else if (e.type === 'tower') towers.push(e); else if (e.type === 'crate') crates.push(e);
@@ -559,6 +640,9 @@ export class World {
     // buildings: construction, production, guns
     for (const b of blds) {
       const d = BLDS[b.kind];
+      if (b.breachBy >= 0 && (this.tick >= b.breachEnd || !this.players[b.breachBy].alive)) {
+        this.events.push({ t: 'breachEnd', owner: b.breachBy, prev: b.owner, x: b.x, y: b.y }); b.breachBy = -1;
+      }
       if (b.sellT > 0) { // being taken apart: no production, no gun; refund at the end
         b.sellT--;
         if (b.sellT === 0) {
@@ -621,6 +705,7 @@ export class World {
       if (u.cd > 0) u.cd--;
       if (u.abilCd > 0) u.abilCd--;
       if (u.buffT > 0) u.buffT--;
+      if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
       let speed = d.speed / TICK_HZ;
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
 
@@ -630,11 +715,29 @@ export class World {
       }
 
       const o = u.order;
+      if (o.t === 'load') { // walk up to the APC and climb in
+        const apc = this.get(o.target);
+        if (!apc || apc.owner !== u.owner || apc.hp <= 0 || apc.cargo.length >= APC.seats) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; u.path = []; continue; }
+        const rr = apc.radius + u.radius + APC.boardRange;
+        if (dist2(u, apc) <= rr * rr) {
+          this.ents.delete(u.id); u.path = []; u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.buffT = 0;
+          apc.cargo.push(u);
+          this.events.push({ t: 'load', owner: u.owner, x: apc.x, y: apc.y, x2: apc.cargo.length });
+        } else this.chase(u, apc, speed, false);
+        continue;
+      }
       let tgt: Ent | null = null;
       if (o.t === 'attack') {
         const t = this.get(o.target);
         if (t && t.hp > 0 && this.isEnemy(u.owner, t.owner)) tgt = t;
         else { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; u.path = []; }
+      }
+      if (tgt && u.kind === 'engineer' && tgt.type === 'bld') { // engineer sent at an enemy building: get in and take it
+        const rr = tgt.radius + u.radius + CAPTURE.reach;
+        if (!tgt.built) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; u.path = []; }
+        else if (dist2(u, tgt) <= rr * rr) this.capture(u, tgt);
+        else this.chase(u, tgt, speed, false);
+        continue;
       }
       if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, d.range + 70, d);
 
@@ -662,6 +765,7 @@ export class World {
       }
     }
 
+    units = units.filter(u => this.ents.has(u.id)); // not the ones that climbed into an APC or were used up
     this.separate(units, blds);
 
     // crates
@@ -670,14 +774,30 @@ export class World {
         if (UNITS[u.kind].cls === 'air' || u.hp <= 0) continue;
         const r = RULES.crateRadius + u.radius;
         if (dist2(u, c) <= r * r) {
-          const pl = this.players[u.owner]; pl.supply += c.value; pl.stats.crates++; pl.stats.supplyEarned += c.value;
-          this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y, x2: c.value });
+          const pl = this.players[u.owner]; pl.stats.crates++;
+          if (c.kind === 'power') { // red crate: 25, 50 or 75 power
+            const v = CRATES.power.values[this.rng.int(CRATES.power.values.length)];
+            pl.power += v;
+            this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y, x2: v, kind: 'power' });
+          } else if (c.kind === 'vehicle') { // big blue crate: a random vehicle rolls out
+            const k = CRATES.vehicle.kinds[this.rng.int(CRATES.vehicle.kinds.length)];
+            const nu = this.spawnUnit(k, u.owner, c.x, c.y); pl.pop += UNITS[k].pop;
+            nu.order = { t: 'idle', x: nu.x, y: nu.y, target: 0 }; nu.anchorX = nu.x; nu.anchorY = nu.y;
+            this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y, kind: 'vehicle', cls: k });
+          } else {
+            pl.supply += c.value; pl.stats.supplyEarned += c.value;
+            this.events.push({ t: 'crate', owner: u.owner, x: c.x, y: c.y, x2: c.value });
+          }
           this.ents.delete(c.id); break;
         }
       }
     }
     this.crateTimer++;
     if (this.crateTimer >= RULES.crateEvery) { this.crateTimer = 0; if (crates.filter(c => c.kind === 'crate').length < RULES.crateMax) this.spawnCrate(); }
+    this.powerCrateT++;
+    if (this.powerCrateT >= CRATES.power.every) { this.powerCrateT = 0; if (crates.filter(c => c.kind === 'power').length < CRATES.power.max) this.spawnCrate('power'); }
+    this.vehicleCrateT++;
+    if (this.vehicleCrateT >= CRATES.vehicle.every) { this.vehicleCrateT = 0; if (crates.filter(c => c.kind === 'vehicle').length < CRATES.vehicle.max) this.spawnCrate('vehicle'); }
 
     // commander powers
     if (this.zones.length) this.powerStep();
@@ -738,7 +858,7 @@ export class World {
     const present: number[] = this.players.map(() => 0);
     for (const u of units) {
       const d = UNITS[u.kind];
-      if (d.capMul <= 0 || u.hp <= 0) continue;
+      if (d.capMul <= 0 || u.hp <= 0 || u.stunT > 0) continue;
       if (dist2(u, t) <= (r + u.radius) * (r + u.radius)) present[u.owner] = Math.max(present[u.owner], d.capMul);
     }
     const who = present.map((v, i) => (v > 0 ? i : -1)).filter(i => i >= 0);
@@ -803,7 +923,7 @@ export class World {
     const aliveTeams = [...new Set(alive.map(p => this.teams[p.id]))];
     if (aliveTeams.length === 1 && this.players.length > 1) {
       this.winTeam = aliveTeams[0];
-      this.winReason = this.surrendered && new Set(this.teams).size === 2 ? `${this.surrendered} surrendered` : 'All enemy command bases destroyed';
+      this.winReason = this.surrendered && new Set(this.teams).size === 2 ? `${this.surrendered} surrendered` : 'All enemy command bases destroyed or captured';
     }
     if (aliveTeams.length === 0 && this.players.length > 1) { this.winTeam = this.teams[0]; this.winReason = 'Draw'; } // cannot normally happen
     const need = Math.ceil(towers.length * RULES.scoreWinShare);
@@ -953,7 +1073,10 @@ export class World {
     let h = 2166136261 >>> 0;
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
-    for (const e of this.ents.values()) { mix(e.id); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); }
+    for (const e of this.ents.values()) {
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd);
+      for (const p of e.cargo) { mix(p.id); mix(p.hp); }
+    }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); }
     for (const z of this.zones) { mix(z.id); mix(z.x); mix(z.y); mix(z.n); }
     return h >>> 0;

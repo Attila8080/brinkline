@@ -5,7 +5,7 @@
 
 import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent, Zone } from './sim';
-import { UNITS, BLDS, RULES, TEAM_COLORS, POWERS, STRIKE, DIR8 } from './data';
+import { UNITS, BLDS, RULES, TEAM_COLORS, POWERS, STRIKE, DIR8, APC, CAPTURE } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
@@ -140,6 +140,14 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
       upright(ctx, b.x, b.y, H);
       if (b.lvl > 1) pill(ctx, b.x - b.radius - 10, b.y - (ISO ? b.radius * 0.5 : b.radius), 'L' + b.lvl, '#ffe066');
     }
+    if (b.breachBy >= 0 && g.seesEnt(b)) { // breached Command base: red ring runs down until the breach times out
+      ground(ctx);
+      const k = Math.max(0, (b.breachEnd - g.world.tick) / CAPTURE.hqWindow);
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ff4a3a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+      upright(ctx, b.x, b.y, H);
+      upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 30 : b.radius + 36), `BREACHED ${Math.ceil((b.breachEnd - g.world.tick) / 20)}s`, '#ff7a6a');
+    }
     upright(ctx, b.x, b.y, H);
     if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
   }
@@ -150,6 +158,21 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
     upright(ctx, p.x, p.y, unitH(u));
     if (u.hp < u.maxHp || g.sel.has(u.id)) hpBar(ctx, p.x, p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), Math.max(22, r * 2), u, u.owner);
     ground(ctx);
+    if (u.kind === 'apc' && g.world.isAlly(g.me, u.owner)) { // seats: filled = someone aboard
+      upright(ctx, p.x, p.y, unitH(u));
+      const y0 = p.y + (ISO ? r * 0.7 + 6 : r + 8);
+      for (let i = 0; i < APC.seats; i++) {
+        ctx.fillStyle = i < u.cargo.length ? '#9fffb0' : 'rgba(0,0,0,0.45)'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(p.x + (i - 1) * 8 + 6, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ground(ctx);
+    }
+    if (u.stunT > 0) { // dazed: little stars circling over its head
+      upright(ctx, p.x, p.y, unitH(u));
+      ctx.fillStyle = '#ffe066';
+      for (let i = 0; i < 3; i++) { const a = time * 4 + (i * Math.PI * 2) / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 10, p.y - r - 8 + Math.sin(a) * 3, 2.4, 0, Math.PI * 2); ctx.fill(); }
+      ground(ctx);
+    }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
   }
 
@@ -276,6 +299,7 @@ function tinted(col: string) {
 }
 
 function drawCrate(ctx: CanvasRenderingContext2D, c: Ent) {
+  if (c.kind === 'power' || c.kind === 'vehicle') { drawBonusCrate(ctx, c); return; }
   if (c.kind === 'drop') { ctx.save(); ctx.translate(c.x, c.y); ctx.scale(1.5, 1.5); ctx.translate(-c.x, -c.y); drawCrate1(ctx, c); ctx.restore(); return; }
   drawCrate1(ctx, c);
 }
@@ -289,6 +313,32 @@ function drawCrate1(ctx: CanvasRenderingContext2D, c: Ent) {
   ctx.fillStyle = '#a08c4c'; roundRect(ctx, c.x - 9, c.y - 9, 18, 18, 2); ctx.fill();
   ctx.fillStyle = '#e1b640'; ctx.fillRect(c.x - 11, c.y - 2, 22, 4); ctx.fillRect(c.x - 2, c.y - 11, 4, 22);
   ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.5; roundRect(ctx, c.x - 11, c.y - 11, 22, 22, 3); ctx.stroke();
+}
+
+// red power crate with a lightning bolt; big blue vehicle crate with a white star
+function drawBonusCrate(ctx: CanvasRenderingContext2D, c: Ent) {
+  const power = c.kind === 'power', h = power ? 11 : 17; // half size
+  const glow = power ? '#ff4a3a' : '#3d9bff';
+  const bob = Math.sin(time * 2.5 + c.id) * 0.5 + 0.5;
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 + bob * 0.25;
+  ctx.drawImage(tinted(glow), c.x - h * 2.4, c.y - h * 2.4, h * 4.8, h * 4.8); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = PAL.shadow; ctx.fillRect(c.x - h + 4, c.y - h + 5, h * 2, h * 2);
+  ctx.fillStyle = power ? '#8e1f17' : '#1b4f9a'; roundRect(ctx, c.x - h, c.y - h, h * 2, h * 2, 3); ctx.fill();
+  ctx.fillStyle = power ? '#d8392b' : '#2f7fe0'; roundRect(ctx, c.x - h + 2, c.y - h + 2, h * 2 - 4, h * 2 - 4, 2); ctx.fill();
+  ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.5; roundRect(ctx, c.x - h, c.y - h, h * 2, h * 2, 3); ctx.stroke();
+  if (power) { // lightning bolt
+    const k = h / 11;
+    ctx.fillStyle = '#ffe14a'; ctx.strokeStyle = '#5a1a10'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(c.x + 2 * k, c.y - 9 * k); ctx.lineTo(c.x - 5 * k, c.y + 1 * k); ctx.lineTo(c.x - 0.5 * k, c.y + 1 * k);
+    ctx.lineTo(c.x - 2.5 * k, c.y + 9 * k); ctx.lineTo(c.x + 5 * k, c.y - 1.5 * k); ctx.lineTo(c.x + 0.5 * k, c.y - 1.5 * k); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  } else { // straps and a star
+    ctx.fillStyle = '#9cc8ff'; ctx.fillRect(c.x - h, c.y - 2, h * 2, 4); ctx.fillRect(c.x - 2, c.y - h, 4, h * 2);
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#123a73'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? 3.6 : 8.5; ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
 }
 
 // ---------- buildings ----------
@@ -498,6 +548,20 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.light; ctx.fillRect(-r * 0.85, -r * 0.5, r * 0.85, r * 0.12);
       ctx.restore(); gun(ctx, x - Math.cos(ang) * r * 0.35, y - Math.sin(ang) * r * 0.35, r * 0.42, v.tur, v.recoil, p, 1); return;
     }
+    case 'apc': {
+      // six wheels, a long boxy hull with a rear ramp, a team stripe and a small machine-gun turret
+      ctx.fillStyle = p.tread;
+      for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.22, s * r * 0.66 - r * 0.15, r * 0.44, r * 0.3, 2); ctx.fill(); }
+      ctx.fillStyle = p.dark; roundRect(ctx, -r * 1.05, -r * 0.58, r * 2.1, r * 1.16, 4); ctx.fill();
+      ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = p.hull; ctx.beginPath();
+      ctx.moveTo(r * 1.0, -r * 0.3); ctx.lineTo(r * 1.0, r * 0.3); ctx.lineTo(r * 0.7, r * 0.5); ctx.lineTo(-r * 0.95, r * 0.5); ctx.lineTo(-r * 0.95, -r * 0.5); ctx.lineTo(r * 0.7, -r * 0.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = p.light; ctx.fillRect(-r * 1.02, -r * 0.42, r * 0.22, r * 0.84); // rear ramp
+      ctx.fillStyle = p.team; ctx.fillRect(-r * 0.7, -r * 0.5, r * 1.3, r * 0.13); ctx.fillRect(-r * 0.7, r * 0.37, r * 1.3, r * 0.13);
+      ctx.fillStyle = p.glass; ctx.fillRect(r * 0.72, -r * 0.3, r * 0.12, r * 0.6);
+      ctx.fillStyle = p.metal; for (const hx of [-0.5, -0.1]) { ctx.beginPath(); ctx.arc(hx * r, 0, r * 0.13, 0, Math.PI * 2); ctx.fill(); } // roof hatches
+      ctx.restore(); gun(ctx, x + Math.cos(ang) * r * 0.35, y + Math.sin(ang) * r * 0.35, r * 0.3, v.tur, v.recoil, p, 1); return;
+    }
     case 'tank': case 'warden': {
       const big = u.kind === 'warden';
       const tw = r * (big ? 0.36 : 0.4), tl = r * (big ? 1.0 : 1.05), ty = r * (big ? 0.72 : 0.62);
@@ -643,7 +707,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     if (e.type === 'bld' && !V.bldView(e)) continue;
     const x = e.x * s, y = e.y * s;
     if (e.type === 'tower') { ctx.fillStyle = e.owner >= 0 ? TEAM_COLORS[e.owner] : '#eee'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
-    else if (e.type === 'crate') { ctx.fillStyle = '#ffd34a'; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    else if (e.type === 'crate') { ctx.fillStyle = e.kind === 'power' ? '#ff4a3a' : e.kind === 'vehicle' ? '#3d9bff' : '#ffd34a'; const k = e.kind === 'vehicle' ? 2.5 : 1.5; ctx.fillRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'site' && !e.taken) { ctx.strokeStyle = '#e8c440'; ctx.lineWidth = 2; ctx.strokeRect(x - 4, y - 4, 8, 8); ctx.fillStyle = 'rgba(232,196,64,0.35)'; ctx.fillRect(x - 4, y - 4, 8, 8); }
     else if (e.type === 'bld') { ctx.fillStyle = TEAM_COLORS[e.owner]; const k = e.kind === 'hq' ? 5 : 3; ctx.fillRect(x - k, y - k, k * 2, k * 2); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'unit') { ctx.fillStyle = TEAM_COLORS[e.owner]; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
@@ -790,7 +854,11 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   type Item = { d: number; f: () => void };
   const items: Item[] = [];
   for (const t of towers) items.push({ d: depth(t.x, t.y), f: () => drawTowerIso(ctx, t) });
-  for (const c of crates) items.push({ d: depth(c.x, c.y), f: () => { walls(ctx, rectPts(c.x - 11, c.y - 11, 22, 22), 9, '#7a6a3a', '#5a4c28'); ground(ctx, 9); drawCrate(ctx, c); } });
+  for (const c of crates) items.push({ d: depth(c.x, c.y), f: () => {
+    const h = c.kind === 'vehicle' ? 17 : 11, H = c.kind === 'vehicle' ? 14 : 9;
+    const [lit, dark] = c.kind === 'power' ? ['#b52a1f', '#7a1a12'] : c.kind === 'vehicle' ? ['#2a6cc4', '#17427e'] : ['#7a6a3a', '#5a4c28'];
+    walls(ctx, rectPts(c.x - h, c.y - h, h * 2, h * 2), H, lit, dark); ground(ctx, H); drawCrate(ctx, c);
+  } });
   for (const b of blds) items.push({ d: depth(b.x, b.y), f: () => drawBldIso(ctx, b) });
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: depth(p.x, p.y), f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
   items.sort((a, b) => a.d - b.d);
