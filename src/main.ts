@@ -5,7 +5,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap } from './map';
@@ -102,6 +102,7 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
   game = g; match = m; reportShown = '';
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
+  if (!g) document.body.classList.remove('has-score');
   if (g) {
     g.view = { w: window.innerWidth, h: window.innerHeight };
     g.cam.zoom = g.defaultZoom(); g.clampCam();
@@ -115,7 +116,7 @@ function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed)));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, win: level === 'passive' ? 'destroy' : soloWin }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -141,21 +142,37 @@ const soloMapFor = (n: number) => soloMaps[n] || 'random';
 const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky' };
 const curN = () => (soloMode === 'sandbox' ? 2 : +soloPlayers);
 registerDropdown('players', { get: () => soloPlayers, set: v => { soloPlayers = v; store('brinkline.players', v); refreshDropdowns(); startLabels(); },
-  opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'free-for-all, two AI'], ['4', '4 players', 'free-for-all, three AI']] });
+  opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'you and two AI'], ['4', '4 players', 'you and three AI']] });
 registerDropdown('map', { get: () => soloMapFor(curN()), set: v => { soloMaps[curN()] = v; store('brinkline.map' + curN(), v); startLabels(); },
   opts: () => [['random', 'Random', 'any ' + curN() + '-player map'], ...mapsFor(curN()).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
+// teams (vs AI with 3-4 players), your colour and how the match is won, remembered per device
+const TEAM_KEYS = Object.keys(TEAM_PRESETS) as TeamsKey[];
+const soloTeams: Record<string, string> = { 3: recall('brinkline.teams3', 'ffa', TEAM_KEYS), 4: recall('brinkline.teams4', 'ffa', TEAM_KEYS) };
+const soloTeamsFor = (n: number) => (TEAM_PRESETS[soloTeams[n] as TeamsKey]?.n.includes(n) ? soloTeams[n] as TeamsKey : 'ffa');
+const TEAM_SUB: Record<TeamsKey, string> = { ffa: 'everyone for themselves', '2v2': 'you + 1 AI ally vs 2 AI', '1v2': 'you alone vs 2 allied AI', '2v1': 'you + 1 AI ally vs 1 AI', '1v3': 'you alone vs 3 allied AI', '3v1': 'you + 2 AI allies vs 1 AI' };
+registerDropdown('teams', { get: () => soloTeamsFor(curN()), set: v => { soloTeams[curN()] = v; store('brinkline.teams' + curN(), v); startLabels(); },
+  opts: () => TEAM_KEYS.filter(k => TEAM_PRESETS[k].n.includes(curN())).map(k => [k, TEAM_PRESETS[k].name, TEAM_SUB[k]]) });
+let soloColor = recall('brinkline.color', '0', ['0', '1', '2', '3']);
+registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; store('brinkline.color', v); startLabels(); },
+  opts: () => COLOR_NAMES.map((c, i) => [String(i), c, 'allies share it'] as [string, string, string]) });
+let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
+registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey; store('brinkline.win', v); startLabels(); },
+  opts: () => WIN_KEYS.map(k => [k, WIN_MODES[k].name, WIN_MODES[k].info]) });
 registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
   opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
 function startLabels() {
   const online = soloMode === 'online';
   $('#row-diff').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
+  $('#row-color').style.display = online ? 'none' : '';
+  $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
   const mp = soloMapFor(curN()), mapName = mp === 'random' ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map';
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
-  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `vs ${+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : ''}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${mapName} · ${sp} speed`;
+  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
 }
 $('#b-go').addEventListener('click', () => {
   if (soloMode === 'online') $('#b-online').click();
@@ -230,14 +247,10 @@ function hud() {
   $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
   const nt = TIERS[pl.tier + 1];
   setText($('#r-tier'), pl.tier >= 3 ? 'T3 max' : pl.tierProg ? `T${pl.tier} → T${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : `T${pl.tier} → T${pl.tier + 1}: ${nt!.s}${nt!.p ? ' · ' + nt!.p + '⚡' : ''}`);
-  const total = g.world.map.towers.length, need = Math.ceil(total * RULES.scoreWinShare);
-  const foe = g.world.players.filter(p => p.alive && g.world.isEnemy(g.me, p.id)).sort((a, b) => b.holdT - a.holdT)[0];
-  let mast = `${pl.towers}/${total}`;
-  if (pl.holdT > 0) mast += ` · ${g.world.players.length > 2 && g.setup.mode === '2v2' ? 'team ' : ''}win in ${Math.ceil((RULES.scoreWinTicks - pl.holdT) / g.hz)}s`;
-  else if (foe && foe.holdT > 0) mast += ` · ${g.world.players.length > 2 ? foe.name : 'enemy'} wins in ${Math.ceil((RULES.scoreWinTicks - foe.holdT) / g.hz)}s`;
-  setText($('#r-mast'), mast);
-  $('#c-mast').classList.toggle('warn', !!foe && foe.holdT > 0);
-  $('#c-mast').title = `Hold ${need} of ${total} masts for ${RULES.scoreWinTicks / TICK_HZ / 60} minutes of game time to win`;
+  const total = g.world.map.towers.length;
+  setText($('#r-mast'), `${pl.towers}/${total}`);
+  $('#c-mast').title = 'Signal masts held. Tap one of yours to fit a laser.';
+  scoreBar(g);
 
   // online: who we are waiting for, desyncs, lost connection
   let net = '';
@@ -248,8 +261,10 @@ function hud() {
     else if (stallFor > 0.6 && s.stalledOn.length) net = `Waiting for ${s.stalledOn.map(p => g.nameOf(p)).join(', ')}…`;
   }
   setText($('#netbar'), net); $('#netbar').classList.toggle('show', !!net);
-  const t = Math.floor(g.world.tick / g.hz); // real time
-  setText($('#clock'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${g.speed < 1 ? ' · slow' : g.speed > 1 ? ' · fast' : ''}`);
+  const lim = g.world.timeLimit;
+  const t = Math.floor((lim ? Math.max(0, lim - g.world.tick) : g.world.tick) / g.hz); // real time (counts down in timed modes)
+  setText($('#clock'), `${lim ? '⏱ ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${g.speed < 1 ? ' · slow' : g.speed > 1 ? ' · fast' : ''}`);
+  $('#clock').parentElement!.classList.toggle('warn', !!lim && t < 60);
 
   // toasts
   const now = performance.now();
@@ -278,6 +293,41 @@ function hud() {
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
   else if (g.eliminated && !g.over && !reportShown) { reportShown = 'elim'; gameOver(g); }
+}
+
+// Top score / Capture the flag: running totals per side and a tug-of-war bar in the sides' colours
+let sbKey = '';
+function scoreBar(g: Game) {
+  const w = g.world, m = WIN_MODES[g.win], box = $('#scorebar');
+  box.classList.toggle('show', m.kind !== 'destroy');
+  document.body.classList.toggle('has-score', m.kind !== 'destroy');
+  if (m.kind !== 'destroy') { // sit just under the resource chips, however many rows they wrap to; toasts go below it
+    const top = Math.ceil($('#top').getBoundingClientRect().bottom) + 4;
+    if (box.style.top !== top + 'px') box.style.top = top + 'px';
+    document.body.style.setProperty('--sbb', top + box.offsetHeight + 6 + 'px');
+  }
+  if (m.kind === 'destroy' || w.tick % 10 !== 0 && sbKey) return;
+  const teams = [...new Set(w.teams)];
+  const val = (t: number) => Math.floor(m.kind === 'ctf' ? w.teamPts(t) : w.teamScore(t));
+  const rows = teams.map(t => ({ t, v: val(t), out: !w.players.some(p => p.alive && w.teams[p.id] === t), col: PCOL[w.players.find(p => w.teams[p.id] === t)!.id],
+    name: w.players.filter(p => w.teams[p.id] === t).map(p => p.name).join(' + '), me: w.teams[g.me] === t }));
+  const key = rows.map(r => r.v + (r.out ? 'x' : '')).join(',');
+  if (key === sbKey) return; sbKey = key;
+  const sum = rows.reduce((a, r) => a + (r.out ? 0 : r.v), 0);
+  const best = Math.max(...rows.filter(r => !r.out).map(r => r.v));
+  const bar = $('#sb-bar'); bar.innerHTML = '';
+  for (const r of rows) {
+    if (r.out) continue;
+    const seg = el('i'); seg.style.background = r.col; seg.style.flexGrow = String(sum > 0 ? Math.max(0.04, r.v / sum) : 1);
+    if (r.v === best && sum > 0) seg.className = 'lead';
+    bar.appendChild(seg);
+  }
+  const nums = $('#sb-nums'); nums.innerHTML = '';
+  for (const r of rows) {
+    const s = el('span', r.out ? 'out' : r.me ? 'me' : ''); const d = el('i', 'dot'); d.style.background = r.col;
+    s.title = r.name; s.append(d, document.createTextNode(String(r.v))); nums.appendChild(s);
+  }
+  setText($('#sb-title'), m.kind === 'ctf' ? 'Possession points' : 'Score');
 }
 
 function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
@@ -339,8 +389,8 @@ function gameOver(g: Game) {
     t.appendChild(hr);
     for (const p of w.players) {
       const r = reps[p.id]; const tr = el('tr', p.id === g.me ? 'me' : '');
-      const nm = el('td'); const dot = el('i', 'dot'); dot.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${TEAM_COLORS[p.id]}`;
-      nm.append(dot, document.createTextNode(p.name + (p.id === g.me ? ' (you)' : '') + (g.setup.mode === '2v2' ? ` · team ${w.teams[p.id] ? 'B' : 'A'}` : '') + (g.session.dropAt.has(p.id) ? ' · left' : '')));
+      const nm = el('td'); const dot = el('i', 'dot'); dot.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${PCOL[p.id]}`;
+      nm.append(dot, document.createTextNode(p.name + (p.id === g.me ? ' (you)' : '') + (new Set(w.teams).size < w.players.length ? ` · ${COLOR_NAMES[g.setup.colors?.[p.id] ?? w.teams[p.id]] || 'team'} team` : '') + (g.session.dropAt.has(p.id) ? ' · left' : '')));
       tr.append(nm, el('td', '', w.winTeam >= 0 ? (w.teamWon(p.id) ? 'Won' : 'Lost') : p.alive ? 'Playing' : 'Out'), el('td', '', DEVICE_NAMES[r.device] || '?'), el('td', 'g' + r.absGrade[0], r.absGrade), el('td', '', String(Math.round(r.apm))));
       t.appendChild(tr);
     }
