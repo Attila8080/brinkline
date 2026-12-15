@@ -6,9 +6,13 @@ import { mapsFor } from './map';
 import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
+import { FriendsUi } from './friends-ui';
+import { FC_LEN, KEY_LEN, fmtFc } from './friends';
 
 export interface UiHost {
   show(id: string | null): void;
+  current(): string | null;   // the open menu screen, null while playing
+  toast(text: string): void;  // a short note on the battlefield (shown only during a match)
   setGame(g: Game | null, m: OnlineMatch | null): void;
   refocus(): void;
   prevMode(): Game['mode'];
@@ -25,6 +29,11 @@ export class OnlineUi {
   code = '';
   armedKick = -1; armedAt = 0;
   welcomed = false;
+  friends: FriendsUi | null = null;
+  pick: 'room' | 'friend' | 'restore' = 'room'; // what the letter picker is for
+  pickBack = '#online';
+
+  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' ? FC_LEN : KEY_LEN; }
 
   constructor(public host: UiHost) {
     const url = relayUrl(location.search);
@@ -37,7 +46,7 @@ export class OnlineUi {
     }
     const name = $<HTMLInputElement>('#on-name');
     name.value = this.savedName();
-    name.addEventListener('change', () => this.saveName(name.value));
+    name.addEventListener('change', () => this.friends?.fc.rename(this.saveName(name.value)));
     name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
     $('#b-online').addEventListener('click', () => this.open());
     $('#b-on-back').addEventListener('click', () => host.show('#start'));
@@ -45,7 +54,7 @@ export class OnlineUi {
     $('#b-join').addEventListener('click', () => this.openJoin(''));
     $('#b-del').addEventListener('click', () => { this.code = this.code.slice(0, -1); this.renderCode(); });
     $('#b-join-go').addEventListener('click', () => this.joinCode());
-    $('#b-join-back').addEventListener('click', () => host.show('#online'));
+    $('#b-join-back').addEventListener('click', () => host.show(this.pickBack));
     $('#b-speed').addEventListener('click', () => { if (this.lobby && this.isHost) { const ks = Object.keys(SPEEDS) as SpeedKey[]; this.lobby.speed = ks[(ks.indexOf(this.lobby.speed || 'normal') + 1) % ks.length]; this.pushLobby(); } });
     $('#b-map').addEventListener('click', () => {
       if (!this.lobby || !this.isHost) return;
@@ -72,6 +81,7 @@ export class OnlineUi {
     // a shared link like ...?room=ABCDE opens the join screen with the code filled in
     const room = cleanCode(new URLSearchParams(location.search).get('room') || '');
     if (room.length === CODE_LEN && url) setTimeout(() => this.openJoin(room), 0);
+    if (url) this.friends = new FriendsUi(this, url);
   }
 
   get isHost() { return !!this.client && this.client.isHost; }
@@ -80,41 +90,71 @@ export class OnlineUi {
 
   open() { this.host.show('#online'); }
 
-  openJoin(code: string) {
-    this.code = cleanCode(code); this.renderCode(); $('#join-err').textContent = '';
+  openJoin(code: string) { this.openPicker('room', code); }
+  // one letter picker for room codes (5), friend codes (6) and backup codes (20)
+  openPicker(kind: OnlineUi['pick'], code = '') {
+    this.pick = kind;
+    this.pickBack = kind === 'restore' ? '#me' : '#online';
+    this.code = cleanCode(code).slice(0, this.pickLen);
+    $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : 'Use a backup code';
+    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
+    $('#b-join-go').textContent = kind === 'room' ? 'Join' : kind === 'friend' ? 'Send request' : 'Restore';
+    const boxes = $('#code-boxes'); boxes.innerHTML = ''; boxes.classList.toggle('long', this.pickLen > 6);
+    for (let i = 0; i < this.pickLen; i++) boxes.appendChild(document.createElement('i'));
+    this.renderCode(); $('#join-err').textContent = '';
     this.host.show('#join');
   }
-  typeLetter(ch: string) { if (this.code.length < CODE_LEN) { this.code += ch; this.renderCode(); } }
+  typeLetter(ch: string) { if (this.code.length < this.pickLen) { this.code += ch; this.renderCode(); } }
   renderCode() {
     const boxes = [...document.querySelectorAll<HTMLElement>('#code-boxes i')];
     boxes.forEach((b, i) => { b.textContent = this.code[i] || ''; b.classList.toggle('cur', i === this.code.length); });
   }
   joinCode() {
-    if (this.code.length !== CODE_LEN) { $('#join-err').textContent = `The code has ${CODE_LEN} letters`; return; }
-    this.connect({ code: this.code });
+    if (this.code.length !== this.pickLen) { $('#join-err').textContent = `The code has ${this.pickLen} letters`; return; }
+    const f = this.friends;
+    if (this.pick === 'room') this.connect({ code: this.code });
+    else if (this.pick === 'friend' && f) {
+      if (f.fc.add(this.code)) { f.note(`Friend request sent to ${fmtFc(this.code)}`); this.host.show('#online'); }
+      else $('#join-err').textContent = 'Not connected to the friends list right now: try again in a moment';
+    } else if (this.pick === 'restore' && f) { f.fc.restore(this.code); f.note('Restoring…'); this.host.show('#me'); }
   }
+  // B / Escape on the online screens; true when handled here
+  back(): boolean {
+    const cur = this.host.current();
+    if (cur === '#join') { this.host.show(this.pickBack); return true; }
+    if (cur === '#friend' || cur === '#me') { this.host.show('#online'); return true; }
+    if (cur === '#invite') { this.host.show('#lobby'); return true; }
+    if (cur === '#incoming') { this.friends?.answer(false); return true; }
+    return false;
+  }
+  // Y on a controller
+  alt() { if (this.host.current() === '#lobby') this.friends?.openInvite(); }
 
   // keys while a menu is open: typing a code on the join screen; the name box types normally
   menuKey(e: KeyboardEvent): boolean {
     if (document.activeElement === $('#on-name')) return e.key !== 'Escape';
+    if (this.host.current() === '#lobby' && e.key.toLowerCase() === 'i') { this.alt(); e.preventDefault(); return true; }
     if (!$('#join').classList.contains('show')) return false;
     const k = e.key.toUpperCase();
     if (k.length === 1 && CODE_ALPHABET.includes(k)) { this.typeLetter(k); e.preventDefault(); return true; }
     if (e.key === 'Backspace') { this.code = this.code.slice(0, -1); this.renderCode(); e.preventDefault(); return true; }
     if (e.key === 'Enter') { this.joinCode(); e.preventDefault(); return true; }
-    if (e.key === 'Escape') { this.host.show('#online'); return true; }
+    if (e.key === 'Escape') { this.host.show(this.pickBack); return true; }
     return false;
   }
 
-  connect(p: { create?: boolean; code?: string }) {
+  async connect(p: { create?: boolean; code?: string }) {
     const url = relayUrl(location.search); if (!url) return;
     this.leave();
     const name = this.saveName($<HTMLInputElement>('#on-name').value);
     const c = new RelayClient(url);
     this.client = c; this.welcomed = false;
     c.onEvent = e => { if (this.client === c) this.onNet(e); };
-    c.open({ ...p, name });
     this.message('Connecting', p.create ? 'Making a room…' : `Looking for room ${p.code}…`, false);
+    // a one-use ticket from the friends hub lets friends in the room see a verified tick beside our name
+    const t = this.friends ? await this.friends.fc.ticket() : '';
+    if (this.client !== c) return;
+    c.open({ ...p, name, t });
   }
 
   leave() {
@@ -202,7 +242,7 @@ export class OnlineUi {
     if (!c) return;
     $('#lb-code').textContent = c.code;
     const link = location.origin + location.pathname + '?room=' + c.code;
-    $('#lb-share').textContent = `Friends join with code ${c.code} (Play online → Join with code), or open ${link}`;
+    $('#lb-share').textContent = (this.friends ? 'Press Invite friends, or share the code: ' : '') + `friends join with code ${c.code} (Play online → Join with code), or open ${link}`;
     const box = $('#lb-seats');
     const focused = [...box.children].indexOf(document.activeElement as Element);
     box.innerHTML = '';
@@ -222,7 +262,8 @@ export class OnlineUi {
       const label = document.createElement('span');
       const hint = document.createElement('em');
       if (s.s === 'human') {
-        label.textContent = s.name + (s.peer === c.you ? ' (you)' : '') + (s.peer === c.host ? ' · host' : '');
+        const friend = s.peer !== c.you && !!this.friends?.fc.isFriend(c.peerFc.get(s.peer));
+        label.textContent = s.name + (s.peer === c.you ? ' (you)' : '') + (friend ? ' ✓ friend' : '') + (s.peer === c.host ? ' · host' : '');
         hint.textContent = this.isHost && s.peer !== c.you ? (this.armedKick === i ? 'press again to remove' : 'remove?') : '';
       } else if (s.s === 'ai') { label.textContent = `AI (${s.level})`; hint.textContent = this.isHost ? 'change' : ''; }
       else if (s.s === 'open') { label.textContent = 'Open seat'; hint.textContent = this.isHost ? 'add AI' : 'waiting for a friend'; }
