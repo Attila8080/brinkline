@@ -4,7 +4,7 @@
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { onEvents, resetVfx } from './vfx';
@@ -37,7 +37,7 @@ export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
-  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return c === 'air' ? 46 : c === 'inf' ? 6 : e.kind === 'warden' ? 12 : e.kind === 'scout' ? 7 : 9; }
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 70 : c === 'air' ? 46 : c === 'inf' ? 6 : e.kind === 'warden' ? 12 : e.kind === 'scout' ? 7 : 9; }
   if (e.type === 'tower') return 30;
   return 0;
 }
@@ -62,17 +62,36 @@ export interface Setup {
   teams: number[];
   me: number;
   seed: number;
-  mode: 'ffa' | '2v2';
+  mode: string; // 'ffa', '2v2', ... (labels only: who is allied comes from teams)
+  win?: WinKey; // how the match is won (default Total destruction)
+  colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
-  const ps: Setup['players'] = [{ name: TEAM_NAMES[0], human: true }];
-  for (let i = 1; i < n; i++) ps.push({ name: TEAM_NAMES[i], ai: level });
-  return { speed, map, players: ps, teams: ps.map((_, i) => i), me: 0, seed, mode: 'ffa', label: level, sandbox: level === 'passive' };
+  const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
+  // seat colours from the preset, with seat 0's colour swapped for the one you picked
+  const mine = ((opt.color ?? 0) % 4 + 4) % 4;
+  const others = [0, 1, 2, 3].filter(c => c !== mine);
+  const colors = TEAM_PRESETS[preset].seats.slice(0, n).map(c => (c === 0 ? mine : others[c - 1]));
+  const ps: Setup['players'] = [{ name: COLOR_NAMES[mine], human: true }];
+  for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
+  if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
+  return { speed, map, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+}
+// map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
+// (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
+export function teamStarts(teams: number[]) {
+  const ids = teams.map((t, i) => ({ t, i }));
+  const first = (t: number) => teams.indexOf(t);
+  ids.sort((a, b) => first(a.t) - first(b.t) || a.i - b.i);
+  const order = new Array(teams.length).fill(0);
+  ids.forEach((x, k) => { order[x.i] = k; });
+  const sizes = [...new Set(teams)].map(t => teams.filter(x => x === t).length);
+  return { order, mode: (sizes.length === 2 && sizes[0] === 2 && sizes[1] === 2 ? '2v2' : 'ffa') as 'ffa' | '2v2' };
 }
 
 // ---------- Actions: the shared vocabulary of every input device ----------
@@ -123,6 +142,7 @@ export class Game {
   deviceUse: Record<InputMode, number> = { touch: 0, mouse: 0, gamepad: 0 };
   mainDevice(): InputMode { return (Object.entries(this.deviceUse).sort((a, b) => b[1] - a[1])[0][0]) as InputMode; }
 
+  win: WinKey = 'destroy';
   get speed() { return this.setup.speed || 1; }
   get hz() { return TICK_HZ * this.speed; } // ticks per real second
 
@@ -131,7 +151,13 @@ export class Game {
     this.level = setup.label;
     this.me = setup.me;
     const n = setup.players.length;
-    this.world = new World(mapFor(n, setup.mode, setup.map), n, setup.seed, setup.players.map(p => p.name), setup.teams);
+    const ts = teamStarts(setup.teams);
+    const map = mapFor(n, ts.mode, setup.map);
+    const starts = map.starts.slice(); map.starts = ts.order.map(k => starts[k]);
+    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams);
+    setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
+    this.win = winOf(setup.win);
+    this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
     this.session = new Session(this.world);
     resetVfx();
     setup.players.forEach((p, i) => {
@@ -208,7 +234,7 @@ export class Game {
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
-        case 'upgraded': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} upgraded. ${FACTORY_NAMES[e.prev!]}`); sfx('tier_up'); } break;
+        case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? `Mast laser Level ${e.prev} ready` : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
         case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
         case 'crate': {
@@ -349,7 +375,7 @@ export class Game {
         if (this.radial) { this.closeRadial(); return; }
         const e = this.entityAt(ac.x, ac.y, 26);
         if (e && this.apcTap(e)) break;
-        if (e && ((e.owner === this.me && (e.type === 'unit' || e.type === 'bld')) || e.type === 'site')) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
+        if (e && ((e.owner === this.me && (e.type === 'unit' || e.type === 'bld' || e.type === 'tower')) || e.type === 'site')) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
         if (this.sel.size) { this.act({ a: 'command', x: ac.x, y: ac.y }); return; }
         if (this.emptySlotAt(ac.x, ac.y)) { this.act({ a: 'pick', x: ac.x, y: ac.y }); return; }
         this.selBld = 0;
@@ -365,7 +391,7 @@ export class Game {
           if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add);
         } else if (e && e.type === 'bld' && e.owner === this.me) {
           this.selections++; this.sel.clear(); this.selBld = e.id; this.openRadialFor(e);
-        } else if (e && e.type === 'site') {
+        } else if (e && (e.type === 'site' || (e.type === 'tower' && e.owner === this.me))) {
           this.sel.clear(); this.selBld = e.id; this.openRadialFor(e);
         } else {
           const slot = this.emptySlotAt(ac.x, ac.y);
@@ -603,12 +629,14 @@ export class Game {
   openRadialFor(e: Ent) {
     sfx('ui_radial');
     if (e.type === 'site') { this.radial = this.siteRadial(e); return; }
+    if (e.type === 'tower') { this.radial = this.towerRadial(e); return; }
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
     if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
     if (e.owner !== this.me) { this.radial = null; return; }
     if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.upgradeItem(e), this.sellItem(e, this.radial)); return; }
     const r: Radial = { title: BLDS[e.kind].name, wx: e.x, wy: e.y, hi: 0, parent: null, items: [] };
-    r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${BLDS[e.kind].income} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
+    r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${(BLDS[e.kind].income || 0) * (e.lvl >= 2 ? BLD_UP.padIncome : 1)} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
+    if (BLD_LEVELS[e.kind]) r.items.push(this.upgradeItem(e));
     r.items.push(this.sellItem(e, r));
     this.radial = r;
   }
@@ -619,7 +647,7 @@ export class Game {
     if (b.upProg > 0) return 'Already upgrading';
     if (b.sellT > 0) return 'Being sold';
     const nx = this.world.nextLevel(b);
-    if (!nx) return 'Top level reached: this factory trains Sergeants';
+    if (!nx) return b.type === 'tower' ? 'Laser at Level 2 (max)' : BLDS[b.kind].trains ? 'Top level reached: this factory trains Sergeants' : 'Level 2 (max) reached';
     if (!this.afford(nx.s, nx.p) || this.pl.tier < nx.tier) return this.shortReason(nx.s, nx.p, nx.tier);
     return '';
   }
@@ -627,10 +655,16 @@ export class Game {
     const it: RItem = {
       label: 'Upgrade', info: '',
       enabled: () => !this.upgradeBlock(b), reason: () => this.upgradeBlock(b),
-      badge: () => b.upProg > 0 ? `${Math.floor(100 * b.upProg / sec(this.world.nextLevel(b)!.time))}%` : b.lvl >= 3 ? 'L3' : this.pl.tier < this.world.nextLevel(b)!.tier ? '🔒' : `L${b.lvl + 1}`,
-      progress: () => b.upProg > 0 ? b.upProg / sec(this.world.nextLevel(b)!.time) : 0,
-      run: () => { this.issue({ t: 'upgrade', bld: b.id }); this.toast(`Upgrading ${BLDS[b.kind].name} to Level ${b.lvl + 1}`); },
+      badge: () => { const nx = this.world.nextLevel(b), lv = b.type === 'tower' ? b.laser : b.lvl; return b.upProg > 0 && nx ? `${Math.floor(100 * b.upProg / sec(nx.time))}%` : !nx ? 'L' + lv : this.pl.tier < nx.tier ? '🔒' : `L${lv + 1}`; },
+      progress: () => { const nx = this.world.nextLevel(b); return b.upProg > 0 && nx ? b.upProg / sec(nx.time) : 0; },
+      run: () => { this.issue({ t: 'upgrade', bld: b.id }); this.toast(b.type === 'tower' ? `Fitting a Level ${b.laser + 1} laser` : `Upgrading ${BLDS[b.kind].name} to Level ${b.lvl + 1}`); },
     };
+    if (b.type === 'tower' || !BLDS[b.kind].trains) {
+      liveSub(it, () => { const nx = this.world.nextLevel(b); return !nx ? 'max' : this.pl.tier < nx.tier ? `🔒 T${nx.tier}` : this.costText(nx.s, nx.p); });
+      Object.defineProperty(it, 'info', { get: () => b.type === 'tower' ? laserInfo(b.laser) : b.lvl >= 2 ? `Level 2 (max): ${upInfo(b.kind)}` : `Level 2: ${upInfo(b.kind)}` });
+      if (b.type === 'tower') it.label = b.laser ? 'Laser' : 'Add laser';
+      return it;
+    }
     liveSub(it, () => { const nx = this.world.nextLevel(b); return !nx ? 'max' : this.pl.tier < nx.tier ? `🔒 T${nx.tier}` : this.costText(nx.s, nx.p); });
     Object.defineProperty(it, 'info', { get: () => b.lvl >= 3 ? `Level 3: units leave as ${RANKS.names[1]}s` : b.lvl === 2
       ? `Level 3: every unit trained here leaves as a ${RANKS.names[1]} (one chevron)` : 'Level 2: trains 25% faster and the building is tougher. Level 3 trains Sergeants.' });
@@ -700,6 +734,15 @@ export class Game {
 
   myBlds(kind: string) { return [...this.world.ents.values()].filter(e => e.type === 'bld' && e.owner === this.me && e.kind === kind && e.built); }
 
+  // your signal mast: fit or upgrade its laser
+  towerRadial(t: Ent): Radial {
+    const r: Radial = { title: 'Signal mast', wx: t.x, wy: t.y, hi: 0, parent: null, items: [] };
+    r.items.push(this.upgradeItem(t));
+    r.items.push({ label: 'Info', sub: `+${RULES.towerPower * t.value}⚡/s`, info: `Signal mast: +${RULES.towerPower * t.value} power and +${RULES.towerSupply * t.value} supply per second. Its laser is wrecked if an enemy takes the mast.`, enabled: () => true,
+      run: () => { this.toast(laserInfo(t.laser)); } });
+    return r;
+  }
+
   baseRadial(base: Ent): Radial {
     const r: Radial = { title: BLDS[base.kind].name, wx: base.x, wy: base.y, hi: 0, parent: null, items: [] };
     const free = () => base.slots.indexOf(0);
@@ -731,6 +774,7 @@ export class Game {
       r.items.push(sv);
       r.items.push({ label: 'Expand', sub: `outpost ${BLDS.outpost.s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
         reason: () => 'No free expansion sites left', run: () => { const s = this.nearestSite(base)!; this.lookAt(s.x, s.y); this.selBld = s.id; this.radial = this.siteRadial(s); } });
+      const gun = this.upgradeItem(base); gun.label = 'Base gun'; r.items.push(gun);
     } else if (base.kind !== 'hq') r.items.push(this.sellItem(base, r));
     r.items.push({ label: 'Rally', sub: 'set point', info: 'Where new units gather. Tap or press X on the map.', enabled: () => true,
       run: () => { this.radial = null; this.targetMode = { label: 'Choose rally point', run: (x, y) => this.setRally(base, x, y) }; } });
@@ -831,6 +875,7 @@ export class Game {
       const b = this.world.get(this.selBld);
       if (!b) return '';
       if (b.type === 'site') return 'Expansion site';
+      if (b.type === 'tower') return `Signal mast · ${b.laser ? 'laser Level ' + b.laser : 'no laser'}${b.upProg ? ' · fitting…' : ''}`;
       return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}`;
     }
     if (!this.sel.size) return '';
@@ -846,7 +891,7 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 export function unitInfo(k: string) {
   const d = UNITS[k];
   const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s'
-    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 export function bldInfo(k: string) {
@@ -857,6 +902,18 @@ export function bldInfo(k: string) {
   return '';
 }
 export { TICK_HZ };
+// what a supply pad, turret or Command base gets at Level 2
+export function upInfo(k: string) {
+  if (k === 'pad') return `+${Math.round((BLD_UP.padIncome - 1) * 100)}% supply income`;
+  if (k === 'turret') return `gun hits ${Math.round((BLD_UP.gunDmg - 1) * 100)}% harder, reaches further, tougher`;
+  if (k === 'hq') return `base gun hits ${Math.round((BLD_UP.gunDmg - 1) * 100)}% harder and reaches further`;
+  return '';
+}
+export function laserInfo(lv: number) {
+  const L = LASER.levels[Math.min(1, lv)];
+  return lv >= 2 ? 'Laser Level 2 (max): hits infantry hardest, vehicles normally, air weakly'
+    : `${lv ? 'Laser Level 1 (weak). ' : ''}Level ${lv + 1}${lv ? ' (reasonable)' : ' (weak)'}: ${L.dmg} damage every ${L.cd / TICK_HZ}s, best vs infantry, weakest vs air. Lost if the mast is taken`;
+}
 // what a tier unlocks, by name (Tech up info and the unlock toast)
 export function tierUnlocks(t: number) {
   return [...Object.values(UNITS).filter(d => d.tier === t).map(d => d.name.replace(' (super unit)', '')), ...SLOT_BUILDS.filter(k => BLDS[k].tier === t).map(k => BLDS[k].name)];

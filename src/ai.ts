@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, APC } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, APC, WIN_MODES } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -94,7 +94,8 @@ export class AI {
     }
 
     // 3. expand after a few minutes
-    if (minutes > 4 && pl.supply > BLDS.outpost.s + 150 && !blds.some(b => b.kind === 'outpost')) {
+    const wantOutposts = WIN_MODES[w.winMode].kind === 'ctf' ? 2 : 1; // capture the flag: every base scores
+    if (minutes > 4 && pl.supply > BLDS.outpost.s + 150 && blds.filter(b => b.kind === 'outpost').length < wantOutposts) {
       const free = sites.filter(s => !s.taken).sort((a, b) => dd(a, hq) - dd(b, hq))[0];
       if (free) {
         const near = mine.some(u => dd(u, free) < 250 * 250);
@@ -103,9 +104,15 @@ export class AI {
       }
     }
 
-    // 3b. upgrade factories once it has the tier and spare money, lowest level first, one at a time
-    if (minutes > 4 && !blds.some(b => b.upProg > 0)) {
-      const fac = blds.filter(b => b.built && !b.sellT && b.lvl < this.prof.factoryMax && w.nextLevel(b)).sort((a, b) => a.lvl - b.lvl || a.id - b.id);
+    // 3b. upgrade factories, supply pads, turrets, the base gun and mast lasers once it has the tier and spare money,
+    // lowest level first (supply pads first on a tie), one at a time
+    const myTowers = towers.filter(t => t.owner === this.me);
+    if (minutes > 4 && !blds.some(b => b.upProg > 0) && !myTowers.some(t => t.upProg > 0)) {
+      const lvOf = (b: Ent) => (b.type === 'tower' ? b.laser + 1 : b.lvl);
+      const laserMax = this.prof.factoryMax >= 3 ? 2 : this.prof.factoryMax >= 2 ? 1 : 0;
+      const fac = [...blds.filter(b => b.built && !b.sellT && b.lvl < this.prof.factoryMax && w.nextLevel(b)),
+        ...myTowers.filter(t => t.laser < laserMax && w.nextLevel(t) && minutes > 6)]
+        .sort((a, b) => lvOf(a) - lvOf(b) || (a.kind === 'pad' ? 0 : 1) - (b.kind === 'pad' ? 0 : 1) || a.id - b.id);
       for (const b of fac) {
         const nx = w.nextLevel(b)!;
         if (pl.tier < nx.tier) continue;
@@ -136,6 +143,7 @@ export class AI {
         if (k === 'engineer') wt = w.countUnits(this.me, 'engineer', true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
         if (k === 'apc') wt = w.countUnits(this.me, 'apc', true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
         if (k === 'scout' && mine.filter(u => u.kind === 'scout').length >= 3) wt *= 0.3;
+        if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
         if (wt > bw) { bw = wt; best = k; }
       }
       const d = UNITS[best];

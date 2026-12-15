@@ -1,12 +1,11 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel } from './data';
 import { mapsFor } from './map';
-import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
+import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
-import { TEAM_COLORS } from './data';
 
 export interface UiHost {
   show(id: string | null): void;
@@ -54,7 +53,14 @@ export class OnlineUi {
       const cur = ids.indexOf(this.lobby.map || 'random');
       this.lobby.map = ids[(cur + 1) % ids.length]; this.pushLobby();
     });
-    $('#b-mode').addEventListener('click', () => { if (this.lobby && this.isHost) { this.lobby.mode = this.lobby.mode === 'ffa' ? '2v2' : 'ffa'; this.pushLobby(); } });
+    // Teams: cycles the presets that fit the number of players (free for all, 2v2, 1v2, 1v3, ...)
+    $('#b-mode').addEventListener('click', () => {
+      const l = this.lobby; if (!l || !this.isHost) return;
+      const n = lobbyPlayers(l), ks = (Object.keys(TEAM_PRESETS) as TeamsKey[]).filter(k => TEAM_PRESETS[k].n.includes(n));
+      const at = ks.indexOf(l.mode as TeamsKey);
+      applyPreset(l, ks[(at + 1) % ks.length]); this.pushLobby();
+    });
+    $('#b-win').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.win = WIN_KEYS[(WIN_KEYS.indexOf(winOf(l.win)) + 1) % WIN_KEYS.length]; this.pushLobby(); });
     $('#b-start').addEventListener('click', () => this.start());
     $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
     $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#online'));
@@ -140,6 +146,8 @@ export class OnlineUi {
         else this.renderLobby();
         break;
       case 'msg':
+        // a player picked their colour: the host checks it is their own seat and updates the lobby
+        if (this.isHost && this.lobby && e.d && e.d.k === 'col') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setColor(i, e.d.c); break; }
         if (e.from !== c.host) break; // only the host speaks for the lobby
         if (e.d.k === 'lobby' && e.d.l && Array.isArray(e.d.l.slots)) { this.lobby = e.d.l; this.renderLobby(); }
         if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg);
@@ -175,6 +183,19 @@ export class OnlineUi {
     this.pushLobby();
   }
 
+  setColor(i: number, c: unknown) {
+    const l = this.lobby; if (!l || typeof c !== 'number' || !(c >= 0 && c <= 3)) return;
+    l.colors = slotColors(l); l.colors[i] = Math.floor(c); l.mode = 'custom';
+    this.pushLobby();
+  }
+  // seat colour button: the host can change any seat's colour; everyone else only their own
+  cycleColor(i: number) {
+    const l = this.lobby, c = this.client; if (!l || !c) return;
+    const next = (slotColors(l)[i] + 1) % 4, s = l.slots[i];
+    if (this.isHost) this.setColor(i, next);
+    else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'col', c: next });
+  }
+
   renderLobby() {
     const l = this.lobby, c = this.client;
     if (!c) return;
@@ -185,13 +206,18 @@ export class OnlineUi {
     const focused = [...box.children].indexOf(document.activeElement as Element);
     box.innerHTML = '';
     if (!l) { box.textContent = 'Waiting for the host…'; return; }
-    let pid = 0;
+    const cols = slotColors(l);
     l.slots.forEach((s, i) => {
       const b = document.createElement('button'); b.className = 'mb seat';
-      const dot = document.createElement('i'); dot.className = 'dot';
       const filled = s.s === 'human' || s.s === 'ai';
-      dot.style.background = filled ? TEAM_COLORS[pid] : 'transparent';
-      if (filled) pid++;
+      // colour = allegiance: same colour, same team
+      const cb = document.createElement('button'); cb.className = 'mb colbtn';
+      const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = filled ? TEAM_COLORS[cols[i]] : 'transparent';
+      cb.append(dot, document.createTextNode(filled ? COLOR_NAMES[cols[i]] : '—'));
+      const mine = s.s === 'human' && s.peer === c.you;
+      if (filled && (this.isHost || mine)) cb.addEventListener('click', () => this.cycleColor(i)); else cb.disabled = true;
+      cb.title = 'Colour = side. Players with the same colour are allies';
+      box.appendChild(cb);
       const label = document.createElement('span');
       const hint = document.createElement('em');
       if (s.s === 'human') {
@@ -200,13 +226,14 @@ export class OnlineUi {
       } else if (s.s === 'ai') { label.textContent = `AI (${s.level})`; hint.textContent = this.isHost ? 'change' : ''; }
       else if (s.s === 'open') { label.textContent = 'Open seat'; hint.textContent = this.isHost ? 'add AI' : 'waiting for a friend'; }
       else { label.textContent = 'Closed'; hint.textContent = this.isHost ? 'open' : ''; }
-      const team = l.mode === '2v2' ? (i < 2 ? 'Team A · ' : 'Team B · ') : '';
-      label.textContent = `${i + 1}. ${team}${label.textContent}`;
-      b.append(dot, label, hint);
+      label.textContent = `${i + 1}. ${label.textContent}`;
+      b.append(label, hint);
       if (this.isHost) b.addEventListener('click', () => this.cycleSeat(i)); else b.disabled = true;
       box.appendChild(b);
     });
-    $('#b-mode').textContent = l.mode === 'ffa' ? 'Mode: free-for-all' : 'Mode: 2v2 (seats 1-2 vs 3-4)';
+    $('#b-mode').textContent = `Teams: ${teamsLabel(playerColors(l))}`;
+    $('#b-win').textContent = `Win by: ${WIN_MODES[winOf(l.win)].name}`;
+    $<HTMLButtonElement>('#b-win').disabled = !this.isHost;
     $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
     $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
     $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;
@@ -215,7 +242,7 @@ export class OnlineUi {
     $<HTMLButtonElement>('#b-map').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
-    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it.';
+    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Pick a colour: the same colour = the same team.';
     if (focused >= 0 && box.children[focused]) (box.children[focused] as HTMLElement).focus({ preventScroll: true });
     this.host.refocus();
   }

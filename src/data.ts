@@ -21,6 +21,8 @@ export interface UnitDef {
   s: number; p: number; pop: number; time: number; // cost supply, power; build seconds
   strong: Cls[]; weak: Cls[]; noAir?: boolean; aoe?: number; vsBld?: number;
   heal?: number; capMul: number; radius: number;
+  bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
+  resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
   from: 'barracks' | 'garage' | 'airpad'; unique?: boolean;
   ability: { kind: AbilityKind; name: string; cd: number; dur: number };
 }
@@ -53,6 +55,12 @@ export const UNITS: Record<string, UnitDef> = {
   warden: { key: 'warden', name: 'Warden (super unit)', short: 'WDN', cls: 'veh', tier: 3, hp: 3120, dmg: 70, range: 220, cd: sec(1.5), speed: 37,
     s: 900, p: 380, pop: 12, time: 52, strong: ['inf', 'veh', 'air'], weak: [], vsBld: 1.5, capMul: 2, radius: 26, from: 'garage', unique: true,
     ability: { kind: 'dmg', name: 'Overdrive', cd: 30, dur: 6 } },
+  // Air super unit: a flying carrier. Very slow, very tough, heavy missiles on a long reload, a drone screen that shoots
+  // anything close and slowly repairs it (CARRIER below). One per player. Built to beat the Warden.
+  carrier: { key: 'carrier', name: 'Carrier (air super unit)', short: 'CAR', cls: 'air', tier: 3, hp: 4600, dmg: 150, range: 320, cd: sec(8), speed: 24,
+    s: 1100, p: 450, pop: 12, time: 62, strong: ['veh'], weak: [], aoe: 40, vsBld: 1.5, capMul: 0, radius: 34, from: 'airpad', unique: true,
+    bonus: { warden: 2 }, resist: { warden: 0.6 },
+    ability: { kind: 'rate', name: 'Missile salvo', cd: 40, dur: 10 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -67,7 +75,7 @@ export const BLDS: Record<string, BldDef> = {
   pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
   barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
-  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship'] },
+  airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
 };
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret'];
@@ -90,7 +98,6 @@ export const RULES = {
   crateValue: 100, crateEvery: sec(35), crateMax: 5, crateRadius: 28,
   counterMul: 1.5, counteredMul: 0.67,
   vetKills: [2, 5, 9], // kills to reach Sergeant, Major, General (see RANKS)
-  scoreWinShare: 0.6, scoreWinTicks: sec(240),
   inputDelay: 2, // ticks between a command being issued and executed (lockstep buffer)
   hqSlots: 6, outpostSlots: 3,
   outpostRange: 400, // a unit this close to an expansion site lets you build the outpost
@@ -151,11 +158,94 @@ export const FACTORY = {
 };
 export const FACTORY_NAMES = ['', 'Standard', 'Level 2: faster training', 'Level 3: trains Sergeants'];
 
+// ---------- Carrier drones ----------
+// Small drones fly round the carrier: they shoot the nearest enemy (ground or air) within range and slowly repair it.
+export const CARRIER = {
+  drones: 4, droneRange: 170, droneDmg: 4, droneCd: sec(0.5), // each drone does droneDmg every droneCd
+  heal: 0.003, // share of max HP repaired per second
+};
+
+// ---------- Defence and supply upgrades (one step, to Level 2) ----------
+// Supply pad: more income. Turret and Command base gun: harder hitting, longer reach (turret also gets tougher).
+export const BLD_LEVELS: Record<string, FactoryLevel[]> = { // [to level 2]
+  pad: [{ s: 150, p: 30, time: 25, tier: 2 }],
+  turret: [{ s: 140, p: 40, time: 22, tier: 2 }],
+  hq: [{ s: 220, p: 70, time: 30, tier: 2 }],
+};
+export const BLD_UP = { padIncome: 1.5, gunDmg: 1.6, gunRange: 40, turretHp: 1.35 };
+
+// ---------- Mast lasers ----------
+// A mast you hold can get a laser: Level 1 is weak, Level 2 (max) is reasonable. It hits infantry, vehicles and air,
+// hardest against infantry, weakest against air. The laser is wrecked when an enemy neutralises the mast.
+export interface LaserLevel { s: number; p: number; time: number; tier: number; dmg: number; range: number; cd: number }
+export const LASER: { levels: LaserLevel[]; vs: Record<Cls, number> } = {
+  levels: [
+    { s: 120, p: 40, time: 18, tier: 1, dmg: 6, range: 190, cd: sec(1) }, // Level 1
+    { s: 180, p: 80, time: 24, tier: 2, dmg: 13, range: 230, cd: sec(0.8) }, // Level 2
+  ],
+  vs: { inf: 1.5, veh: 1, air: 0.5 },
+};
+
+// ---------- How a match is won ----------
+// Losing your own Command base always knocks you out; the last side standing wins at once in every mode.
+// Timed modes end at the time limit: Top score = highest score, Capture the flag = most possession points.
+export type WinKind = 'destroy' | 'score' | 'ctf';
+export type WinKey = 'destroy' | 'score15' | 'score30' | 'ctf15' | 'ctf30';
+export const WIN_MODES: Record<WinKey, { kind: WinKind; min: number; name: string; info: string }> = {
+  destroy: { kind: 'destroy', min: 0, name: 'Total destruction', info: 'last side standing' },
+  score15: { kind: 'score', min: 15, name: 'Top score · 15 min', info: 'highest score wins' },
+  score30: { kind: 'score', min: 30, name: 'Top score · 30 min', info: 'highest score wins' },
+  ctf15: { kind: 'ctf', min: 15, name: 'Capture the flag · 15 min', info: 'bases earn points' },
+  ctf30: { kind: 'ctf', min: 30, name: 'Capture the flag · 30 min', info: 'bases earn points' },
+};
+export const WIN_KEYS = Object.keys(WIN_MODES) as WinKey[];
+export const winOf = (k: unknown): WinKey => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(WIN_MODES, k) ? k as WinKey : 'destroy');
+// Score = value of enemy things destroyed or captured + value of your army and buildings standing + a bonus per mast held
+export const SCORE = { mast: 150 };
+// Capture the flag: every base you hold (Command base, outposts, captured bases) earns points each second
+export const CTF = { perBase: 1 };
+
 // Command base research. Salvage Protocols: finished buildings sell for 100%.
 export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tier: 2 };
 
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
+export const TEAM_DARK = ['#173a6b', '#6b2a17', '#174d2e', '#5c4c10'];
+export const COLOR_NAMES = ['Blue', 'Orange', 'Green', 'Yellow'];
 export const TEAM_NAMES = ['Cobalt Accord', 'Freeholders', 'Green', 'Yellow'];
+// Allegiance: every player picks one of the four colours; the same colour = the same team.
+// Allies on one colour get a lighter or darker shade so they can be told apart.
+const SHADES: [string, string][][] = [ // [trim, dark] per colour: base, lighter, darker, lightest
+  [['#3b8cff', '#173a6b'], ['#8cc0ff', '#2a5390'], ['#1f5fc4', '#0e2549'], ['#b9d8ff', '#3a6aa8']],
+  [['#ff6a3d', '#6b2a17'], ['#ffa585', '#8f4127'], ['#c9431c', '#4a1a0b'], ['#ffc8b3', '#a85a3e']],
+  [['#3ccf7a', '#174d2e'], ['#8cebb2', '#2b7048'], ['#1f9452', '#0d3320'], ['#c0f5d4', '#3f8a5e']],
+  [['#e8c440', '#5c4c10'], ['#f6e08f', '#7d6a1f'], ['#b8961c', '#3d3208'], ['#fbefc2', '#968033']],
+];
+// colour of each player in the current match (trim and dark trim); set by setPlayerColors when a match starts
+export const PCOL: string[] = TEAM_COLORS.slice();
+export const PDARK: string[] = TEAM_DARK.slice();
+export function setPlayerColors(colors: number[]) {
+  const seen = [0, 0, 0, 0];
+  PCOL.length = 0; PDARK.length = 0;
+  for (const c0 of colors) { const c = ((c0 | 0) % 4 + 4) % 4; const sh = SHADES[c][Math.min(3, seen[c]++)]; PCOL.push(sh[0]); PDARK.push(sh[1]); }
+}
+// team presets: for n players, the colour index of each seat
+export type TeamsKey = 'ffa' | '2v2' | '1v2' | '2v1' | '1v3' | '3v1';
+export const TEAM_PRESETS: Record<TeamsKey, { n: number[]; name: string; seats: number[] }> = {
+  ffa: { n: [2, 3, 4], name: 'Free for all', seats: [0, 1, 2, 3] },
+  '2v2': { n: [4], name: '2 v 2', seats: [0, 0, 1, 1] },
+  '1v2': { n: [3], name: '1 v 2', seats: [0, 1, 1] },
+  '2v1': { n: [3], name: '2 v 1', seats: [0, 0, 1] },
+  '1v3': { n: [4], name: '1 v 3', seats: [0, 1, 1, 1] },
+  '3v1': { n: [4], name: '3 v 1', seats: [0, 0, 0, 1] },
+};
+// "2 v 2", "1 v 1 v 1", ... from each seat's colour
+export function teamsLabel(colors: number[]) {
+  const n = [0, 0, 0, 0]; for (const c of colors) n[c]++;
+  const sizes = n.filter(x => x > 0);
+  if (sizes.length < 2) return 'everyone on one side';
+  if (sizes.every(x => x === 1)) return 'Free for all';
+  return sizes.join(' v ');
+}
 
 // ---------- Fog of war: how far things see (world px). Shared by the sim (aiming powers, AI) and the haze. ----------
 export const SIGHT = {

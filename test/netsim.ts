@@ -5,7 +5,7 @@
 // and that a deliberately corrupted client is caught by the desync check.
 import './env';
 import { startRelay } from '../server/node-relay';
-import { RelayClient, emptyLobby, seatPeer, buildMatch, Lobby, NetEvent } from '../src/net';
+import { RelayClient, emptyLobby, seatPeer, buildMatch, Lobby, NetEvent, applyPreset } from '../src/net';
 import { OnlineMatch } from '../src/match';
 import { AI } from '../src/ai';
 
@@ -45,9 +45,9 @@ async function runMatch(title: string, opts: { humans: number; ais: ('easy' | 'n
   await sleep(150);
   const lobby: Lobby = emptyLobby({ id: host.client.you, name: 'Host' });
   lobby.slots = [{ s: 'human', peer: host.client.you, name: 'Host' }, { s: 'open' }, { s: 'open' }, { s: 'open' }];
-  lobby.mode = opts.mode;
   for (const b of bots.slice(1)) seatPeer(lobby, { id: b.client.you, name: 'x' });
   for (const lvl of opts.ais) { const i = lobby.slots.findIndex(s => s.s === 'open'); lobby.slots[i] = { s: 'ai', level: lvl }; }
+  applyPreset(lobby, opts.mode);
   const cfg = buildMatch(lobby, 1234 + opts.humans * 7 + opts.ais.length, 5);
   host.client.lock();
   host.client.send({ k: 'start', cfg });

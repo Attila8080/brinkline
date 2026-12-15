@@ -4,15 +4,17 @@
 import { Game, Setup } from './game';
 import { RelayClient, MatchCfg, NetEvent, speedOf } from './net';
 import { Frame } from './lockstep';
+import { winOf, teamsLabel } from './data';
 
 export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
   const me = cfg.players.find(p => p.peer === myPeer);
   if (!me) throw new Error('not in this match');
   return {
     players: cfg.players.map(p => ({ name: p.name, ai: p.ai, human: p.peer !== undefined })),
-    teams: cfg.players.map(p => p.team),
-    me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed), map: typeof cfg.map === 'string' ? cfg.map : undefined,
-    label: cfg.mode === '2v2' ? 'online 2v2' : `online FFA (${cfg.players.length})`,
+    teams: cfg.players.map(p => Math.min(3, Math.max(0, p.team | 0))),
+    colors: cfg.players.map(p => Math.min(3, Math.max(0, (typeof p.color === 'number' ? p.color : p.team) | 0))),
+    me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed), win: winOf(cfg.win), map: typeof cfg.map === 'string' ? cfg.map : undefined,
+    label: new Set(cfg.players.map(p => p.team)).size === cfg.players.length ? `online FFA (${cfg.players.length})` : `online ${teamsLabel(cfg.players.map(p => p.team))}`,
   };
 }
 
