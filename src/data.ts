@@ -12,14 +12,16 @@ export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', no
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
-export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload';
+export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed';
 
 export interface UnitDef {
   key: string; name: string; short: string; cls: Cls; tier: number;
   hp: number; dmg: number; range: number; minRange?: number; cd: number; // cd in ticks
   speed: number; // px per second
   s: number; p: number; pop: number; time: number; // cost supply, power; build seconds
-  strong: Cls[]; weak: Cls[]; noAir?: boolean; aoe?: number; vsBld?: number;
+  strong: Cls[]; weak: Cls[]; noAir?: boolean;
+  hits?: Cls[]; // if set, it can only shoot units of these classes (never buildings)
+  aoe?: number; vsBld?: number;
   heal?: number; capMul: number; radius: number;
   bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
   resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
@@ -49,6 +51,11 @@ export const UNITS: Record<string, UnitDef> = {
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 60,
     s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
     ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
+  // Long-range marksman: shoots infantry only (no effect on vehicles, aircraft or buildings). Aimed shot = next shot x3.
+  // With the Camouflage research (SNIPER below) a sniper that keeps still is hidden in the dust.
+  sniper: { key: 'sniper', name: 'Sniper', short: 'SNP', cls: 'inf', tier: 2, hp: 130, dmg: 75, range: 290, cd: sec(2.5), speed: 52,
+    s: 110, p: 20, pop: 2, time: 14, strong: ['inf'], weak: ['veh', 'air'], hits: ['inf'], capMul: 1, radius: 11, from: 'barracks',
+    bonus: { engineer: 1.5 }, ability: { kind: 'aimed', name: 'Aimed shot', cd: 25, dur: 6 } },
   artillery: { key: 'artillery', name: 'Artillery', short: 'ART', cls: 'veh', tier: 3, hp: 300, dmg: 60, range: 390, minRange: 110, cd: sec(3), speed: 44,
     s: 300, p: 110, pop: 4, time: 22, strong: [], weak: ['inf', 'veh', 'air'], noAir: true, aoe: 55, vsBld: 2, capMul: 1, radius: 16, from: 'garage',
     ability: { kind: 'rate', name: 'Barrage', cd: 25, dur: 4 } },
@@ -73,7 +80,7 @@ export const BLDS: Record<string, BldDef> = {
   hq: { key: 'hq', name: 'Command base', short: 'HQ', hp: 5000, s: 0, p: 0, time: 0, radius: 46, tier: 1, income: 3.4, gun: { dmg: 16, range: 230, cd: sec(0.8) } },
   outpost: { key: 'outpost', name: 'Outpost', short: 'OUT', hp: 1400, s: 350, p: 0, time: 38, radius: 36, tier: 1, income: 0.85, gun: { dmg: 8, range: 190, cd: sec(1) } },
   pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
-  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
+  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'sniper', 'engineer'] },
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
@@ -208,6 +215,16 @@ export const CTF = { perBase: 1 };
 // Command base research. Salvage Protocols: finished buildings sell for 100%.
 export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tier: 2 };
 
+// ---------- Sniper ----------
+// Aimed shot: the next shot within the ability's duration does aimedMul damage.
+// Camouflage: researched once per player at any Barracks. A sniper that has not moved for stillTime is hidden
+// from enemies further away than seeIn; each shot gives it away for revealTime. A Recon flare shows it.
+export const SNIPER = {
+  aimedMul: 3,
+  camo: { name: 'Camouflage', s: 120, p: 30, time: 35, tier: 2 },
+  stillTime: sec(3), seeIn: 150, revealTime: sec(2),
+};
+
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
 export const TEAM_DARK = ['#173a6b', '#6b2a17', '#174d2e', '#5c4c10'];
 export const COLOR_NAMES = ['Blue', 'Orange', 'Green', 'Yellow'];
@@ -251,7 +268,7 @@ export function teamsLabel(colors: number[]) {
 export const SIGHT = {
   cell: 50, // sight grid cell (same as the path grid)
   every: 10, // ticks between sight updates (0.5 s)
-  scout: 430, air: 380, inf: 300, veh: 320,
+  scout: 430, air: 380, inf: 300, veh: 320, sniper: 340,
   hq: 420, outpost: 360, turret: 300, bld: 240, building: 160, mast: 200,
 };
 

@@ -286,6 +286,14 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         for (let i = 0; i < 3; i++) add({ k: 'spark', x: e.x2!, y: e.y2!, vx: rnd(-90, 90), vy: rnd(-90, 90), life: rnd(0.1, 0.25), size: 1.5, col: '#ff8a6a' });
         continue;
       }
+      if (e.kind === 'sniper') { // a long thin tracer; Aimed shot: a glint at the muzzle and a bright heavy round
+        const big = e.cls === 'aimed';
+        add({ k: 'tracer', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: big ? 0.3 : 0.18, size: big ? 3.2 : 1.4, col: big ? '#ffffff' : '#fff6d8', t: 0 });
+        if (big) add({ k: 'flash', x: mx, y: my, life: 0.18, size: 26, rot: ang });
+        for (let i = 0; i < (big ? 6 : 2); i++) add({ k: 'spark', x: e.x2!, y: e.y2!, vx: rnd(-110, 110), vy: rnd(-110, 110), life: rnd(0.1, 0.25), size: 1.4, col: '#ffe9b0' });
+        add({ k: 'flash', x: mx, y: my, life: 0.06, size: 9, rot: ang });
+        continue;
+      }
       if (e.cls === 'drone') { add({ k: 'tracer', x: e.x + rnd(-30, 30), y: e.y + rnd(-30, 30), x2: e.x2!, y2: e.y2!, life: 0.08, size: 1.2, col: '#bfe8ff', t: 0 }); continue; }
       if (e.cls === 'grenade' || e.kind === 'artillery') {
         add({ k: 'shell', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: e.kind === 'artillery' ? 0.55 : 0.4, size: e.kind === 'artillery' ? 4 : 3, h: Math.min(140, d * 0.35) });

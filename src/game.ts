@@ -4,7 +4,7 @@
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
@@ -251,7 +251,7 @@ export class Game {
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
         case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? `Mast laser Level ${e.prev} ready` : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
-        case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
+        case 'research': if (e.owner === this.me) { this.toast(e.kind === 'camo' ? `${SNIPER.camo.name} done: snipers that keep still are hidden` : `${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
         case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
         case 'crate': {
           const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 || RULES.crateValue}`;
@@ -838,10 +838,25 @@ export class Game {
       };
     });
     BLDS[kind].trains!.forEach((k, i) => { const d = UNITS[k]; liveSub(items[i], () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.costText(d.s, d.p)); });
+    if (kind === 'barracks') items.push(this.camoItem(only));
     if (only) items.push(this.cancelItem(only, 'Cancel last'));
     else items.push({ label: 'Cancel last', sub: 'refund', enabled: () => this.myBlds(kind).some(b => b.queue.length > 0),
       run: () => { const b = this.myBlds(kind).filter(b => b.queue.length).sort((a, b) => b.queue.length - a.queue.length)[0]; if (b) this.issue({ t: 'cancel', bld: b.id }); } });
     return { title: `Train: ${BLDS[kind].name}`, items, wx, wy, hi: 0, parent };
+  }
+
+  // sniper Camouflage research: once per player, at any of your Barracks
+  camoItem(only: Ent | null): RItem {
+    const R = SNIPER.camo, pl = () => this.pl;
+    const at = () => (only ? [only] : this.myBlds('barracks')).find(b => this.world.get(b.id));
+    const it: RItem = { label: R.name, info: `Snipers that keep still for ${SNIPER.stillTime / TICK_HZ}s are hidden unless an enemy is within ${SNIPER.seeIn}. Each shot gives them away for ${SNIPER.revealTime / TICK_HZ}s. Recon flares show them`,
+      enabled: () => !pl().camo && !pl().camoProg && pl().tier >= R.tier && this.afford(R.s, R.p) && !!at(),
+      reason: () => pl().camo ? 'Already researched' : pl().camoProg ? 'Already researching' : this.shortReason(R.s, R.p, R.tier),
+      badge: () => pl().camo ? '✓' : pl().camoProg ? `${Math.floor(100 * pl().camoProg / sec(R.time))}%` : pl().tier < R.tier ? '🔒' : '',
+      progress: () => pl().camoProg ? pl().camoProg / sec(R.time) : 0,
+      run: () => { const b = at(); if (b) { this.issue({ t: 'research', base: b.id, kind: 'camo' }); this.toast(`Researching ${R.name}`); } } };
+    liveSub(it, () => pl().camo ? 'done' : pl().tier < R.tier ? `🔒 T${R.tier}` : this.costText(R.s, R.p));
+    return it;
   }
 
   nearestSite(from: Ent) {
@@ -910,7 +925,7 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 export function unitInfo(k: string) {
   const d = UNITS[k];
   const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s'
-    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 export function bldInfo(k: string) {

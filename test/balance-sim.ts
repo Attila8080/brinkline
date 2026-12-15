@@ -74,6 +74,7 @@ export const STRATS: Record<string, Strat> = {
   infantry: { name: 'Infantry spam (T1 only)', prof: { firstAttack: 4, attackAt: 14, maxTier: 1, tier2: 99 }, builds: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'turret'], mix: { rifle: 1, rocket: 1 } },
   armour: { name: 'Tank push', prof: { firstAttack: 6, attackAt: 16, tier2: 3.5, maxTier: 2 }, builds: ['pad', 'garage', 'pad', 'barracks', 'pad', 'garage', 'turret'], mix: { tank: 4, scout: 1, rocket: 1 } },
   air: { name: 'Gunship air', prof: { firstAttack: 6, attackAt: 14, tier2: 3, maxTier: 2 }, builds: ['pad', 'barracks', 'pad', 'garage', 'airpad', 'pad', 'airpad'], mix: { gunship: 4, rifle: 1 } },
+  marks: { name: 'Infantry + snipers', prof: { firstAttack: 6, attackAt: 14, tier2: 3, maxTier: 2 }, builds: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'turret'], mix: { rifle: 2, rocket: 1, sniper: 2 } },
   tech: { name: 'Turtle to Warden + artillery', prof: { firstAttack: 13, attackAt: 24, tier2: 3, tier3: 7.5 }, builds: ['pad', 'barracks', 'turret', 'pad', 'garage', 'pad', 'turret', 'airpad'], mix: { warden: 6, artillery: 2, tank: 1, rifle: 1, rocket: 1 } },
 };
 
@@ -153,7 +154,7 @@ const summary: any = { n: N, patch: PATCH || null };
 function duel() {
   log('\n=== DUEL: equal-cost armies (1200 supply+power each) on an open field, 5 runs per pair ===');
   log('Cell = attacker row vs defender column: % of runs row won, then share of its army value left (0.0-1.0).');
-  const kinds = ['scout', 'rifle', 'rocket', 'tank', 'gunship', 'artillery'];
+  const kinds = ['scout', 'rifle', 'rocket', 'sniper', 'tank', 'gunship', 'artillery'];
   const field: MapDef = { name: 'Field', w: 3200, h: 1600, starts: [{ x: 80, y: 80 }, { x: 3120, y: 1520 }], sites: [], towers: [], crateSpots: [{ x: 3100, y: 80 }], rocks: [] };
   const fight = (a: string, b: string, rep: number) => {
     const w = new World(field, 2, 7 + rep, ['A', 'B'], [0, 1]);
