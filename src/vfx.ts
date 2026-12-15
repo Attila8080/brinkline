@@ -6,6 +6,7 @@
 import { MapDef } from './map';
 import { SimEvent, World, Ent } from './sim';
 import { UNITS } from './data';
+import { terrainReady, terrainKey, terrainPattern } from './terrain';
 
 // ---------- palette (from Attila's Leonardo mood image: warm sand, olive / slate armour) ----------
 export const PAL = {
@@ -41,16 +42,21 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------- battlefield (painted once per map, craters and tracks stamped on later) ----------
 export const GROUND_SCALE = 0.5;
-let ground: { map: MapDef; cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+let ground: { map: MapDef; cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: string; textured: boolean } | null = null;
 
+// The battlefield layer. With painted terrain for the biome it is a transparent overlay (patches, tracks, craters,
+// rocks) over the ground texture, which render.ts draws every frame at full resolution. Repainted once when
+// textures finish loading.
 export function groundFor(map: MapDef) {
-  if (ground && ground.map === map) return ground;
+  const biome = map.biome || 'desert', tex = terrainKey(biome);
+  if (ground && ground.map === map && ground.tex === tex) return ground;
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(map.w * GROUND_SCALE); cv.height = Math.ceil(map.h * GROUND_SCALE);
   const c = cv.getContext('2d')!;
   c.scale(GROUND_SCALE, GROUND_SCALE);
-  paintGround(c, map);
-  ground = { map, cv, ctx: c };
+  const textured = terrainReady(biome);
+  paintGround(c, map, textured);
+  ground = { map, cv, ctx: c, tex, textured };
   return ground;
 }
 
@@ -79,8 +85,39 @@ export const BIOMES: Record<string, BiomePal> = {
 };
 export const biomeOf = (m: MapDef) => BIOMES[m.biome || 'desert'] || BIOMES.desert;
 
-function paintGround(c: CanvasRenderingContext2D, m: MapDef) {
+function paintGround(c: CanvasRenderingContext2D, m: MapDef, textured: boolean) {
   const R = seeded(m.w * 7 + m.h), B = biomeOf(m), biome = m.biome || 'desert';
+  if (textured) paintTexturedBase(c, m, biome, R);
+  else paintDrawnBase(c, m, B, biome, R);
+  paintMarks(c, m, B, R);
+}
+// painted terrain: the variation texture in big soft patches, plus a few gentle light and shade drifts
+function paintTexturedBase(c: CanvasRenderingContext2D, m: MapDef, biome: string, R: () => number) {
+  const pp = terrainPattern(c, biome, 'patch');
+  if (pp) {
+    const mk = document.createElement('canvas'); mk.width = c.canvas.width; mk.height = c.canvas.height;
+    const x = mk.getContext('2d')!; x.scale(GROUND_SCALE, GROUND_SCALE);
+    const n = Math.round((m.w * m.h) / 1400000) + 3;
+    for (let i = 0; i < n; i++) { // each patch = a cluster of soft blobs, so edges look ragged, not round
+      const cx = R() * m.w, cy = R() * m.h, size = 150 + R() * 200;
+      for (let k = 0; k < 6; k++) {
+        const bx = cx + (R() - 0.5) * size * 1.6, by = cy + (R() - 0.5) * size * 1.6, r = size * (0.5 + R() * 0.6);
+        const g = x.createRadialGradient(bx, by, 0, bx, by, r);
+        g.addColorStop(0, 'rgba(0,0,0,0.75)'); g.addColorStop(0.55, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = g; x.fillRect(bx - r, by - r, r * 2, r * 2);
+      }
+    }
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = terrainPattern(x, biome, 'patch')!; x.fillRect(0, 0, m.w, m.h);
+    c.drawImage(mk, 0, 0, m.w, m.h);
+  }
+  for (let i = 0; i < 50; i++) {
+    const x = R() * m.w, y = R() * m.h, r = 200 + R() * 400, light = R() < 0.5;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, light ? 'rgba(255,236,200,0.10)' : 'rgba(70,45,20,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}
+function paintDrawnBase(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, biome: string, R: () => number) {
   c.fillStyle = B.base; c.fillRect(0, 0, m.w, m.h);
   // big soft patches: dunes, sunlit fields, gravel beds
   for (let i = 0; i < 160; i++) {
@@ -125,6 +162,9 @@ function paintGround(c: CanvasRenderingContext2D, m: MapDef) {
     c.fillStyle = R() < 0.5 ? B.gritDark : B.gritLight;
     c.fillRect(x, y, s, s);
   }
+}
+// tracks, old craters, riverbeds, obstacles and the arena edge: on every ground, drawn or painted
+function paintMarks(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, R: () => number) {
   // old tyre tracks, slightly curved
   for (let i = 0; i < 24; i++) {
     let x = R() * m.w, y = R() * m.h, a = R() * Math.PI * 2;
@@ -193,10 +233,16 @@ function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
     const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
     const g = c.createLinearGradient(bb.x, bb.y, bb.x + bb.w, bb.y + bb.h);
     g.addColorStop(0, B.rockTop); g.addColorStop(1, B.rock);
-    c.fillStyle = g; shapePath(c, s, -8, 0, -4, 12); c.fill();
+    const top = terrainPattern(c, m.biome || 'desert', 'rocktop');
+    if (top) { // painted rock top, lit a little more toward the sun
+      c.fillStyle = top; shapePath(c, s, -8, 0, -4, 12); c.fill();
+      const sh = c.createLinearGradient(bb.x, bb.y, bb.x + bb.w, bb.y + bb.h);
+      sh.addColorStop(0, 'rgba(255,240,210,0.12)'); sh.addColorStop(1, 'rgba(60,35,15,0.18)');
+      c.fillStyle = sh; shapePath(c, s, -8, 0, -4, 12); c.fill();
+    } else { c.fillStyle = g; shapePath(c, s, -8, 0, -4, 12); c.fill(); }
     const RR = seeded(bb.x * 31 + bb.y);
     c.strokeStyle = B.crack; c.lineWidth = 2;
-    for (let k = 0; k < (bb.w * bb.h) / 2500; k++) {
+    for (let k = 0; !top && k < (bb.w * bb.h) / 2500; k++) { // painted tops have their own cracks
       const x = bb.x + 12 + RR() * (bb.w - 24), y = bb.y + 10 + RR() * (bb.h - 30);
       if (s.circ && (x - s.circ.x) ** 2 + (y - s.circ.y) ** 2 > (s.circ.r - 14) ** 2) continue;
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + 8 + RR() * 14, y + (RR() - 0.5) * 10); c.stroke();
