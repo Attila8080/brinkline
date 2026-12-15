@@ -7,6 +7,7 @@ import { Session } from './lockstep';
 import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
+import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 
@@ -134,6 +135,7 @@ export class Game {
   lastAttackToast = -1e9;
   baseCycle = 0; armyCycle = 0;
   prevPos = new Map<number, { x: number; y: number }>();
+  lastHp = new Map<number, number>(); // voices: which of my units just got hit
   paused = false; over = false;
   overviewPrev: { x: number; y: number; zoom: number } | null = null;
   level: string;
@@ -173,6 +175,7 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
+    preloadVoices();
   }
 
   get pl() { return this.world.players[this.me]; }
@@ -202,6 +205,7 @@ export class Game {
     const ev = s.step();
     s.pump(); // send the next frame straight away so nobody waits on us
     this.handleEvents(ev);
+    if (this.world.tick % 3 === 0) this.checkHurt();
     for (const id of [...this.sel]) if (!this.world.get(id)) this.sel.delete(id);
     if (this.pendingOutpost && this.world.tick % 5 === 0) this.checkPendingOutpost();
     if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
@@ -209,6 +213,18 @@ export class Game {
     if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); }
     if (this.world.tick % 4 === 0) this.onChange();
     return true;
+  }
+
+  // voices: one of my units on screen lost health since the last check (selected ones speak first)
+  checkHurt() {
+    let who: Ent | null = null;
+    for (const e of this.world.ents.values()) {
+      if (e.type !== 'unit' || e.owner !== this.me) continue;
+      const was = this.lastHp.get(e.id); this.lastHp.set(e.id, e.hp);
+      if (was !== undefined && e.hp < was && this.onScreen(e.x, e.y) && (!who || (this.sel.has(e.id) && !this.sel.has(who.id)))) who = e;
+    }
+    if (this.lastHp.size > 400) for (const id of [...this.lastHp.keys()]) if (!this.world.get(id)) this.lastHp.delete(id);
+    if (who) unitHurt(who.kind);
   }
 
   handleEvents(ev: SimEvent[]) {
@@ -230,7 +246,7 @@ export class Game {
         case 'death':
           if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, 0.6);
           break;
-        case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); this.lastAlert = { x: e.x, y: e.y }; } break;
+        case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); say(e.kind!, 'select'); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
@@ -248,12 +264,12 @@ export class Game {
         case 'unload': if (e.owner === this.me) { sfx('ui_command', 0.6); if (this.onScreen(e.x, e.y)) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 34, y2: 0, life: 14, max: 14, color: '#9fffb0' }); } break;
         case 'captured':
           if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} captured`); sfx('tower_captured'); }
-          else if (e.prev === this.me) { this.toast(`Enemy engineers captured your ${BLDS[e.kind!].name}!`); sfx('under_attack'); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (e.prev === this.me) { this.toast(`Enemy engineers captured your ${BLDS[e.kind!].name}!`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           else if (this.world.isAlly(this.me, e.owner) && e.kind === 'hq') this.toast(`${this.nameOf(e.owner)} captured an enemy Command base`);
           break;
         case 'breach': {
           const secs = Math.round(CAPTURE.hqWindow / TICK_HZ);
-          if (e.prev === this.me) { this.toast(`Enemy engineer breached your Command base! Kill the next engineer or it is taken (${secs}s)`); sfx('under_attack'); this.lastAlert = { x: e.x, y: e.y }; }
+          if (e.prev === this.me) { this.toast(`Enemy engineer breached your Command base! Kill the next engineer or it is taken (${secs}s)`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           else if (this.world.isAlly(this.me, e.owner)) this.toast(`Command base breached: get a second engineer in within ${secs}s`);
           break;
         }
@@ -267,7 +283,7 @@ export class Game {
           else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
           else if (e.kind === 'airstrike' || e.kind === 'barrage') {
             // everyone sees the warning; shout if it is coming down on my stuff
-            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); this.lastAlert = { x: e.x, y: e.y }; }
+            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }
           break;
         }
@@ -282,7 +298,7 @@ export class Game {
           if (e.owner === this.me) {
             combatPing();
             this.lastAlert = { x: e.x, y: e.y };
-            if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; this.toast('Base under attack'); sfx('under_attack'); }
+            if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; this.toast('Base under attack'); sfx('under_attack'); hush(3); }
           }
           break;
       }
@@ -353,12 +369,13 @@ export class Game {
   }
 
   ownUnits() { return [...this.world.ents.values()].filter(e => e.type === 'unit' && e.owner === this.me); }
-  setSel(ids: number[], add = false) {
+  setSel(ids: number[], add = false, speak = true) {
     if (!add) this.sel.clear();
     for (const i of ids) this.sel.add(i);
     this.selBld = 0; this.radial = null; this.cycleSet = []; this.cycleIdx = -1;
-    if (ids.length) sfx('ui_select');
+    if (ids.length) { sfx('ui_select'); if (speak) sayGroup(this.kindsOf(ids), 'select'); }
   }
+  kindsOf(ids: Iterable<number>) { const out: string[] = []; for (const i of ids) { const u = this.world.get(i); if (u && u.type === 'unit') out.push(u.kind); } return out; }
 
   // ----- the action dispatcher -----
   act(ac: Action) {
@@ -388,7 +405,7 @@ export class Game {
         if (e && !ac.add && this.isMyApc(e) && this.sel.size === 1 && this.sel.has(e.id)) { this.unloadApc(e); break; }
         if (e && e.type === 'unit' && e.owner === this.me) {
           this.selections++;
-          if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add);
+          if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add, !clickedUnit(e.id, e.kind));
         } else if (e && e.type === 'bld' && e.owner === this.me) {
           this.selections++; this.sel.clear(); this.selBld = e.id; this.openRadialFor(e);
         } else if (e && (e.type === 'site' || (e.type === 'tower' && e.owner === this.me))) {
@@ -417,7 +434,7 @@ export class Game {
       }
       case 'paint': {
         const ids = this.ownUnits().filter(u => (u.x - ac.x) ** 2 + (u.y - ac.y) ** 2 < (ac.r + u.radius) ** 2 && !this.sel.has(u.id)).map(u => u.id);
-        if (ids.length) { this.selections++; this.deviceUse[this.mode]++; for (const i of ids) this.sel.add(i); this.selBld = 0; this.radial = null; sfx('ui_select'); }
+        if (ids.length) { this.selections++; this.deviceUse[this.mode]++; for (const i of ids) this.sel.add(i); this.selBld = 0; this.radial = null; sfx('ui_select'); sayGroup(this.kindsOf(ids), 'select'); }
         break;
       }
       case 'command': {
@@ -428,9 +445,11 @@ export class Game {
           if (e && this.apcTap(e)) break;
           if (e && (e.type === 'unit' || e.type === 'bld') && this.world.isEnemy(this.me, e.owner)) {
             this.issue({ t: 'attack', ids, target: e.id });
+            sayGroup(this.kindsOf(ids), 'attack');
             this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#ff5a4a' });
           } else {
             this.issue({ t: 'move', ids, x: ac.x, y: ac.y });
+            sayGroup(this.kindsOf(ids), 'move');
             this.fx.push({ t: 'ring', x: ac.x, y: ac.y, x2: 22, y2: 0, life: 14, max: 14, color: '#9fffb0' });
           }
           sfx('ui_command');
@@ -550,12 +569,12 @@ export class Game {
     if (rest.length) this.issue({ t: 'move', ids: rest.map(u => u.id), x: e.x, y: e.y });
     this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#9fffb0' });
     this.toast(inf.length > free ? `${go.length} boarding, APC seats ${APC.seats}` : `${go.length} boarding the APC`);
-    sfx('ui_command');
+    sfx('ui_command'); say('apc', 'load');
     return true;
   }
   unloadApc(e: Ent) {
     if (!e.cargo.length) { this.toast('APC is empty: select infantry, then tap or right-click the APC to load'); sfx('ui_error'); return; }
-    this.issue({ t: 'unload', ids: [e.id] }); sfx('ui_command');
+    this.issue({ t: 'unload', ids: [e.id] }); sfx('ui_command'); say('apc', 'unload');
   }
 
   defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }

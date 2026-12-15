@@ -7,7 +7,8 @@
 //   'webaudio' (gapless loops)            - the normal path
 //   'media'    (<audio> elements, simpler) - used when Web Audio stays blocked or can't decode the
 //              files; Edge sometimes lets media elements play when it holds Web Audio back.
-// Settings (music volume, effects volume, mute) are kept in localStorage.
+// Settings (music, effects and voice volume, subtitles, mute) are kept in localStorage.
+// Unit voices (voice.ts) share this audio context and duck the music while a line plays.
 
 const FILES = { menu: 'menu', calm: 'calm', battle: 'battle', victory: 'victory', defeat: 'defeat', theme: 'theme-song' } as const;
 type Key = keyof typeof FILES;
@@ -15,10 +16,11 @@ const LOOPS: Key[] = ['menu', 'calm', 'battle', 'theme'];
 const url = (k: Key) => 'audio/' + FILES[k] + '.m4a';
 
 const SKEY = 'brinkline.audio.v1';
-export const AudioSettings = { music: 0.7, sfx: 0.8, muted: false };
+export const AudioSettings = { music: 0.7, sfx: 0.8, voice: 0.8, subs: false, muted: false };
 try { Object.assign(AudioSettings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch { /* defaults */ }
 export function saveAudio() { try { localStorage.setItem(SKEY, JSON.stringify(AudioSettings)); } catch { /* private mode */ } apply(); }
-const musicVol = () => (AudioSettings.muted ? 0 : AudioSettings.music);
+let duckUntil = 0, ducked = false; // music dips by 30% while a unit speaks
+const musicVol = () => (AudioSettings.muted ? 0 : AudioSettings.music * (ducked ? 0.7 : 1));
 
 let backend: 'none' | 'webaudio' | 'media' = 'none';
 let ac: AudioContext | null = null;
@@ -44,6 +46,16 @@ const now = () => performance.now() / 1000;
 
 function apply() {
   if (master && ac) master.gain.setTargetAtTime(musicVol(), ac.currentTime, 0.1);
+}
+
+/** for voice.ts: the running Web Audio context, or null (then voices use the backup player) */
+export function sharedAudio(): AudioContext | null { return backend === 'webaudio' && ac && ac.state === 'running' ? ac : null; }
+/** sound has been unlocked by a press (either player) */
+export const soundReady = () => backend !== 'none' && location.protocol !== 'file:';
+/** dip the music for this many seconds (a unit is talking) */
+export function duckMusic(secs: number) {
+  duckUntil = Math.max(duckUntil, now() + secs);
+  if (!ducked) { ducked = true; apply(); }
 }
 
 /** call from any tap, click, key or controller press */
@@ -173,6 +185,7 @@ export function updateMusic(dt: number, wantMode: 'menu' | 'match') {
   if (mode === 'end' && wantMode === 'menu') toMenu();
   heat = Math.max(0, heat - dt * 0.6);
   const t = now();
+  if (ducked && t > duckUntil) { ducked = false; apply(); }
   if (mode === 'menu') { level('menu', 1, 1.2); level('calm', 0); level('battle', 0); level('theme', 0, 1.5); }
   else if (mode === 'match') {
     // into battle after a few hits close together; back to calm after ~8 quiet seconds
