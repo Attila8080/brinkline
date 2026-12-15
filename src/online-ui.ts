@@ -1,7 +1,7 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf } from './data';
 import { mapsFor } from './map';
 import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
@@ -61,6 +61,7 @@ export class OnlineUi {
       applyPreset(l, ks[(at + 1) % ks.length]); this.pushLobby();
     });
     $('#b-win').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.win = WIN_KEYS[(WIN_KEYS.indexOf(winOf(l.win)) + 1) % WIN_KEYS.length]; this.pushLobby(); });
+    $('#b-weather').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.weather = WEATHER_KEYS[(WEATHER_KEYS.indexOf(weatherOf(l.weather)) + 1) % WEATHER_KEYS.length]; this.pushLobby(); });
     $('#b-start').addEventListener('click', () => this.start());
     $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
     $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#online'));
@@ -234,6 +235,8 @@ export class OnlineUi {
     $('#b-mode').textContent = `Teams: ${teamsLabel(playerColors(l))}`;
     $('#b-win').textContent = `Win by: ${WIN_MODES[winOf(l.win)].name}`;
     $<HTMLButtonElement>('#b-win').disabled = !this.isHost;
+    $('#b-weather').textContent = `Weather: ${WEATHER_SETTINGS[weatherOf(l.weather)].name}`;
+    $<HTMLButtonElement>('#b-weather').disabled = !this.isHost;
     $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
     $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
     $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;

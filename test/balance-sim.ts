@@ -7,7 +7,7 @@
 //   mirror   balanced AI vs balanced AI: start-side fairness, unit usage, time to win
 //   curve    difficulty curve: bots at 15 / 25 / 40 APM vs every AI level
 //   all      everything above
-// Options:  --n 10 (seeds per pairing)   --patch path/to/patch.json   --out results/dir   --quiet
+// Options:  --weather random|rain|storm|sun (matches; default off)   --n 10 (seeds per pairing)   --patch path/to/patch.json   --out results/dir   --quiet
 // Patch file: { "units": { "tank": { "hp": 520 } }, "blds": { "turret": { "s": 140 } }, "rules": { "counterMul": 1.6 }, "tiers": { "2": { "time": 40 } }, "ai": { "hard": { "income": 0.9 } }, "strike": { "airDmg": 120 }, "powers": { "drop": { "cost": 7 } }, "cp": { "trickle": 0.04 } }
 // (cd values are in ticks: 20 ticks = 1 second.)
 
@@ -23,6 +23,7 @@ const argv = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const MODE = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'all';
 const N = +opt('n', '10');
+const WEATHER_SET = opt('weather', 'off');
 const OUT = opt('out', '');
 const QUIET = argv.includes('--quiet');
 const PATCH = opt('patch', '');
@@ -123,6 +124,7 @@ class StratAI extends AI {
 interface Result { winSeat: number; min: number; reason: string; stats: any[] }
 function match(makeAis: (w: World, seed: number) => AI[], seed: number, incomeMul?: number[], maxMin = 30): Result {
   const w = new World(mapFor(2, 'ffa'), 2, seed, ['A', 'B'], [0, 1]);
+  if (WEATHER_SET !== 'off') w.setWeather(DATA.weatherOf(WEATHER_SET), 60 * DATA.TICK_HZ);
   if (incomeMul) w.incomeMul = incomeMul.slice();
   const ais = makeAis(w, seed);
   const pending = new Map<number, Cmd[]>();
