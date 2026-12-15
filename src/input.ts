@@ -15,6 +15,7 @@ export class Input {
   menuKey: ((e: KeyboardEvent) => boolean) | null = null; // a screen may take keys first (typing a code or a name)
   menuConfirm: (() => void) | null = null;
   menuBack: (() => void) | null = null;
+  menuAlt: (() => void) | null = null; // Y on a menu (invite friends in the lobby)
   menuOpen: () => boolean = () => false;
 
   constructor(public canvas: HTMLCanvasElement, public get: GetGame) {
@@ -210,6 +211,7 @@ export class Input {
       if (big < 0.3) this.menuRepeat = 0;
       if (pressed(0)) this.menuConfirm?.();
       if (pressed(1) || pressed(9)) this.menuBack?.();
+      if (pressed(3)) this.menuAlt?.();
       this.prevBtn = btn; return;
     }
     if (!g) { this.prevBtn = btn; return; }

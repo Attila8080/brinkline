@@ -1,0 +1,129 @@
+// Friends client: keeps this device's secret key, talks to the friends hub on the relay, and tracks
+// the friends list, who is online, and incoming invites. No DOM in here.
+//
+// The secret key (20 letters) never leaves this browser except to the hub, which keeps only a hash of it.
+// It doubles as the backup code: typing it on another device restores the same friend code and friends.
+
+import { CODE_ALPHABET } from './net';
+
+export const FC_LEN = 6, KEY_LEN = 20;
+export type Status = 'menu' | 'lobby' | 'match';
+export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
+export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
+export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
+
+const KEY = 'brinkline.key';
+export const fmtFc = (c: string) => (c && c.length === FC_LEN ? c.slice(0, 3) + '-' + c.slice(3) : c);
+export const cleanFc = (s: string) => s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('');
+export const validFc = (s: string) => s.length === FC_LEN && [...s].every(ch => CODE_ALPHABET.includes(ch));
+export function newKey() {
+  const out: string[] = [];
+  while (out.length < KEY_LEN) { const b = new Uint8Array(32); crypto.getRandomValues(b); for (const x of b) if (x < 240 && out.length < KEY_LEN) out.push(CODE_ALPHABET[x % 20]); }
+  return out.join('');
+}
+export const fmtKey = (k: string) => k.replace(/(.{5})(?=.)/g, '$1 ');
+
+export class FriendsClient {
+  ws: WebSocket | null = null;
+  me: { code: string; name: string } | null = null;
+  friends: FriendEntry[] = [];
+  incoming: Incoming[] = [];      // invites and join requests waiting for an answer
+  asked = new Map<string, number>(); // friend code -> when we asked to join them (their invite then auto-joins)
+  connected = false;
+  st: Status = 'menu'; open = false;
+  stopped = false;
+  retry = 0;
+  timer: any = null; pinger: any = null;
+  restoring: string | null = null; prevKey: string | null = null;
+  ticketWait: ((t: string) => void) | null = null;
+  lastErr = '';
+  onChange: () => void = () => {};
+  onIncoming: (i: Incoming) => void = () => {};
+  onNote: (text: string) => void = () => {};
+
+  constructor(public url: string, public store: KeyStore, public name: () => string) {}
+
+  key() { let k = this.store.get(KEY); if (!k || k.length !== KEY_LEN) { k = newKey(); this.store.set(KEY, k); } return k; }
+
+  start() {
+    if (!this.url || this.ws) return;
+    this.stopped = false;
+    const ws = new WebSocket(this.url.replace(/\/+$/, '') + '/friends');
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0;
+      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring }));
+      this.pinger = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000);
+    };
+    ws.onmessage = ev => { if (ev.data === 'pong') return; let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; } if (m && typeof m === 'object') this.handle(m); };
+    ws.onclose = () => {
+      clearInterval(this.pinger);
+      if (this.ws !== ws) return;
+      this.ws = null; this.connected = false; this.onChange();
+      if (this.stopped) return;
+      const wait = Math.min(30000, 2000 * 2 ** this.retry++);
+      this.timer = setTimeout(() => this.start(), wait);
+    };
+    ws.onerror = () => { /* onclose follows */ };
+  }
+  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.pinger); const ws = this.ws; this.ws = null; this.connected = false; try { ws?.close(); } catch { /* ignore */ } }
+  restart() { this.stop(); this.retry = 0; this.start(); }
+
+  handle(m: any) {
+    switch (m.k) {
+      case 'me':
+        this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
+        if (this.restoring) { this.restoring = null; this.prevKey = null; this.onNote('Restored: welcome back'); }
+        break;
+      case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
+      case 'st': { const f = this.friends.find(x => x.code === m.code); if (f) { f.st = m.st; f.open = !!m.open; } break; }
+      case 'req': this.onNote(`${m.name} wants to be friends`); break;
+      case 'inv': case 'ask': {
+        const i: Incoming = { k: m.k, from: m.from, name: m.name, room: m.room, info: m.info, exp: m.k === 'inv' ? Math.min(Number(m.exp) || 0, Date.now() + 120000) : Date.now() + 60000 };
+        this.incoming = this.incoming.filter(x => !(x.from === i.from && x.k === i.k)).concat(i);
+        this.onIncoming(i); break;
+      }
+      case 'no': this.onNote(m.what === 'ask' ? `${m.name} can't take you right now` : `${m.name} said no thanks`); break;
+      case 'sent': this.onNote(`Sent to ${m.name}`); break;
+      case 'err':
+        this.lastErr = m.msg;
+        if (m.restore && this.restoring) { // unknown backup code: go back to our own key
+          this.restoring = null;
+          if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
+        }
+        this.onNote(String(m.msg)); break;
+      case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
+      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote('New backup code made: the old one no longer works'); } break;
+      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onNote('Your friend code and friends list were deleted'); break;
+    }
+    this.onChange();
+  }
+  pendingKey: string | null = null;
+
+  send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
+  setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
+  rename(name: string) { this.send({ k: 'name', name }); }
+  add(code: string) { return this.send({ k: 'add', code: cleanFc(code) }); }
+  accept(code: string) { this.send({ k: 'accept', code }); }
+  remove(code: string) { this.send({ k: 'remove', code }); }
+  block(code: string) { this.send({ k: 'block', code }); }
+  invite(to: string, room: string, info: string) { this.send({ k: 'inv', to, room, info }); }
+  ask(to: string) { if (this.send({ k: 'ask', to })) this.asked.set(to, Date.now()); }
+  decline(i: Incoming) { this.drop(i); this.send({ k: 'no', to: i.from, what: i.k }); }
+  drop(i: Incoming) { this.incoming = this.incoming.filter(x => x !== i); }
+  pending() { const now = Date.now(); this.incoming = this.incoming.filter(i => i.exp > now); return this.incoming; }
+  newCode() { this.send({ k: 'newcode' }); }
+  newBackup() { const k = newKey(); this.pendingKey = k; this.send({ k: 'rekey', key: k }); }
+  forget() { this.send({ k: 'forget' }); }
+  restore(key: string) {
+    if (key.length !== KEY_LEN) return;
+    this.prevKey = this.store.get(KEY); this.restoring = key; this.store.set(KEY, key);
+    this.me = null; this.friends = []; this.restart();
+  }
+  // a one-use ticket that lets the room show friends a verified tick beside our name
+  ticket(): Promise<string> {
+    if (!this.send({ k: 'ticket' })) return Promise.resolve('');
+    return new Promise(res => { this.ticketWait = res; setTimeout(() => { if (this.ticketWait === res) { this.ticketWait = null; res(''); } }, 1500); });
+  }
+  isFriend(code: string | undefined) { return !!code && this.friends.some(f => f.code === code && f.rel === 'f'); }
+}

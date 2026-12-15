@@ -149,6 +149,17 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .seat span{flex:1}.seat em{font-style:normal;color:var(--dim);font-size:13px;font-weight:500}
 .seat[disabled]{opacity:1;cursor:default}
 .mb[disabled]{opacity:.5;cursor:default}.mb[disabled]:focus-visible{outline:none}
+.frlist{display:grid;gap:6px;margin:6px 0 8px}
+.fr{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-height:44px}
+.fr .dot{width:12px;height:12px;border-radius:50%;flex:none;background:#5d6157}
+.fr .dot.menu{background:var(--ok)}.fr .dot.lobby{background:#5aa9ff}.fr .dot.match{background:var(--amber)}
+.fr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fr em{font-style:normal;color:var(--dim);font-size:13px;font-weight:500}
+.fr.req em{color:var(--amber)}
+.frbox h3 b{color:var(--amber);letter-spacing:.08em;font-weight:700}
+.frempty{color:var(--dim);font-size:14px;margin:6px 0}
+.code.long{flex-wrap:wrap;gap:4px}.code.long i{width:30px;height:40px;font-size:20px}.code.long i:nth-child(5n){margin-right:8px}
+#me-key{letter-spacing:.08em;color:var(--amber)}
+.tick{color:var(--ok);font-weight:700}
 body.is-online .solo,body:not(.is-online) .onl{display:none}
 #b-watch{display:none}
 body.elim #b-watch{display:inline-block}
@@ -302,7 +313,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   </div>
 </div></div>
 
-<div class="overlay" id="online"><div class="panel">
+<div class="overlay" id="online"><div class="panel scrollable">
   <h2>Play online</h2>
   <p class="sub" id="on-status">Make a room and share its code, or join a friend's room.</p>
   <label class="namerow">Your name <input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
@@ -311,12 +322,22 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" id="b-join">Join with code</button>
     <button class="mb" id="b-on-back">Back</button>
   </div>
-  <p class="fine">Only your name, the room code and game orders go through the game server. Nothing is saved.</p>
+  <div class="grp frbox" id="fr-box" hidden>
+    <h3>Friends · your code <b id="fr-code">…</b></h3>
+    <div class="frlist" id="fr-list"></div>
+    <div class="mbs">
+      <button class="mb" id="b-fr-add">Add friend</button>
+      <button class="mb" id="b-fr-share">Share my code</button>
+      <button class="mb" id="b-fr-me">Backup and privacy</button>
+    </div>
+    <p class="fine" id="fr-note"></p>
+  </div>
+  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your friend code and your friends list.</p>
 </div></div>
 
 <div class="overlay" id="join"><div class="panel">
-  <h2>Join a room</h2>
-  <p class="sub">Type the 5-letter code, or pick the letters below.</p>
+  <h2 id="join-title">Join a room</h2>
+  <p class="sub" id="join-sub">Type the 5-letter code, or pick the letters below.</p>
   <div class="code" id="code-boxes"><i></i><i></i><i></i><i></i><i></i></div>
   <div class="letters" id="letters"></div>
   <div class="mbs">
@@ -336,10 +357,47 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" id="b-win">Win by</button>
     <button class="mb" id="b-speed">Speed: Normal</button>
     <button class="mb" id="b-map">Map: Random</button>
+    <button class="mb" id="b-invite" hidden>Invite friends<small>Y · I</small></button>
     <button class="mb primary" id="b-start">Start match</button>
     <button class="mb" id="b-leave">Leave room</button>
   </div>
   <p class="sub" id="lb-note"></p>
+</div></div>
+
+<div class="overlay" id="friend"><div class="panel">
+  <h2 id="fd-name"></h2>
+  <p class="sub" id="fd-text"></p>
+  <div class="mbs" id="fd-acts"></div>
+</div></div>
+
+<div class="overlay" id="invite"><div class="panel scrollable">
+  <h2>Invite friends</h2>
+  <p class="sub">Online friends get a message and join this room with one press. An invite lasts 2 minutes.</p>
+  <div class="frlist" id="iv-list"></div>
+  <div class="mbs"><button class="mb" id="b-iv-back">Back to the room</button></div>
+  <p class="fine" id="iv-note"></p>
+</div></div>
+
+<div class="overlay" id="incoming"><div class="panel">
+  <h2 id="in-title"></h2>
+  <p class="sub" id="in-text"></p>
+  <div class="mbs"><button class="mb primary" id="b-in-yes" data-autofocus></button><button class="mb" id="b-in-no"></button></div>
+</div></div>
+
+<div class="overlay" id="me"><div class="panel scrollable">
+  <h2>Your friend code <span id="me-code" class="bigcode"></span></h2>
+  <p class="sub">Friends add you with this code. It is safe to share.</p>
+  <p class="sub">Backup code: <b id="me-key">hidden</b></p>
+  <p class="fine">The backup code is your key. Enter it on another device, or after clearing your browser, to keep your friend code and friends. Anyone who has it can play as you, so keep it private.</p>
+  <div class="mbs">
+    <button class="mb" id="b-me-show">Show backup code</button>
+    <button class="mb" id="b-me-restore">Use a backup code</button>
+    <button class="mb" id="b-me-code">New friend code</button>
+    <button class="mb" id="b-me-key">New backup code</button>
+    <button class="mb" id="b-me-forget">Forget me</button>
+    <button class="mb" id="b-me-back">Back</button>
+  </div>
+  <p class="fine" id="me-note"></p>
 </div></div>
 
 <div class="overlay" id="msg"><div class="panel">

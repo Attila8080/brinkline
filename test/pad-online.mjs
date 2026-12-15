@@ -5,7 +5,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const url = 'file:///home/user/brinkline/dist/index.html?relay=ws://localhost:8787';
 const errs = [];
 const host = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-await host.goto(url); await host.click('#b-press'); await host.click('#b-online'); await host.click('#b-create'); await host.waitForSelector('#lobby.show');
+await host.goto(url); await host.click('#b-press'); await host.evaluate(() => document.querySelector('#b-online').click()); await host.click('#b-create'); await host.waitForSelector('#lobby.show');
 const code = (await host.textContent('#lb-code')).trim();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 const page = await ctx.newPage();

@@ -68,6 +68,11 @@ B.send({ k: 'ask', to: A.code });
 ok(await A.wait(m => m.k === 'ask' && m.from === B.code), 'B asks to join A: A is asked');
 A.send({ k: 'no', to: B.code, what: 'ask' });
 ok(await B.wait(m => m.k === 'no' && m.what === 'ask'), 'A says no: B is told');
+B.send({ k: 'ask', to: A.code }); await A.wait(m => m.k === 'ask');
+ok((await B.wait(m => m.k === 'err'))?.msg.includes('moment ago'), 'asking again within 30 s is refused');
+await sleep(10);
+A.send({ k: 'inv', to: B.code, room: 'QWERT' });
+ok(!(await A.wait(m => m.k === 'err', 300)), 'letting in a friend who asked works right after an invite');
 
 console.log('blocking');
 C.send({ k: 'add', code: A.code });

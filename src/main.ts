@@ -45,7 +45,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg'];
+const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg', '#friend', '#invite', '#incoming', '#me'];
 function show(id: string | null) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();
@@ -92,6 +92,7 @@ input.menuKey = e => {
 input.menuConfirm = () => { unlock(); if (ddConfirm()) return; const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
 input.menuBack = () => {
   if (ddBack()) return;
+  if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
 };
@@ -179,7 +180,8 @@ $('#b-go').addEventListener('click', () => {
   else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
-const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode });
+const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
+input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; show(null); }
 
 $('#b-resume').addEventListener('click', resume);

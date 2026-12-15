@@ -62,6 +62,7 @@ export class Hub {
   hits = new Map<string, number[]>();     // rate limits (memory only, best effort)
   buckets = new WeakMap<object, { tokens: number; last: number }>();
   gone = new Set<unknown>();              // sockets closing right now
+  asks = new Map<string, number>();       // "asker:host" -> when they asked to join
 
   constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) {}
 
@@ -181,11 +182,14 @@ export class Hub {
         if (d.k === 'inv') {
           const room = typeof d.room === 'string' ? d.room.toUpperCase() : '';
           if (!validCode(room)) break;
-          if (this.limited(`inv:${me.id}:${o.id}`, 1, INVITE_GAP_MS)) { err(`You invited ${o.name} a moment ago`); break; }
+          // letting in a friend who asked to join is always allowed; other invites: one per friend per 30 s
+          const asked = this.asks.get(`${o.id}:${me.id}`); this.asks.delete(`${o.id}:${me.id}`);
+          if (!(asked && now - asked < INVITE_MS) && this.limited(`inv:${me.id}:${o.id}`, 1, INVITE_GAP_MS)) { err(`You invited ${o.name} a moment ago`); break; }
           this.sendTo(o.id, { k: 'inv', from: me.code, name: me.name, room, info: cleanInfo(d.info), exp: now + INVITE_MS });
           c.send(JSON.stringify({ k: 'sent', to: o.code, name: o.name }));
         } else if (d.k === 'ask') {
           if (this.limited(`ask:${me.id}:${o.id}`, 1, INVITE_GAP_MS)) { err(`You asked ${o.name} a moment ago`); break; }
+          this.asks.set(`${me.id}:${o.id}`, now); if (this.asks.size > 5000) this.asks.clear();
           this.sendTo(o.id, { k: 'ask', from: me.code, name: me.name });
           c.send(JSON.stringify({ k: 'sent', to: o.code, name: o.name }));
         } else this.sendTo(o.id, { k: 'no', from: me.code, name: me.name, what: d.what === 'ask' ? 'ask' : 'inv' });

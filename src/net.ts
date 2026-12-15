@@ -15,7 +15,7 @@ export const NAME_MAX = 16;
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
 
-export interface Peer { id: number; name: string }
+export interface Peer { id: number; name: string; fc?: string } // fc: friend code, vouched for by the friends hub
 export type SlotState =
   | { s: 'open' } | { s: 'closed' }
   | { s: 'human'; peer: number; name: string }
@@ -78,7 +78,7 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
 
 export type NetEvent =
   | { k: 'welcome'; code: string; you: number; host: number; peers: Peer[] }
-  | { k: 'peer'; id: number; name: string }
+  | { k: 'peer'; id: number; name: string; fc?: string }
   | { k: 'gone'; id: number }
   | { k: 'error'; msg: string }
   | { k: 'closed' }
@@ -88,16 +88,18 @@ export class RelayClient {
   ws: WebSocket | null = null;
   code = ''; you = -1; host = -1;
   peers = new Map<number, string>();
+  peerFc = new Map<number, string>(); // verified friend codes of the people in the room
   onEvent: (e: NetEvent) => void = () => {};
   closedByMe = false;
 
   constructor(public url: string) {}
 
-  open(params: { create?: boolean; code?: string; name: string }) {
+  open(params: { create?: boolean; code?: string; name: string; t?: string }) {
     const u = new URL(this.url.replace(/\/+$/, '') + '/ws');
     if (params.create) u.searchParams.set('create', '1');
     if (params.code) u.searchParams.set('code', params.code);
     u.searchParams.set('name', cleanName(params.name) || 'Player');
+    if (params.t) u.searchParams.set('t', params.t);
     const ws = new WebSocket(u.toString());
     this.ws = ws;
     ws.onmessage = ev => {
@@ -106,10 +108,10 @@ export class RelayClient {
       switch (m.k) {
         case 'welcome':
           this.code = m.code; this.you = m.you; this.host = m.host;
-          for (const p of m.peers) this.peers.set(p.id, p.name);
+          for (const p of m.peers) { this.peers.set(p.id, p.name); if (typeof p.fc === 'string') this.peerFc.set(p.id, p.fc); }
           this.onEvent(m); break;
-        case 'peer': this.peers.set(m.id, m.name); this.onEvent(m); break;
-        case 'gone': this.peers.delete(m.id); this.onEvent(m); break;
+        case 'peer': this.peers.set(m.id, m.name); if (typeof m.fc === 'string') this.peerFc.set(m.id, m.fc); this.onEvent(m); break;
+        case 'gone': this.peers.delete(m.id); this.peerFc.delete(m.id); this.onEvent(m); break;
         case 'error': this.onEvent(m); break;
         case 'm': this.onEvent({ k: 'msg', from: m.f, d: m.d }); break;
       }
