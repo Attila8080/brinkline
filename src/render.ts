@@ -10,7 +10,7 @@ import { Assets } from './assets';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles, rockOutline } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -927,7 +927,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   // ---- shadows, all on the ground, unioned per object so they never stack darker
   ground(ctx); ctx.fillStyle = PAL.shadow;
   const B = biomeOf(m);
-  const rocks = obstacles(m, 'rock').map(shapePts), trees = obstacles(m, 'trees').map(shapePts);
+  const rocks = obstacles(m, 'rock').map(rockOutline), trees = obstacles(m, 'trees').map(shapePts);
   for (const p of rocks) castShadow(ctx, p, ROCK_H);
   for (const p of trees) castShadow(ctx, p, TREE_H);
   for (const b of blds) castShadow(ctx, fpPoints(b), bldH(b));
