@@ -14,7 +14,8 @@
 // Sound keys the game already fires (see playEvents in game.ts):
 //   shot_<unitKind>, shot_bld, boom, death_inf, death_veh, death_air, death_bld,
 //   ready_<unitKind> (voice: unit ready), built_<buildingKind>, tower_captured, tower_lost,
-//   under_attack, crate, tier_up, ability_<unitKind>, ui_select, ui_command, ui_radial, ui_error, win, lose
+//   under_attack, crate, tier_up, ability_<unitKind>, ui_select, ui_command, ui_radial, ui_error, win, lose,
+//   thunder (storm lightning)
 
 import { AudioSettings } from './music';
 

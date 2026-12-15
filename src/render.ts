@@ -8,6 +8,7 @@ import { Ent, Zone } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, CAPTURE, CARRIER, LASER } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
+import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
@@ -90,6 +91,8 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const blds = ents.filter(e => e.type === 'bld' && vis(e));
   const pos = new Map<number, { x: number; y: number }>();
   for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
+  const WM = weatherMix(g.world);
+  if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
 
   // selection rings sit on the ground, under the unit
   for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' && !ISO ? 22 : 0), u.radius, '#9fffb0'); }
@@ -111,8 +114,18 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   }
 
+  // bright sun: glints off vehicles turning side-on to the sun, a few at a time
+  if (WM.sun > 0.05 && WFX.level !== 'off') {
+    const gl: { u: Ent; a: number }[] = [];
+    for (const u of units) if (UNITS[u.kind].cls === 'veh') { const a = glint(u.id, Math.atan2(u.fy, u.fx), time) * WM.sun; if (a > 0.05) gl.push({ u, a }); }
+    gl.sort((p, q) => q.a - p.a);
+    for (const { u, a } of gl.slice(0, 6)) { const p = pos.get(u.id)!; upright(ctx, p.x, p.y, unitH(u)); glintStar(ctx, p.x - u.radius * 0.3, p.y - u.radius * (ISO ? 0.5 : 0.3), u.radius * 1.7, a); }
+  }
+
   // the sandstorm haze, on the ground plane over everything standing (works for top-down, iso and turned cameras)
   ground(ctx); V.draw(ctx, dt);
+  // rain, dust, tint and lightning: screen space, under strike warnings and bars so those stay readable
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));

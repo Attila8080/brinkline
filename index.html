@@ -29,6 +29,9 @@ button{font:inherit;color:inherit}
 .chip small{color:var(--dim);font-size:13px}
 .chip .k{color:var(--dim);font-size:13px}
 .chip.warn{border-color:var(--amber);color:var(--amber)}
+#c-wx[hidden]{display:none}
+#wx-i{font-size:15px}
+@media(max-width:620px){#c-wx b{display:none}#c-wx.warn b{display:inline}}
 #scorebar{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(340px,60vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px 4px;pointer-events:none;text-align:center}
 #scorebar.show{display:block}
 #scorebar .sbt{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
@@ -208,7 +211,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <div class="chip" id="c-mast"><span class="k">Masts</span><span class="ks">M</span><b id="r-mast">0</b></div>
     </div>
     <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
-    <div class="right"><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
+    <div class="right"><div class="chip" id="c-wx" hidden><span id="wx-i"></span><b id="wx"></b></div><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="toasts"></div>
   <div id="voice-sub"></div>
@@ -251,6 +254,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
     <div class="row" id="row-diff"><label>Difficulty</label><div class="dd" data-dd="diff"></div></div>
     <div class="row" id="row-win"><label>Win by</label><div class="dd" data-dd="win"></div></div>
+    <div class="row" id="row-weather"><label>Weather</label><div class="dd" data-dd="weather"></div></div>
     <div class="row" id="row-map"><label>Map</label><div class="dd" data-dd="map"></div></div>
     <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
@@ -261,7 +265,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <h3>Visual</h3>
       <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
       <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-      <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div>
+      <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div>
     </div>
     <div class="grp">
       <h3>Sound</h3>
@@ -299,7 +303,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
-      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
@@ -338,6 +342,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="mbs">
     <button class="mb" id="b-mode">Teams</button>
     <button class="mb" id="b-win">Win by</button>
+    <button class="mb" id="b-weather">Weather: Random</button>
     <button class="mb" id="b-speed">Speed: Normal</button>
     <button class="mb" id="b-map">Map: Random</button>
     <button class="mb primary" id="b-start">Start match</button>
@@ -364,7 +369,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <h3>Visual</h3>
     <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
     <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div>
+    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div>
     <div class="row"><label>Game speed</label><span class="ro" id="pause-speed">Normal</span></div>
   </div>
   <div class="grp">

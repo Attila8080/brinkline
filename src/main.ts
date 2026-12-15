@@ -1,11 +1,12 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
+import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { Game, RItem, soloSetup, VIEW, setIso, setRotOn } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap } from './map';
@@ -116,7 +117,7 @@ function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, win: level === 'passive' ? 'destroy' : soloWin }));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -158,6 +159,9 @@ registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; sto
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
 registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey; store('brinkline.win', v); startLabels(); },
   opts: () => WIN_KEYS.map(k => [k, WIN_MODES[k].name, WIN_MODES[k].info]) });
+let soloWeather = recall('brinkline.weather', 'random', WEATHER_KEYS) as WeatherSetting;
+registerDropdown('weather', { get: () => soloWeather, set: v => { soloWeather = v as WeatherSetting; store('brinkline.weather', v); startLabels(); },
+  opts: () => WEATHER_KEYS.map(k => [k, WEATHER_SETTINGS[k].name, WEATHER_SETTINGS[k].info]) });
 registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
   opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
 function startLabels() {
@@ -168,6 +172,7 @@ function startLabels() {
   $('#row-color').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
+  $('#row-weather').style.display = online ? 'none' : '';
   const mp = soloMapFor(curN()), mapName = mp === 'random' ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map';
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
@@ -230,6 +235,10 @@ function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); refreshDro
 // Camera turning: free (default) or off. Off locks the camera facing north, for when painted sprites arrive.
 registerDropdown('view', { get: () => (VIEW.iso ? 'iso' : 'top'), set: v => { if ((v === 'iso') !== VIEW.iso) toggleView(); }, opts: () => [['top', 'Top-down'], ['iso', 'Isometric', 'V key']] });
 registerDropdown('rot', { get: () => (VIEW.rotOn ? 'free' : 'off'), set: v => setRotOn(v === 'free'), opts: () => [['free', 'Free turning'], ['off', 'Locked north']] });
+// weather on screen (per device; the weather's effect on the match is the same for everyone)
+registerDropdown('wfx', { get: () => WFX.level, set: v => { WFX.level = v as WfxLevel; saveWfx(); }, opts: () => [['full', 'Full'], ['light', 'Light', 'less rain, no splashes'], ['off', 'Off', 'icon only']] });
+registerDropdown('wflash', { get: () => (WFX.flash ? 'on' : 'off'), set: v => { WFX.flash = v === 'on'; saveWfx(); }, opts: () => [['on', 'On'], ['off', 'Off']] });
+registerDropdown('wshake', { get: () => (WFX.shake ? 'on' : 'off'), set: v => { WFX.shake = v === 'on'; saveWfx(); }, opts: () => [['on', 'On'], ['off', 'Off']] });
 registerDropdown('dust', { get: () => (FOG.motion ? 'on' : 'off'), set: v => setDustMotion(v === 'on'), opts: () => [['on', 'Drifting'], ['off', 'Still']] });
 mountDropdowns();
 startLabels();
@@ -266,6 +275,9 @@ function hud() {
   const t = Math.floor((lim ? Math.max(0, lim - g.world.tick) : g.world.tick) / g.hz); // real time (counts down in timed modes)
   setText($('#clock'), `${lim ? '⏱ ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${g.speed < 1 ? ' · slow' : g.speed > 1 ? ' · fast' : ''}`);
   $('#clock').parentElement!.classList.toggle('warn', !!lim && t < 60);
+  const wl = weatherLabel(g.world, g.hz), wc = $('#c-wx');
+  wc.hidden = !wl;
+  if (wl) { setText($('#wx-i'), wl.icon); setText($('#wx'), wl.text); wc.title = wl.tip; wc.classList.toggle('warn', wl.text.includes(' in 0:')); }
 
   // toasts
   const now = performance.now();

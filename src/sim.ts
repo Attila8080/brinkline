@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -112,6 +112,8 @@ export function sightOf(e: Ent): number {
 
 const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
+export interface Spell { kind: WeatherKind; start: number; end: number }
+
 export class World {
   tick = 0;
   ents = new Map<number, Ent>();
@@ -136,9 +138,15 @@ export class World {
   // so it is the same on every client; used to aim powers and by the AI. The haze on screen draws from it too.
   sCols = 0; sRows = 0;
   vis: Uint8Array[] = []; seen: Uint8Array[] = [];
+  // weather: spells back to back (tick ranges), drawn from the match seed; wx = the multipliers in force this tick
+  seed: number;
+  weather: Spell[] = [];
+  wxIdx = 0; wxFade = 1; wxWarn = 0;
+  wx = { veh: 1, inf: 1, air: 1, sight: 1, range: 1 };
 
   constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
+    this.seed = seed;
     this.rng = new Rng(seed);
     this.incomeMul = Array.from({ length: numPlayers }, () => 1);
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
@@ -632,6 +640,7 @@ export class World {
     this.events = [];
     for (const c of cmds) this.apply(c);
     if (this.winner >= 0) { this.tick++; return; }
+    if (this.weather.length) this.updateWeather();
 
     let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
     for (const e of this.ents.values()) {
@@ -724,7 +733,8 @@ export class World {
       if (u.abilCd > 0) u.abilCd--;
       if (u.buffT > 0) u.buffT--;
       if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
-      let speed = d.speed / TICK_HZ;
+      let speed = d.speed / TICK_HZ * this.wx[d.cls];
+      const range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
 
       if (d.heal && this.tick % 10 === 0) {
@@ -759,11 +769,11 @@ export class World {
         else this.chase(u, tgt, speed, false);
         continue;
       }
-      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, d.range + 70, d);
+      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, range + 70, d);
 
       if (tgt && d.dmg > 0) {
         const dd = Math.sqrt(dist2(u, tgt)) - tgt.radius;
-        const inRange = dd <= d.range && (!d.minRange || dd >= d.minRange);
+        const inRange = dd <= range && (!d.minRange || dd >= d.minRange);
         if (inRange) {
           u.fx = (tgt.x - u.x) / (dd + tgt.radius || 1); u.fy = (tgt.y - u.y) / (dd + tgt.radius || 1);
           if (u.cd <= 0) this.fire(u, tgt);
@@ -971,6 +981,47 @@ export class World {
       const hq = this.get(w.hq); this.events.push({ t: 'win', owner: this.winner, x: hq?.x || 0, y: hq?.y || 0 });
     }
   }
+  // Weather schedule for the match. tpm = ticks per real minute (game speed included), so spells last real minutes.
+  // Uses its own random stream from the seed, so the rest of the match plays out the same with weather on or off.
+  setWeather(set: WeatherSetting, tpm: number) {
+    this.weather = []; this.wxIdx = 0; this.wx = { veh: 1, inf: 1, air: 1, sight: 1, range: 1 };
+    this.wxFade = Math.max(1, Math.round(WEATHER_RULES.fade / 60 * tpm)); this.wxWarn = Math.round(WEATHER_RULES.warn / 60 * tpm);
+    if (set === 'off') return;
+    if (set !== 'random') { this.weather.push({ kind: set, start: 0, end: Number.MAX_SAFE_INTEGER }); this.updateWeather(); return; }
+    const R = new Rng((this.seed ^ 0x5eed7a1) >>> 0);
+    const W = WEATHER_RULES.weights[this.map.biome || 'desert'] || WEATHER_RULES.weights.desert;
+    const len = (k: WeatherKind) => Math.round((WEATHER[k].min + R.next() * (WEATHER[k].max - WEATHER[k].min)) * tpm);
+    let t = 0, prev: WeatherKind = 'clear';
+    while (t < tpm * 360 && this.weather.length < 400) { // six hours of spells
+      let k: WeatherKind = 'clear';
+      if (this.weather.length && (prev === 'clear' || R.next() >= WEATHER_RULES.afterSpellClear)) {
+        const opts = (['sun', 'rain', 'storm'] as const).filter(x => x !== prev);
+        let tot = 0; for (const x of opts) tot += W[x];
+        let pick = R.next() * tot; k = opts[opts.length - 1];
+        for (const x of opts) { pick -= W[x]; if (pick < 0) { k = x; break; } }
+      }
+      const n = len(k);
+      this.weather.push({ kind: k, start: t, end: t + n });
+      t += n; prev = k;
+    }
+    this.updateWeather();
+  }
+  updateWeather() {
+    const W = this.weather;
+    while (this.wxIdx < W.length - 1 && this.tick >= W[this.wxIdx].end) this.wxIdx++;
+    const cur = W[this.wxIdx], prev = this.wxIdx > 0 ? W[this.wxIdx - 1] : cur;
+    const k = Math.min(1, (this.tick - cur.start) / this.wxFade);
+    const a = WEATHER[prev.kind], b = WEATHER[cur.kind];
+    this.wx.veh = a.veh + (b.veh - a.veh) * k; this.wx.inf = a.inf + (b.inf - a.inf) * k; this.wx.air = a.air + (b.air - a.air) * k;
+    this.wx.sight = a.sight + (b.sight - a.sight) * k; this.wx.range = a.range + (b.range - a.range) * k;
+  }
+  // for the screen: the spell now, the one before it, how far the change has blended (0..1) and the next change
+  weatherNow(tick = this.tick) {
+    const W = this.weather; if (!W.length) return null;
+    let i = this.wxIdx; while (i < W.length - 1 && tick >= W[i].end) i++;
+    const cur = W[i], prev = i > 0 ? W[i - 1] : cur, next = i < W.length - 1 ? W[i + 1] : null;
+    return { cur: cur.kind, prev: prev.kind, k: Math.min(1, Math.max(0, (tick - cur.start) / this.wxFade)), next: next ? next.kind : null, nextIn: next ? next.start - tick : Infinity, warn: this.wxWarn };
+  }
   setWin(key: WinKey, ticks: number) { this.winMode = key; this.timeLimit = WIN_MODES[key].min > 0 ? ticks : 0; }
   // a player's score: what they destroyed or captured + what they have standing + a bonus per mast held
   score(pid: number) {
@@ -1072,7 +1123,7 @@ export class World {
     };
     for (const e of this.ents.values()) {
       if (e.owner < 0) continue;
-      const r = sightOf(e); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
+      const r = sightOf(e) * this.wx.sight; if (r) stamp(this.teams[e.owner], e.x, e.y, r);
     }
     for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end) stamp(this.teams[z.owner], z.x, z.y, z.r);
   }

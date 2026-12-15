@@ -248,6 +248,41 @@ export function teamsLabel(colors: number[]) {
 }
 
 // ---------- Fog of war: how far things see (world px). Shared by the sim (aiming powers, AI) and the haze. ----------
+// ---------- Weather ----------
+// A match starts clear, then spells of weather come and go. The schedule is drawn from the match seed (its own
+// random stream), so every client gets the same storm on the same tick. Multipliers below act in the simulation:
+// movement per unit class, sight for everyone, and range for long-range units. Spell lengths are in real minutes.
+export type WeatherKind = 'clear' | 'sun' | 'rain' | 'storm';
+export interface WeatherDef { name: string; min: number; max: number; veh: number; inf: number; air: number; sight: number; range: number; info: string }
+export const WEATHER: Record<WeatherKind, WeatherDef> = {
+  clear: { name: 'Clear', min: 3, max: 6, veh: 1, inf: 1, air: 1, sight: 1, range: 1, info: 'no effect' },
+  sun: { name: 'Bright sun', min: 4, max: 7, veh: 1, inf: 1, air: 1, sight: 1.1, range: 1, info: 'sight +10%' },
+  rain: { name: 'Rain', min: 4, max: 7, veh: 0.9, inf: 0.95, air: 1, sight: 0.9, range: 1, info: 'vehicles -10%, infantry -5%, sight -10%' },
+  storm: { name: 'Storm', min: 3, max: 5, veh: 0.75, inf: 0.85, air: 0.9, sight: 0.8, range: 0.85, info: 'vehicles -25%, infantry -15%, air -10%, sight -20%, long range -15%' },
+};
+export const WEATHER_RULES = {
+  fade: 30, // seconds a change takes to blend in (speed ramps with it)
+  warn: 30, // seconds of forecast on screen before a change starts
+  longRange: 300, // units with at least this range lose range in a storm (artillery, carrier, sniper)
+  afterSpellClear: 0.5, // chance a clear spell follows a weather spell (else straight into another kind)
+  weights: { // how often each kind is picked, per biome
+    desert: { sun: 3, rain: 1, storm: 2 },
+    grassland: { sun: 1, rain: 3, storm: 2 },
+    rocky: { sun: 2, rain: 2, storm: 2 },
+  } as Record<string, Record<'sun' | 'rain' | 'storm', number>>,
+};
+// match setting (start menu / lobby host): random spells, always clear, or one kind all match long (practice)
+export type WeatherSetting = 'random' | 'off' | 'sun' | 'rain' | 'storm';
+export const WEATHER_SETTINGS: Record<WeatherSetting, { name: string; info: string }> = {
+  random: { name: 'Random', info: 'changes every few minutes' },
+  off: { name: 'Off', info: 'always clear' },
+  sun: { name: 'Bright sun', info: 'all match' },
+  rain: { name: 'Rain', info: 'all match' },
+  storm: { name: 'Storm', info: 'all match' },
+};
+export const WEATHER_KEYS = Object.keys(WEATHER_SETTINGS) as WeatherSetting[];
+export const weatherOf = (k: unknown): WeatherSetting => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(WEATHER_SETTINGS, k) ? k as WeatherSetting : 'random');
+
 export const SIGHT = {
   cell: 50, // sight grid cell (same as the path grid)
   every: 10, // ticks between sight updates (0.5 s)
