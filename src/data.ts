@@ -280,7 +280,7 @@ export const WEATHER: Record<WeatherKind, WeatherDef> = {
 export const WEATHER_RULES = {
   fade: 30, // seconds a change takes to blend in (speed ramps with it)
   warn: 30, // seconds of forecast on screen before a change starts
-  longRange: 300, // units with at least this range lose range in a storm (artillery, carrier, sniper)
+  longRange: 280, // units with at least this range lose range in a storm (artillery, carrier, sniper)
   afterSpellClear: 0.5, // chance a clear spell follows a weather spell (else straight into another kind)
   weights: { // how often each kind is picked, per biome
     desert: { sun: 3, rain: 1, storm: 2 },
