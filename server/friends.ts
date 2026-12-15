@@ -1,0 +1,273 @@
+// Friends hub: friend codes, friend requests, who is online, and lobby invites.
+// Shared by the Cloudflare Durable Object (production, SQLite storage) and the Node relay (tests).
+//
+// What it stores per player: a hash of their secret key, their public friend code, their display name,
+// and their friend links. No email, no IP address, no play history. Online status lives only in the
+// open connections and is gone the moment a player disconnects.
+
+import { CODE_ALPHABET, cleanName, validCode } from './room';
+
+export const FC_LEN = 6;           // friend code letters, shown as ABC-DEF
+export const KEY_LEN = 20;         // secret key letters (about 86 bits), also the backup code
+export const HUB_MAX_MSG = 2048;
+export const INVITE_MS = 2 * 60 * 1000;
+export const TICKET_MS = 60 * 1000;
+export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
+const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
+
+export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
+export type Status = 'menu' | 'lobby' | 'match';
+export interface Att { pid: string; st: Status; open: boolean }
+export interface HubConn {
+  raw: unknown;                       // the underlying socket, to tell connections apart
+  send(s: string): void;
+  close(code?: number, why?: string): void;
+  att(): Att | null;
+  setAtt(a: Att | null): void;
+  seen?(): number;                    // last heartbeat time (ms), 0 if unknown
+}
+export interface Entry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
+
+const STATUSES: Status[] = ['menu', 'lobby', 'match'];
+export const validFc = (c: unknown): c is string => typeof c === 'string' && c.length === FC_LEN && [...c].every(ch => CODE_ALPHABET.includes(ch));
+export const validKey = (k: unknown): k is string => typeof k === 'string' && k.length === KEY_LEN && [...k].every(ch => CODE_ALPHABET.includes(ch));
+const cleanFc = (c: unknown) => (typeof c === 'string' ? c.toUpperCase().replace(/[^A-Z]/g, '') : '');
+const cleanInfo = (s: unknown) => (typeof s === 'string' ? s.replace(/[^\p{L}\p{N} _.\-'·:()+]/gu, '').trim().slice(0, 32) : '');
+
+export function randomLetters(n: number) {
+  const out: string[] = [];
+  while (out.length < n) {
+    const b = new Uint8Array(n * 2); crypto.getRandomValues(b);
+    for (const x of b) if (x < 240 && out.length < n) out.push(CODE_ALPHABET[x % 20]); // 240 = 12 x 20: no bias
+  }
+  return out.join('');
+}
+function randomHex(bytes: number) { const b = new Uint8Array(bytes); crypto.getRandomValues(b); return [...b].map(x => x.toString(16).padStart(2, '0')).join(''); }
+export async function hashKey(key: string) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('brinkline-friends:' + key));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function initSchema(sql: Sql) {
+  sql('CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, khash TEXT UNIQUE NOT NULL, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL)');
+  // links: (a, b, s) with s = 'f' friends (stored both ways), 'r' a asked b, 'x' a blocked b
+  sql('CREATE TABLE IF NOT EXISTS links(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b))');
+  sql('CREATE INDEX IF NOT EXISTS links_b ON links(b)');
+  sql('CREATE TABLE IF NOT EXISTS tickets(t TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+}
+
+interface Player { id: string; code: string; name: string }
+
+export class Hub {
+  hits = new Map<string, number[]>();     // rate limits (memory only, best effort)
+  buckets = new WeakMap<object, { tokens: number; last: number }>();
+  gone = new Set<unknown>();              // sockets closing right now
+
+  constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) {}
+
+  // ---------- storage helpers ----------
+  player(id: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE id = ?', id)[0] as Player) || null; }
+  byCode(code: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE code = ?', code)[0] as Player) || null; }
+  link(a: string, b: string): string | null { const r = this.sql('SELECT s FROM links WHERE a = ? AND b = ?', a, b)[0]; return r ? r.s : null; }
+  setLink(a: string, b: string, s: string) { this.sql('INSERT OR REPLACE INTO links(a, b, s) VALUES (?, ?, ?)', a, b, s); }
+  dropLink(a: string, b: string) { this.sql('DELETE FROM links WHERE a = ? AND b = ?', a, b); }
+  friendsOf(id: string): string[] { return this.sql("SELECT b FROM links WHERE a = ? AND s = 'f'", id).map(r => r.b); }
+  newCode() { for (;;) { const c = randomLetters(FC_LEN); if (!this.byCode(c)) return c; } }
+
+  // ---------- connections ----------
+  live(): HubConn[] {
+    const now = this.now();
+    return this.conns().filter(c => { if (this.gone.has(c.raw)) return false; const s = c.seen?.() || 0; return !s || now - s < STALE_MS; });
+  }
+  connsOf(pid: string) { return this.live().filter(c => c.att()?.pid === pid); }
+  sendTo(pid: string, m: unknown) { const s = JSON.stringify(m); for (const c of this.connsOf(pid)) { try { c.send(s); } catch { /* gone */ } } }
+  status(pid: string): { st: Status | 'off'; open: boolean } {
+    let st: Status | 'off' = 'off', open = false;
+    for (const c of this.connsOf(pid)) {
+      const a = c.att()!;
+      if (st === 'off' || STATUSES.indexOf(a.st) > STATUSES.indexOf(st as Status)) st = a.st; // match > lobby > menu
+      if (a.st === 'lobby' && a.open) open = true;
+    }
+    return { st, open };
+  }
+  list(pid: string): Entry[] {
+    const rows = this.sql('SELECT a, b, s FROM links WHERE a = ? OR b = ?', pid, pid);
+    const mine = new Map<string, string>(), theirs = new Map<string, string>();
+    for (const r of rows) { if (r.a === pid) mine.set(r.b, r.s); else theirs.set(r.a, r.s); }
+    const out: Entry[] = [];
+    for (const other of new Set([...mine.keys(), ...theirs.keys()])) {
+      const m = mine.get(other), t = theirs.get(other);
+      let rel: Entry['rel'] | null = null;
+      if (m === 'f') rel = 'f'; else if (m === 'x') rel = 'x'; else if (m === 'r') rel = 'out'; else if (t === 'r') rel = 'in';
+      if (!rel) continue;
+      const p = this.player(other); if (!p) continue;
+      const e: Entry = { code: p.code, name: p.name, rel };
+      if (rel === 'f') Object.assign(e, this.status(other));
+      out.push(e);
+    }
+    return out.sort((x, y) => (x.rel === y.rel ? x.name.localeCompare(y.name) : 'inf outx'.indexOf(x.rel) - 'inf outx'.indexOf(y.rel)));
+  }
+  pushList(pid: string) { if (this.connsOf(pid).length) this.sendTo(pid, { k: 'list', friends: this.list(pid) }); }
+  pushStatus(pid: string) {
+    const p = this.player(pid); if (!p) return;
+    const m = { k: 'st', code: p.code, ...this.status(pid) };
+    for (const f of this.friendsOf(pid)) this.sendTo(f, m);
+  }
+  limited(key: string, n: number, ms: number) {
+    const now = this.now(), h = (this.hits.get(key) || []).filter(t => now - t < ms);
+    if (this.hits.size > 20000) this.hits.clear();
+    if (h.length >= n) { this.hits.set(key, h); return true; }
+    h.push(now); this.hits.set(key, h); return false;
+  }
+
+  // ---------- messages ----------
+  async message(c: HubConn, raw: unknown) {
+    const now = this.now();
+    const b = this.buckets.get(c.raw as object) || { tokens: 20, last: now };
+    b.tokens = Math.min(20, b.tokens + ((now - b.last) / 1000) * 5); b.last = now; this.buckets.set(c.raw as object, b);
+    if (--b.tokens < 0) { this.drop(c, 'Too many messages'); return; }
+    if (typeof raw !== 'string' || raw.length > HUB_MAX_MSG) { this.drop(c, 'Message too large'); return; }
+    if (raw === 'ping') { try { c.send('pong'); } catch { /* gone */ } return; } // the Durable Object answers these itself
+    let d: any; try { d = JSON.parse(raw); } catch { return; }
+    if (!d || typeof d !== 'object' || typeof d.k !== 'string') return;
+    if (d.k === 'hello') { await this.hello(c, d); return; }
+    const a = c.att(); if (!a) return;
+    const me = this.player(a.pid);
+    if (!me) { this.drop(c, 'Unknown player'); return; }
+    const err = (msg: string) => c.send(JSON.stringify({ k: 'err', msg }));
+    switch (d.k) {
+      case 'st': {
+        const st: Status = STATUSES.includes(d.st) ? d.st : 'menu';
+        c.setAtt({ ...a, st, open: st === 'lobby' && !!d.open });
+        this.pushStatus(me.id); break;
+      }
+      case 'name': {
+        const n = cleanName(d.name); if (n === me.name) break;
+        this.sql('UPDATE players SET name = ? WHERE id = ?', n, me.id);
+        c.send(JSON.stringify({ k: 'me', code: me.code, name: n }));
+        for (const o of this.related(me.id)) this.pushList(o);
+        break;
+      }
+      case 'add': {
+        const code = cleanFc(d.code);
+        if (!validFc(code)) { err('A friend code has 6 letters'); break; }
+        if (code === me.code) { err('That is your own code'); break; }
+        if (this.limited('add:' + me.id, ADD_PER_HOUR, 3600e3)) { err('Too many friend requests: try again in an hour'); break; }
+        const o = this.byCode(code); if (!o) { err('No player has that code'); break; }
+        if (this.link(me.id, o.id) === 'f') { err(`${o.name} is already your friend`); break; }
+        if (this.link(o.id, me.id) === 'r') this.befriend(me.id, o.id);
+        else { this.setLink(me.id, o.id, 'r'); if (this.link(o.id, me.id) !== 'x') { this.pushList(o.id); this.sendTo(o.id, { k: 'req', from: me.code, name: me.name }); } }
+        this.pushList(me.id); break;
+      }
+      case 'accept': {
+        const o = this.byCode(cleanFc(d.code)); if (!o) break;
+        if (this.link(o.id, me.id) === 'r') this.befriend(me.id, o.id);
+        this.pushList(me.id); break;
+      }
+      case 'remove': { // unfriend, cancel or decline a request, or unblock
+        const o = this.byCode(cleanFc(d.code)); if (!o) break;
+        this.dropLink(me.id, o.id);
+        if (this.link(o.id, me.id) !== 'x') this.dropLink(o.id, me.id);
+        this.pushList(me.id); this.pushList(o.id); break;
+      }
+      case 'block': {
+        const o = this.byCode(cleanFc(d.code)); if (!o) break;
+        if (this.link(o.id, me.id) !== 'x') this.dropLink(o.id, me.id);
+        this.setLink(me.id, o.id, 'x');
+        this.pushList(me.id); this.pushList(o.id); break;
+      }
+      case 'inv': case 'ask': case 'no': {
+        const o = this.byCode(cleanFc(d.to)); if (!o || this.link(me.id, o.id) !== 'f') { err('You can only invite friends'); break; }
+        if (d.k === 'inv') {
+          const room = typeof d.room === 'string' ? d.room.toUpperCase() : '';
+          if (!validCode(room)) break;
+          if (this.limited(`inv:${me.id}:${o.id}`, 1, INVITE_GAP_MS)) { err(`You invited ${o.name} a moment ago`); break; }
+          this.sendTo(o.id, { k: 'inv', from: me.code, name: me.name, room, info: cleanInfo(d.info), exp: now + INVITE_MS });
+          c.send(JSON.stringify({ k: 'sent', to: o.code, name: o.name }));
+        } else if (d.k === 'ask') {
+          if (this.limited(`ask:${me.id}:${o.id}`, 1, INVITE_GAP_MS)) { err(`You asked ${o.name} a moment ago`); break; }
+          this.sendTo(o.id, { k: 'ask', from: me.code, name: me.name });
+          c.send(JSON.stringify({ k: 'sent', to: o.code, name: o.name }));
+        } else this.sendTo(o.id, { k: 'no', from: me.code, name: me.name, what: d.what === 'ask' ? 'ask' : 'inv' });
+        break;
+      }
+      case 'ticket': {
+        this.sql('DELETE FROM tickets WHERE exp < ?', now);
+        const t = randomHex(16);
+        this.sql('INSERT INTO tickets(t, pid, exp) VALUES (?, ?, ?)', t, me.id, now + TICKET_MS);
+        c.send(JSON.stringify({ k: 'ticket', t })); break;
+      }
+      case 'newcode': {
+        if (this.limited('newcode:' + me.id, NEWCODE_PER_HOUR, 3600e3)) { err('You changed your code recently: try again later'); break; }
+        const code = this.newCode();
+        this.sql('UPDATE players SET code = ? WHERE id = ?', code, me.id);
+        this.sendTo(me.id, { k: 'me', code, name: me.name });
+        for (const o of this.related(me.id)) this.pushList(o);
+        break;
+      }
+      case 'rekey': {
+        if (!validKey(d.key)) break;
+        this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
+        c.send(JSON.stringify({ k: 'rekeyed' })); break;
+      }
+      case 'forget': {
+        const others = this.related(me.id);
+        this.sql('DELETE FROM links WHERE a = ? OR b = ?', me.id, me.id);
+        this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
+        this.sql('DELETE FROM players WHERE id = ?', me.id);
+        for (const x of this.connsOf(me.id)) { x.setAtt(null); try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } this.drop(x, 'Forgotten'); }
+        for (const o of others) this.pushList(o);
+        break;
+      }
+    }
+  }
+
+  async hello(c: HubConn, d: any) {
+    if (c.att()) return;
+    if (!validKey(d.key)) { this.drop(c, 'Bad key'); return; }
+    const khash = await hashKey(d.key);
+    let p = this.sql('SELECT id, code, name FROM players WHERE khash = ?', khash)[0] as Player | undefined;
+    const name = cleanName(d.name);
+    if (!p) {
+      if (d.restore) { c.send(JSON.stringify({ k: 'err', msg: 'That backup code is not known', restore: true })); this.drop(c, 'Unknown backup code'); return; }
+      p = { id: randomHex(12), code: this.newCode(), name };
+      this.sql('INSERT INTO players(id, khash, code, name, created) VALUES (?, ?, ?, ?, ?)', p.id, khash, p.code, p.name, Math.floor(this.now() / 864e5));
+    } else if (name !== p.name && !d.restore) { this.sql('UPDATE players SET name = ? WHERE id = ?', name, p.id); p.name = name; }
+    const st: Status = STATUSES.includes(d.st) ? d.st : 'menu';
+    c.setAtt({ pid: p.id, st, open: st === 'lobby' && !!d.open });
+    c.send(JSON.stringify({ k: 'me', code: p.code, name: p.name }));
+    c.send(JSON.stringify({ k: 'list', friends: this.list(p.id) }));
+    this.pushStatus(p.id);
+  }
+
+  closed(c: HubConn) {
+    const a = c.att();
+    this.gone.add(c.raw);
+    try { if (a) this.pushStatus(a.pid); } finally { this.gone.delete(c.raw); }
+  }
+
+  drop(c: HubConn, why: string) {
+    const a = c.att();
+    try { c.setAtt(null); } catch { /* already closed */ }
+    try { c.send(JSON.stringify({ k: 'bye', msg: why })); } catch { /* gone */ }
+    try { c.close(4000, why.slice(0, 100)); } catch { /* gone */ }
+    if (a) { this.gone.add(c.raw); try { this.pushStatus(a.pid); } finally { this.gone.delete(c.raw); } }
+  }
+
+  // every player who has me on their list in any way (friends, requests either way)
+  related(id: string): string[] { return [...new Set(this.sql('SELECT a, b FROM links WHERE a = ? OR b = ?', id, id).map(r => (r.a === id ? r.b : r.a)))]; }
+
+  befriend(a: string, b: string) {
+    this.setLink(a, b, 'f'); this.setLink(b, a, 'f');
+    this.pushList(a); this.pushList(b);
+  }
+
+  // the relay swaps a one-use ticket for the player's friend code (the tick beside friends' names)
+  redeem(t: string | null): string {
+    if (!t || !/^[0-9a-f]{32}$/.test(t)) return '';
+    const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
+    this.sql('DELETE FROM tickets WHERE t = ?', t);
+    if (!r || r.exp < this.now()) return '';
+    return this.player(r.pid)?.code || '';
+  }
+}

@@ -10,6 +10,7 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
+export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
 
@@ -24,7 +25,7 @@ export function cleanName(s: string | null) {
   return n || 'Player';
 }
 
-interface PeerConn { id: number; name: string; sock: Sock; tokens: number; last: number }
+interface PeerConn { id: number; name: string; fc: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -48,17 +49,18 @@ export class Room {
   }
 
   // returns the new peer id, or -1 if refused
-  join(sock: Sock, rawName: string | null, creating: boolean): number {
+  // fc: the player's friend code, only when the friends hub vouched for it (a one-use ticket)
+  join(sock: Sock, rawName: string | null, creating: boolean, fc = ''): number {
     if (this.closed) { Room.refuse(sock, 'That room has closed'); return -1; }
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), sock, tokens: this.burst, last: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
-    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name })) });
-    this.broadcast({ k: 'peer', id: p.id, name: p.name }, p.id);
+    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined })) });
+    this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined }, p.id);
     return p.id;
   }
 
@@ -72,8 +74,9 @@ export class Room {
     if (!d || typeof d !== 'object' || Array.isArray(d)) return;
     this.lastActive = now;
     if (d.k === 'kick') { if (id === this.host && !this.locked && d.id !== id && this.peers.has(d.id)) this.kick(d.id, 'Removed by the host'); return; }
-    if (d.k === 'lock') { if (id === this.host) this.locked = true; return; }
+    if (d.k === 'lock') { if (id === this.host && !this.locked) { this.locked = true; for (const q of this.peers.values()) q.heard = now; } return; }
     if (d.k === 'ping') { this.sendTo(p, { k: 'pong', t: d.t }); return; }
+    p.heard = now; // pings do not count: only game messages show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
   }
 
@@ -97,9 +100,20 @@ export class Room {
     this.peers.clear();
   }
 
+  // Stall griefing guard: in a running match, a player who stops sending while someone else is still
+  // playing freezes everyone (lockstep waits for them). After STALL_MS they are removed and an AI takes over.
+  // When everybody is quiet (the match is over, everyone is on the report screen) nobody is removed.
+  stalled(now = Date.now()) {
+    if (!this.locked || this.peers.size < 2) return;
+    const active = [...this.peers.values()].some(q => now - q.heard < 5000);
+    if (!active) return;
+    for (const q of [...this.peers.values()]) if (now - q.heard > STALL_MS) this.kick(q.id, 'Stopped responding: an AI took over your side');
+  }
+
   // call now and then; true when the room should go away
   expired(now = Date.now()) {
     if (this.closed) return true;
+    this.stalled(now);
     if (now - this.lastActive > IDLE_MS) { this.close('Room closed after 10 idle minutes'); return true; }
     if (now - this.created > MAX_AGE_MS) { this.close('Room closed after 4 hours'); return true; }
     return false;
