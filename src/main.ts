@@ -191,10 +191,11 @@ const VOL: [string, string][] = [...Array(11)].map((_, i) => [String(100 - i * 1
 function soundLabels() { refreshDropdowns(); }
 function toggleMute() { AudioSettings.muted = !AudioSettings.muted; saveAudio(); soundLabels(); }
 registerDropdown('snd', { get: () => (AudioSettings.muted ? 'off' : 'on'), set: v => { AudioSettings.muted = v === 'off'; saveAudio(); }, opts: () => [['on', 'On'], ['off', 'Off', 'M key toggles']] });
-for (const k of ['music', 'sfx'] as const) registerDropdown(k, {
+for (const k of ['music', 'sfx', 'voice'] as const) registerDropdown(k, {
   get: () => String(Math.round(AudioSettings[k] * 10) * 10),
   set: v => { AudioSettings[k] = +v / 100; if (AudioSettings.muted && +v > 0) AudioSettings.muted = false; saveAudio(); },
   opts: () => VOL });
+registerDropdown('subs', { get: () => (AudioSettings.subs ? 'on' : 'off'), set: v => { AudioSettings.subs = v === 'on'; saveAudio(); }, opts: () => [['off', 'Off'], ['on', 'On', 'shows what units say']] });
 window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 // browsers only start sound after the player touches, clicks or presses something
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
