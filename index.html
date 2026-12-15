@@ -47,6 +47,7 @@ body.has-score #toasts,body.has-score #target{top:var(--sbb,110px)}
 @media(max-width:620px){.chip{padding:2px 6px;gap:4px;font-size:13px}.chip .k{display:none}.ks{display:inline}.chip small{font-size:11px}.res{gap:4px}#toasts,#target{top:calc(76px + var(--sat))}}
 #btn-pause{width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:700;cursor:pointer}
 #toasts{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(560px,90vw)}
+#voice-sub{position:absolute;left:50%;bottom:calc(150px + var(--sab,0px));transform:translateX(-50%);max-width:80vw;background:rgba(10,12,8,.7);padding:3px 12px;border-radius:4px;font-size:14px;font-style:italic;pointer-events:none;opacity:0;transition:opacity .25s}#voice-sub.on{opacity:1}
 #toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}
 #target{position:absolute;top:calc(48px + var(--sat));left:50%;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:#3a3010;border:1px solid var(--amber);border-radius:8px;padding:6px 8px 6px 14px;color:var(--amber);font-weight:700}
 #target.show{display:flex}#target-turn{display:none}#target.turn #target-turn{display:block}#c-cp{cursor:pointer}#c-cp b{color:#ffe066}
@@ -210,6 +211,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="right"><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="toasts"></div>
+  <div id="voice-sub"></div>
   <div id="target"><span></span><button id="target-turn">Turn</button><button id="target-cancel">Cancel</button></div>
   <div id="netbar"></div>
   <div id="info"></div>
@@ -266,6 +268,8 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
       <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
       <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
+      <div class="row"><label>Voices</label><div class="dd" data-dd="voice"></div></div>
+      <div class="row"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div>
     </div>
     <div class="mbs"><button class="mb" data-help>Controls and rules</button></div>
   </div>
@@ -368,6 +372,8 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
     <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
     <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
+      <div class="row"><label>Voices</label><div class="dd" data-dd="voice"></div></div>
+      <div class="row"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div>
   </div>
 </div></div>
 
