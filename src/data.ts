@@ -12,14 +12,16 @@ export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', no
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
-export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload';
+export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed';
 
 export interface UnitDef {
   key: string; name: string; short: string; cls: Cls; tier: number;
   hp: number; dmg: number; range: number; minRange?: number; cd: number; // cd in ticks
   speed: number; // px per second
   s: number; p: number; pop: number; time: number; // cost supply, power; build seconds
-  strong: Cls[]; weak: Cls[]; noAir?: boolean; aoe?: number; vsBld?: number;
+  strong: Cls[]; weak: Cls[]; noAir?: boolean;
+  hits?: Cls[]; // if set, it can only shoot units of these classes (never buildings)
+  aoe?: number; vsBld?: number;
   heal?: number; capMul: number; radius: number;
   bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
   resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
@@ -49,6 +51,11 @@ export const UNITS: Record<string, UnitDef> = {
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 60,
     s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
     ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
+  // Long-range marksman: shoots infantry only (no effect on vehicles, aircraft or buildings). Aimed shot = next shot x3.
+  // With the Camouflage research (SNIPER below) a sniper that keeps still is hidden in the dust.
+  sniper: { key: 'sniper', name: 'Sniper', short: 'SNP', cls: 'inf', tier: 2, hp: 130, dmg: 75, range: 290, cd: sec(2.5), speed: 52,
+    s: 110, p: 20, pop: 2, time: 14, strong: ['inf'], weak: ['veh', 'air'], hits: ['inf'], capMul: 1, radius: 11, from: 'barracks',
+    bonus: { engineer: 1.5 }, ability: { kind: 'aimed', name: 'Aimed shot', cd: 25, dur: 6 } },
   artillery: { key: 'artillery', name: 'Artillery', short: 'ART', cls: 'veh', tier: 3, hp: 300, dmg: 60, range: 390, minRange: 110, cd: sec(3), speed: 44,
     s: 300, p: 110, pop: 4, time: 22, strong: [], weak: ['inf', 'veh', 'air'], noAir: true, aoe: 55, vsBld: 2, capMul: 1, radius: 16, from: 'garage',
     ability: { kind: 'rate', name: 'Barrage', cd: 25, dur: 4 } },
@@ -73,7 +80,7 @@ export const BLDS: Record<string, BldDef> = {
   hq: { key: 'hq', name: 'Command base', short: 'HQ', hp: 5000, s: 0, p: 0, time: 0, radius: 46, tier: 1, income: 3.4, gun: { dmg: 16, range: 230, cd: sec(0.8) } },
   outpost: { key: 'outpost', name: 'Outpost', short: 'OUT', hp: 1400, s: 350, p: 0, time: 38, radius: 36, tier: 1, income: 0.85, gun: { dmg: 8, range: 190, cd: sec(1) } },
   pad: { key: 'pad', name: 'Supply pad', short: 'SUP', hp: 500, s: 100, p: 0, time: 15, radius: 20, tier: 1, income: 3.4 },
-  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'engineer'] },
+  barracks: { key: 'barracks', name: 'Barracks', short: 'BRK', hp: 700, s: 150, p: 0, time: 19, radius: 22, tier: 1, trains: ['rifle', 'rocket', 'sniper', 'engineer'] },
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
@@ -208,6 +215,16 @@ export const CTF = { perBase: 1 };
 // Command base research. Salvage Protocols: finished buildings sell for 100%.
 export const SALVAGE = { name: 'Salvage Protocols', s: 150, p: 60, time: 32, tier: 2 };
 
+// ---------- Sniper ----------
+// Aimed shot: the next shot within the ability's duration does aimedMul damage.
+// Camouflage: researched once per player at any Barracks. A sniper that has not moved for stillTime is hidden
+// from enemies further away than seeIn; each shot gives it away for revealTime. A Recon flare shows it.
+export const SNIPER = {
+  aimedMul: 3,
+  camo: { name: 'Camouflage', s: 120, p: 30, time: 35, tier: 2 },
+  stillTime: sec(3), seeIn: 150, revealTime: sec(2),
+};
+
 export const TEAM_COLORS = ['#3b8cff', '#ff6a3d', '#3ccf7a', '#e8c440'];
 export const TEAM_DARK = ['#173a6b', '#6b2a17', '#174d2e', '#5c4c10'];
 export const COLOR_NAMES = ['Blue', 'Orange', 'Green', 'Yellow'];
@@ -248,10 +265,45 @@ export function teamsLabel(colors: number[]) {
 }
 
 // ---------- Fog of war: how far things see (world px). Shared by the sim (aiming powers, AI) and the haze. ----------
+// ---------- Weather ----------
+// A match starts clear, then spells of weather come and go. The schedule is drawn from the match seed (its own
+// random stream), so every client gets the same storm on the same tick. Multipliers below act in the simulation:
+// movement per unit class, sight for everyone, and range for long-range units. Spell lengths are in real minutes.
+export type WeatherKind = 'clear' | 'sun' | 'rain' | 'storm';
+export interface WeatherDef { name: string; min: number; max: number; veh: number; inf: number; air: number; sight: number; range: number; info: string }
+export const WEATHER: Record<WeatherKind, WeatherDef> = {
+  clear: { name: 'Clear', min: 3, max: 6, veh: 1, inf: 1, air: 1, sight: 1, range: 1, info: 'no effect' },
+  sun: { name: 'Bright sun', min: 4, max: 7, veh: 1, inf: 1, air: 1, sight: 1.1, range: 1, info: 'sight +10%' },
+  rain: { name: 'Rain', min: 4, max: 7, veh: 0.9, inf: 0.95, air: 1, sight: 0.9, range: 1, info: 'vehicles -10%, infantry -5%, sight -10%' },
+  storm: { name: 'Storm', min: 3, max: 5, veh: 0.75, inf: 0.85, air: 0.9, sight: 0.8, range: 0.85, info: 'vehicles -25%, infantry -15%, air -10%, sight -20%, long range -15%' },
+};
+export const WEATHER_RULES = {
+  fade: 30, // seconds a change takes to blend in (speed ramps with it)
+  warn: 30, // seconds of forecast on screen before a change starts
+  longRange: 280, // units with at least this range lose range in a storm (artillery, carrier, sniper)
+  afterSpellClear: 0.5, // chance a clear spell follows a weather spell (else straight into another kind)
+  weights: { // how often each kind is picked, per biome
+    desert: { sun: 3, rain: 1, storm: 2 },
+    grassland: { sun: 1, rain: 3, storm: 2 },
+    rocky: { sun: 2, rain: 2, storm: 2 },
+  } as Record<string, Record<'sun' | 'rain' | 'storm', number>>,
+};
+// match setting (start menu / lobby host): random spells, always clear, or one kind all match long (practice)
+export type WeatherSetting = 'random' | 'off' | 'sun' | 'rain' | 'storm';
+export const WEATHER_SETTINGS: Record<WeatherSetting, { name: string; info: string }> = {
+  random: { name: 'Random', info: 'changes every few minutes' },
+  off: { name: 'Off', info: 'always clear' },
+  sun: { name: 'Bright sun', info: 'all match' },
+  rain: { name: 'Rain', info: 'all match' },
+  storm: { name: 'Storm', info: 'all match' },
+};
+export const WEATHER_KEYS = Object.keys(WEATHER_SETTINGS) as WeatherSetting[];
+export const weatherOf = (k: unknown): WeatherSetting => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(WEATHER_SETTINGS, k) ? k as WeatherSetting : 'random');
+
 export const SIGHT = {
   cell: 50, // sight grid cell (same as the path grid)
   every: 10, // ticks between sight updates (0.5 s)
-  scout: 430, air: 380, inf: 300, veh: 320,
+  scout: 430, air: 380, inf: 300, veh: 320, sniper: 340,
   hq: 420, outpost: 360, turret: 300, bld: 240, building: 160, mast: 200,
 };
 

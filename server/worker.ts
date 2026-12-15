@@ -1,11 +1,14 @@
 // Cloudflare Worker + Durable Object: the production relay.
 // One Durable Object per room code holds that room's live connections in memory. Nothing is stored.
+// One more Durable Object, the friends hub, keeps friend codes and friend links (SQLite) and who is online.
 // Deploys from GitHub Actions (see .github/workflows/pages.yml); no secrets live in this repository.
 
 import { Room, ConnLimiter, randomCode, validCode } from './room';
+import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 declare const WebSocketPair: any;
-interface Env { ROOMS: any; ALLOWED_ORIGINS?: string }
+declare const WebSocketRequestResponsePair: any;
+interface Env { ROOMS: any; FRIENDS: any; ALLOWED_ORIGINS?: string }
 
 const limiter = new ConnLimiter(20);
 
@@ -20,31 +23,38 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/') return new Response('Brinkline relay is running.\n', { headers: { 'content-type': 'text/plain' } });
-    if (url.pathname !== '/ws') return new Response('Not found', { status: 404 });
+    if (url.pathname !== '/ws' && url.pathname !== '/friends') return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (!originOk(req, env)) return new Response('Forbidden', { status: 403 });
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
     if (!limiter.allow(ip)) return new Response('Slow down', { status: 429 });
+    if (url.pathname === '/friends') return hubStub(env).fetch(new Request('https://hub/friends', { headers: req.headers }));
 
     const name = url.searchParams.get('name') || '';
+    // a friends-hub ticket proves the player's friend code (shown as a tick to their friends)
+    const t = url.searchParams.get('t');
+    let fc = '';
+    if (t) { try { fc = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).text(); } catch { fc = ''; } }
     if (url.searchParams.get('create') === '1') {
       for (let i = 0; i < 8; i++) {
         const code = randomCode();
-        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true));
+        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc));
         if (res.status !== 409) return res;
       }
       return new Response('Busy, try again', { status: 503 });
     }
     const code = (url.searchParams.get('code') || '').toUpperCase();
     if (!validCode(code)) return refuseSocket('That code is not valid');
-    return roomStub(env, code).fetch(innerReq(req, code, name, false));
+    return roomStub(env, code).fetch(innerReq(req, code, name, false, fc));
   },
 };
 
 function roomStub(env: Env, code: string) { return env.ROOMS.get(env.ROOMS.idFromName(code)); }
-function innerReq(req: Request, code: string, name: string, create: boolean) {
+function hubStub(env: Env) { return env.FRIENDS.get(env.FRIENDS.idFromName('hub')); }
+function innerReq(req: Request, code: string, name: string, create: boolean, fc: string) {
   const u = new URL('https://room/ws');
   u.searchParams.set('code', code); u.searchParams.set('name', name); if (create) u.searchParams.set('create', '1');
+  if (fc) u.searchParams.set('fc', fc);
   return new Request(u.toString(), { headers: req.headers });
 }
 function refuseSocket(msg: string) {
@@ -70,13 +80,45 @@ export class RoomDO {
     server.accept();
     const room = this.room;
     if (!room || room.closed) { Room.refuse(server, 'No room with that code'); return new Response(null, { status: 101, webSocket: client } as any); }
-    const id = room.join(server, url.searchParams.get('name'), creating);
+    const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '');
     if (id >= 0) {
       server.addEventListener('message', (ev: any) => room.message(id, ev.data));
       server.addEventListener('close', () => room.leave(id));
       server.addEventListener('error', () => room.leave(id));
-      if (!this.timer) this.timer = setInterval(() => { if (this.room?.expired()) { clearInterval(this.timer); this.timer = null; } }, 30000);
+      if (!this.timer) this.timer = setInterval(() => { if (this.room?.expired()) { clearInterval(this.timer); this.timer = null; } }, 5000);
     }
     return new Response(null, { status: 101, webSocket: client } as any);
   }
+}
+
+// The friends hub. Uses WebSocket hibernation: between messages it sleeps and is not billed, even with
+// every player's connection open. Heartbeats ("ping" -> "pong") are answered by Cloudflare without waking it.
+export class FriendsDO {
+  hub: Hub;
+  constructor(public ctx: any, public env: Env) {
+    const sql: Sql = (q, ...a) => ctx.storage.sql.exec(q, ...a).toArray();
+    initSchema(sql);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.hub = new Hub(sql, () => ctx.getWebSockets().map((ws: any) => this.wrap(ws)));
+  }
+  wrap(ws: any): HubConn {
+    return {
+      raw: ws,
+      send: s => ws.send(s),
+      close: (c, r) => ws.close(c, r),
+      att: () => (ws.deserializeAttachment() as Att) || null,
+      setAtt: a => ws.serializeAttachment(a),
+      seen: () => { const d = this.ctx.getWebSocketAutoResponseTimestamp(ws); return d ? d.getTime() : 0; },
+    };
+  }
+  async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === '/ticket') return new Response(this.hub.redeem(url.searchParams.get('t')));
+    const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client } as any);
+  }
+  async webSocketMessage(ws: any, msg: string | ArrayBuffer) { await this.hub.message(this.wrap(ws), msg); }
+  async webSocketClose(ws: any) { this.hub.closed(this.wrap(ws)); try { ws.close(1000); } catch { /* already closed */ } }
+  async webSocketError(ws: any) { this.hub.closed(this.wrap(ws)); }
 }

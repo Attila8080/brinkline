@@ -2,7 +2,7 @@
 // The relay only ever sees room codes, nicknames and game orders. Players never connect to each other,
 // so nobody learns anyone else's IP address. No DOM in here, so Node tests use it too.
 
-import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS } from './data';
+import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS, WeatherSetting, weatherOf } from './data';
 import { AiLevel } from './ai';
 import { pickMap, mapsFor } from './map';
 
@@ -15,23 +15,23 @@ export const NAME_MAX = 16;
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
 
-export interface Peer { id: number; name: string }
+export interface Peer { id: number; name: string; fc?: string } // fc: friend code, vouched for by the friends hub
 export type SlotState =
   | { s: 'open' } | { s: 'closed' }
   | { s: 'human'; peer: number; name: string }
   | { s: 'ai'; level: Exclude<AiLevel, 'passive'> };
 export type Mode = TeamsKey | 'custom'; // team preset, or 'custom' once someone picks a colour by hand
 
-export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; win?: WinKey }
+export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; win?: WinKey; weather?: WeatherSetting }
 
 export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number; color?: number }
-export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey; map?: string; win?: WinKey }
+export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey; map?: string; win?: WinKey; weather?: WeatherSetting }
 // any value a peer sends that is not a known speed falls back to normal
 export const speedOf = (k: unknown): number => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SPEEDS, k) ? SPEEDS[k as SpeedKey] : 1);
 
 // The host owns the lobby: it fills slots as people join and tells everyone the layout.
 export function emptyLobby(host: Peer): Lobby {
-  return { mode: 'ffa', colors: [0, 1, 2, 3], win: 'destroy', slots: [{ s: 'human', peer: host.id, name: host.name }, { s: 'open' }, { s: 'ai', level: 'normal' }, { s: 'closed' }] };
+  return { mode: 'ffa', colors: [0, 1, 2, 3], win: 'destroy', weather: 'random', slots: [{ s: 'human', peer: host.id, name: host.name }, { s: 'open' }, { s: 'ai', level: 'normal' }, { s: 'closed' }] };
 }
 export function seatPeer(l: Lobby, p: Peer): boolean {
   if (l.slots.some(s => s.s === 'human' && s.peer === p.id)) return true;
@@ -73,12 +73,12 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team });
     else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team });
   });
-  return { seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), map: pickMap(mapsFor(players.length).some(m => m.id === l.map) ? l.map : 'random', players.length, seed) };
+  return { seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: pickMap(mapsFor(players.length).some(m => m.id === l.map) ? l.map : 'random', players.length, seed) };
 }
 
 export type NetEvent =
   | { k: 'welcome'; code: string; you: number; host: number; peers: Peer[] }
-  | { k: 'peer'; id: number; name: string }
+  | { k: 'peer'; id: number; name: string; fc?: string }
   | { k: 'gone'; id: number }
   | { k: 'error'; msg: string }
   | { k: 'closed' }
@@ -88,16 +88,18 @@ export class RelayClient {
   ws: WebSocket | null = null;
   code = ''; you = -1; host = -1;
   peers = new Map<number, string>();
+  peerFc = new Map<number, string>(); // verified friend codes of the people in the room
   onEvent: (e: NetEvent) => void = () => {};
   closedByMe = false;
 
   constructor(public url: string) {}
 
-  open(params: { create?: boolean; code?: string; name: string }) {
+  open(params: { create?: boolean; code?: string; name: string; t?: string }) {
     const u = new URL(this.url.replace(/\/+$/, '') + '/ws');
     if (params.create) u.searchParams.set('create', '1');
     if (params.code) u.searchParams.set('code', params.code);
     u.searchParams.set('name', cleanName(params.name) || 'Player');
+    if (params.t) u.searchParams.set('t', params.t);
     const ws = new WebSocket(u.toString());
     this.ws = ws;
     ws.onmessage = ev => {
@@ -106,10 +108,10 @@ export class RelayClient {
       switch (m.k) {
         case 'welcome':
           this.code = m.code; this.you = m.you; this.host = m.host;
-          for (const p of m.peers) this.peers.set(p.id, p.name);
+          for (const p of m.peers) { this.peers.set(p.id, p.name); if (typeof p.fc === 'string') this.peerFc.set(p.id, p.fc); }
           this.onEvent(m); break;
-        case 'peer': this.peers.set(m.id, m.name); this.onEvent(m); break;
-        case 'gone': this.peers.delete(m.id); this.onEvent(m); break;
+        case 'peer': this.peers.set(m.id, m.name); if (typeof m.fc === 'string') this.peerFc.set(m.id, m.fc); this.onEvent(m); break;
+        case 'gone': this.peers.delete(m.id); this.peerFc.delete(m.id); this.onEvent(m); break;
         case 'error': this.onEvent(m); break;
         case 'm': this.onEvent({ k: 'msg', from: m.f, d: m.d }); break;
       }

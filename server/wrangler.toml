@@ -13,6 +13,15 @@ ALLOWED_ORIGINS = "https://attila8080.github.io,http://localhost:*"
 name = "ROOMS"
 class_name = "RoomDO"
 
+[[durable_objects.bindings]]
+name = "FRIENDS"
+class_name = "FriendsDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
+
+# v2: the friends hub (friend codes, friend links, who is online)
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["FriendsDO"]

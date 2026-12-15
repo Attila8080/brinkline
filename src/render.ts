@@ -4,10 +4,11 @@
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
 import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
-import { Ent, Zone } from './sim';
+import { Ent, Zone, World } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, CAPTURE, CARRIER, LASER } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
+import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
@@ -40,6 +41,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const ISO = VIEW.iso;
   ground(ctx);
   const m = g.world.map;
+  RW = g.world;
 
   // battlefield: painted once, craters and tracks stamped in as the match goes on
   const gr = groundFor(m);
@@ -90,6 +92,8 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const blds = ents.filter(e => e.type === 'bld' && vis(e));
   const pos = new Map<number, { x: number; y: number }>();
   for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
+  const WM = weatherMix(g.world);
+  if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
 
   // selection rings sit on the ground, under the unit
   for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' && !ISO ? 22 : 0), u.radius, '#9fffb0'); }
@@ -111,8 +115,18 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   }
 
+  // bright sun: glints off vehicles turning side-on to the sun, a few at a time
+  if (WM.sun > 0.05 && WFX.level !== 'off') {
+    const gl: { u: Ent; a: number }[] = [];
+    for (const u of units) if (UNITS[u.kind].cls === 'veh') { const a = glint(u.id, Math.atan2(u.fy, u.fx), time) * WM.sun; if (a > 0.05) gl.push({ u, a }); }
+    gl.sort((p, q) => q.a - p.a);
+    for (const { u, a } of gl.slice(0, 6)) { const p = pos.get(u.id)!; upright(ctx, p.x, p.y, unitH(u)); glintStar(ctx, p.x - u.radius * 0.3, p.y - u.radius * (ISO ? 0.5 : 0.3), u.radius * 1.7, a); }
+  }
+
   // the sandstorm haze, on the ground plane over everything standing (works for top-down, iso and turned cameras)
   ground(ctx); V.draw(ctx, dt);
+  // rain, dust, tint and lightning: screen space, under strike warnings and bars so those stay readable
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
@@ -514,15 +528,29 @@ function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number)
 
 function squad(u: Ent): number[][] {
   const r = u.radius;
-  return u.kind === 'engineer' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]];
+  return u.kind === 'engineer' || u.kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]];
 }
 
+let RW: World | null = null; // the world being drawn (for sniper camouflage)
+// a camouflaged sniper of yours is drawn faded with a small leaf over it (enemies far off don't see it at all)
+function camoFaded(u: Ent) { return u.kind === 'sniper' && !!RW && RW.camoActive(u); }
+function leaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.6);
+  ctx.fillStyle = '#5fcf6a'; ctx.strokeStyle = '#1d3a1f'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.quadraticCurveTo(0, -6, 6, 0); ctx.quadraticCurveTo(0, 6, -6, 0); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(5, 0); ctx.stroke();
+  ctx.restore();
+}
 function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
+  drawUnit0(ctx, u, x, y);
+}
+function drawUnit0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const v = visOf(u); const p = palFor(u.owner);
   const ang = Math.atan2(u.fy, u.fx);
   if (sprite(ctx, u.kind, u.owner, x, y, u.radius * 2.6, ang, v.tur)) return;
   unitBody(ctx, u, x, y, ang, v, p);
-  if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.45; unitBody(ctx, u, x, y, ang, v, WHITE); ctx.globalAlpha = 1; }
+  if (v.flash > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * v.flash * 0.45; unitBody(ctx, u, x, y, ang, v, WHITE); ctx.globalAlpha = a; }
 }
 
 function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, ang: number, v: Vis, p: Pal) {
@@ -550,6 +578,22 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
         ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(-s * 0.1, -s * 0.15, s * 0.18, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       });
+      break;
+    }
+    case 'sniper': { // one marksman lying prone in a leafy ghillie cloak, long rifle ahead, team-colour scarf
+      const s = r * 0.62;
+      ctx.save(); ctx.rotate(turRel * 0.8);
+      ctx.fillStyle = '#26261f'; ctx.fillRect(s * 0.3, -s * 0.09, s * 2.2, s * 0.18); ctx.fillRect(s * 0.75, -s * 0.2, s * 0.5, s * 0.16); // rifle + scope
+      const cloak = p === WHITE ? '#fff' : '#7f8c58', tuft = p === WHITE ? '#fff' : '#5e6c3c';
+      ctx.fillStyle = tuft; // ragged leafy edge
+      for (const [lx, ly] of [[-1.5, 0], [-1.25, -0.55], [-1.25, 0.55], [-0.7, -0.75], [-0.7, 0.75], [-0.1, -0.7], [-0.1, 0.7]]) { ctx.beginPath(); ctx.arc(lx * s, ly * s, s * 0.32, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = cloak; ctx.beginPath(); ctx.ellipse(-s * 0.55, 0, s * 1.05, s * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = p.line; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = p.team; ctx.fillRect(-s * 0.1, -s * 0.62, s * 0.3, s * 1.24); // scarf
+      ctx.fillStyle = p.team; ctx.beginPath(); ctx.arc(s * 0.32, 0, s * 0.42, 0, Math.PI * 2); ctx.fill(); // head (team colour, like infantry helmets)
+      ctx.strokeStyle = p.line; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = tuft; ctx.beginPath(); ctx.arc(s * 0.2, 0, s * 0.24, 0, Math.PI * 2); ctx.fill(); // hood over it
+      ctx.restore();
       break;
     }
     case 'scout': {
@@ -939,6 +983,10 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
 }
 
 function drawUnitIso(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnitIso0(ctx, u, x, y); ctx.globalAlpha = 1; return; }
+  drawUnitIso0(ctx, u, x, y);
+}
+function drawUnitIso0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const H = unitH(u), p = palFor(u.owner);
   if (UNITS[u.kind].cls === 'inf') slices(ctx, H, l => unitSil(ctx, u, x, y, 1, l < 1 ? '#22231f' : p.dark), 2);
   else walls(ctx, unitPts(u, x, y), H, p.tread, '#2c2d28');

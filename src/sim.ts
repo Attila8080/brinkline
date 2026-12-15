@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -18,7 +18,7 @@ export type Command =
   | { t: 'outpost'; site: number }
   | { t: 'rally'; base: number; x: number; y: number }
   | { t: 'sell'; bld: number }
-  | { t: 'research'; base: number; kind: 'salvage' }
+  | { t: 'research'; base: number; kind: 'salvage' | 'camo' } // salvage: base = your Command base; camo: base = one of your Barracks
   | { t: 'upgrade'; bld: number }
   | { t: 'power'; kind: PowerKind; x: number; y: number; dir: number }
   | { t: 'load'; ids: number[]; apc: number } // infantry climb into one of your APCs
@@ -40,6 +40,7 @@ export interface Ent {
   stunT: number; // ticks left stunned (engineers thrown out of a Command base): no moving, no orders, extra damage taken
   dcd: number; // carrier: ticks until its drones fire again
   laser: number; // mast: laser level (0 = none, 1-2); wrecked when the mast is neutralised
+  stillT: number; revealT: number; lx: number; ly: number; // sniper: ticks it has kept still, ticks it stays given away after a shot
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
@@ -57,6 +58,7 @@ export interface Player {
   pop: number; popCap: number; alive: boolean; towers: number; hq: number;
   pts: number; // capture the flag: possession points earned by holding bases
   salvage: boolean; salvageProg: number; // Salvage Protocols research
+  camo: boolean; camoProg: number; // sniper Camouflage research
   cp: number; // commander points (★)
   pready: Record<string, number>; // tick each power is ready again
   stats: PlayerStats;
@@ -103,6 +105,7 @@ export interface Zone { id: number; kind: PowerKind; owner: number; x: number; y
 export function sightOf(e: Ent): number {
   if (e.type === 'unit') {
     if (e.kind === 'scout') return SIGHT.scout;
+    if (e.kind === 'sniper') return SIGHT.sniper;
     const c = UNITS[e.kind].cls; return c === 'air' ? SIGHT.air : c === 'inf' ? SIGHT.inf : SIGHT.veh;
   }
   if (e.type === 'bld') return !e.built ? SIGHT.building : e.kind === 'hq' ? SIGHT.hq : e.kind === 'outpost' ? SIGHT.outpost : e.kind === 'turret' ? SIGHT.turret : SIGHT.bld;
@@ -111,6 +114,8 @@ export function sightOf(e: Ent): number {
 }
 
 const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+
+export interface Spell { kind: WeatherKind; start: number; end: number }
 
 export class World {
   tick = 0;
@@ -136,15 +141,21 @@ export class World {
   // so it is the same on every client; used to aim powers and by the AI. The haze on screen draws from it too.
   sCols = 0; sRows = 0;
   vis: Uint8Array[] = []; seen: Uint8Array[] = [];
+  // weather: spells back to back (tick ranges), drawn from the match seed; wx = the multipliers in force this tick
+  seed: number;
+  weather: Spell[] = [];
+  wxIdx = 0; wxFade = 1; wxWarn = 0;
+  wx = { veh: 1, inf: 1, air: 1, sight: 1, range: 1 };
 
   constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
+    this.seed = seed;
     this.rng = new Rng(seed);
     this.incomeMul = Array.from({ length: numPlayers }, () => 1);
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
-        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, cp: CP.start, pready: {},
+        pop: 0, popCap: RULES.popCap, alive: true, towers: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {},
         stats: newStats() });
       const s = map.starts[i];
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
@@ -168,7 +179,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], stunT: 0, dcd: 0, laser: 0,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], stunT: 0, dcd: 0, laser: 0, stillT: 0, revealT: 0, lx: x, ly: y,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -233,7 +244,10 @@ export class World {
       case 'attack': {
         const t = this.get(c.target);
         if (!t || !this.isEnemy(cmd.player, t.owner) || (t.type !== 'unit' && t.type !== 'bld')) return;
-        for (const u of own(c.ids)) { u.order = { t: 'attack', x: t.x, y: t.y, target: t.id }; u.path = []; u.repath = 0; }
+        for (const u of own(c.ids)) {
+          if (this.canHit(UNITS[u.kind], t)) { u.order = { t: 'attack', x: t.x, y: t.y, target: t.id }; u.path = []; u.repath = 0; }
+          else { u.order = { t: 'amove', x: t.x, y: t.y, target: 0 }; u.path = UNITS[u.kind].cls === 'air' ? [{ x: t.x, y: t.y }] : this.grid.findPath(u.x, u.y, t.x, t.y); } // e.g. a sniper sent at a tank: go there, shoot infantry
+        }
         break;
       }
       case 'stop':
@@ -312,6 +326,13 @@ export class World {
       }
       case 'research': {
         const base = this.get(c.base);
+        if (c.kind === 'camo') {
+          const R = SNIPER.camo;
+          if (!base || base.type !== 'bld' || base.kind !== 'barracks' || base.owner !== cmd.player || !base.built || pl.camo || pl.camoProg > 0) return;
+          if (pl.tier < R.tier || pl.supply < R.s || pl.power < R.p) return;
+          pl.supply -= R.s; pl.power -= R.p; pl.camoProg = 1;
+          return;
+        }
         if (!base || base.id !== pl.hq || c.kind !== 'salvage' || pl.salvage || pl.salvageProg > 0) return;
         if (pl.tier < SALVAGE.tier || pl.supply < SALVAGE.s || pl.power < SALVAGE.p) return;
         pl.supply -= SALVAGE.s; pl.power -= SALVAGE.p; pl.salvageProg = 1;
@@ -405,6 +426,13 @@ export class World {
     if (u.abilCd > 0) return;
     const a = d.ability;
     if (a.kind === 'unload') { this.unload(u); return; }
+    if (a.kind === 'aimed') { // only with an enemy it can hit in range, so the cooldown is not wasted
+      if (!this.acquire(u.x, u.y, u.owner, d.range, d)) return;
+      u.buffT = sec(a.dur);
+      u.abilCd = sec(a.cd);
+      this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind });
+      return;
+    }
     if (a.kind === 'grenade') {
       let best: Ent | null = null, bd = 220 * 220;
       for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && this.isEnemy(u.owner, e.owner) && !(e.type === 'unit' && UNITS[e.kind].cls === 'air')) {
@@ -430,6 +458,7 @@ export class World {
 
   // ---------- combat helpers ----------
   canHit(attacker: UnitDef | null, t: Ent) {
+    if (attacker && attacker.hits) return t.type === 'unit' && attacker.hits.includes(UNITS[t.kind].cls);
     if (t.type === 'unit' && UNITS[t.kind].cls === 'air') return !attacker || !attacker.noAir;
     return true;
   }
@@ -438,6 +467,7 @@ export class World {
     const d = UNITS[u.kind];
     let dmg = d.dmg * (1 + u.vet * RANKS.bonus);
     if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
+    if (u.buffT > 0 && d.ability.kind === 'aimed') dmg *= SNIPER.aimedMul;
     if (t.type === 'unit') {
       const tc: Cls = UNITS[t.kind].cls;
       if (d.bonus && d.bonus[t.kind]) dmg *= d.bonus[t.kind];
@@ -489,11 +519,11 @@ export class World {
     for (const e of this.ents.values()) {
       if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(owner, e.owner) || e.hp <= 0) continue;
       if (!this.canHit(def, e)) continue;
-      if (this.zones.length && this.screened(e, owner, x, y)) continue;
+      if (this.hiding() && this.screened(e, owner, x, y)) continue;
       const r = range + e.radius;
       const dd = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
       if (dd > r * r) continue;
-      const pri = e.type === 'unit' ? 0 : 1; // prefer units over buildings
+      const pri = e.type === 'unit' ? (def && def.bonus && def.bonus[e.kind] && def.hits ? -1 : 0) : 1; // prefer units over buildings (a sniper: engineers first)
       if (pri < bestPri || (pri === bestPri && dd < bd)) { bestPri = pri; bd = dd; best = e; }
     }
     return best;
@@ -504,9 +534,11 @@ export class World {
     let cd = d.cd;
     if (u.buffT > 0 && d.ability.kind === 'rate') cd = Math.max(1, Math.floor(cd / 2));
     u.cd = cd;
-    this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: t.x, y2: t.y, cls: d.cls, kind: u.kind });
+    const aimed = u.buffT > 0 && d.ability.kind === 'aimed';
+    this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: t.x, y2: t.y, cls: aimed ? 'aimed' : d.cls, kind: u.kind });
     if (d.aoe && !(t.type === 'unit' && UNITS[t.kind].cls === 'air')) this.splash(u, t.x, t.y, d.aoe, d.dmg, false);
     else this.hurt(t, this.damageFrom(u, t), u);
+    if (d.ability.kind === 'aimed') { if (aimed) u.buffT = 0; u.revealT = SNIPER.revealTime; } // a shot gives a sniper away
   }
 
   stepToward(u: Ent, tx: number, ty: number, speed: number) {
@@ -632,6 +664,7 @@ export class World {
     this.events = [];
     for (const c of cmds) this.apply(c);
     if (this.winner >= 0) { this.tick++; return; }
+    if (this.weather.length) this.updateWeather();
 
     let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
     for (const e of this.ents.values()) {
@@ -651,6 +684,10 @@ export class World {
       if (pl.salvageProg > 0) {
         pl.salvageProg++;
         if (pl.salvageProg >= sec(SALVAGE.time)) { pl.salvage = true; pl.salvageProg = 0; const hq = this.get(pl.hq); this.events.push({ t: 'research', owner: pl.id, x: hq?.x || 0, y: hq?.y || 0, kind: 'salvage' }); }
+      }
+      if (pl.camoProg > 0) { // kept even if the Barracks that started it is lost
+        pl.camoProg++;
+        if (pl.camoProg >= sec(SNIPER.camo.time)) { pl.camo = true; pl.camoProg = 0; const hq = this.get(pl.hq); this.events.push({ t: 'research', owner: pl.id, x: hq?.x || 0, y: hq?.y || 0, kind: 'camo' }); }
       }
     }
 
@@ -723,8 +760,10 @@ export class World {
       if (u.cd > 0) u.cd--;
       if (u.abilCd > 0) u.abilCd--;
       if (u.buffT > 0) u.buffT--;
+      if (u.revealT > 0) u.revealT--;
       if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
-      let speed = d.speed / TICK_HZ;
+      let speed = d.speed / TICK_HZ * this.wx[d.cls];
+      const range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
 
       if (d.heal && this.tick % 10 === 0) {
@@ -759,11 +798,11 @@ export class World {
         else this.chase(u, tgt, speed, false);
         continue;
       }
-      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, d.range + 70, d);
+      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, range + 70, d);
 
       if (tgt && d.dmg > 0) {
         const dd = Math.sqrt(dist2(u, tgt)) - tgt.radius;
-        const inRange = dd <= d.range && (!d.minRange || dd >= d.minRange);
+        const inRange = dd <= range && (!d.minRange || dd >= d.minRange);
         if (inRange) {
           u.fx = (tgt.x - u.x) / (dd + tgt.radius || 1); u.fy = (tgt.y - u.y) / (dd + tgt.radius || 1);
           if (u.cd <= 0) this.fire(u, tgt);
@@ -787,6 +826,10 @@ export class World {
 
     units = units.filter(u => this.ents.has(u.id)); // not the ones that climbed into an APC or were used up
     this.separate(units, blds);
+    for (const u of units) if (u.kind === 'sniper') { // camouflage needs it to keep still (a small nudge from a crowd is fine)
+      if ((u.x - u.lx) * (u.x - u.lx) + (u.y - u.ly) * (u.y - u.ly) <= 1) u.stillT++; else u.stillT = 0;
+      u.lx = u.x; u.ly = u.y;
+    }
 
     // crates
     for (const c of crates) {
@@ -971,6 +1014,47 @@ export class World {
       const hq = this.get(w.hq); this.events.push({ t: 'win', owner: this.winner, x: hq?.x || 0, y: hq?.y || 0 });
     }
   }
+  // Weather schedule for the match. tpm = ticks per real minute (game speed included), so spells last real minutes.
+  // Uses its own random stream from the seed, so the rest of the match plays out the same with weather on or off.
+  setWeather(set: WeatherSetting, tpm: number) {
+    this.weather = []; this.wxIdx = 0; this.wx = { veh: 1, inf: 1, air: 1, sight: 1, range: 1 };
+    this.wxFade = Math.max(1, Math.round(WEATHER_RULES.fade / 60 * tpm)); this.wxWarn = Math.round(WEATHER_RULES.warn / 60 * tpm);
+    if (set === 'off') return;
+    if (set !== 'random') { this.weather.push({ kind: set, start: 0, end: Number.MAX_SAFE_INTEGER }); this.updateWeather(); return; }
+    const R = new Rng((this.seed ^ 0x5eed7a1) >>> 0);
+    const W = WEATHER_RULES.weights[this.map.biome || 'desert'] || WEATHER_RULES.weights.desert;
+    const len = (k: WeatherKind) => Math.round((WEATHER[k].min + R.next() * (WEATHER[k].max - WEATHER[k].min)) * tpm);
+    let t = 0, prev: WeatherKind = 'clear';
+    while (t < tpm * 360 && this.weather.length < 400) { // six hours of spells
+      let k: WeatherKind = 'clear';
+      if (this.weather.length && (prev === 'clear' || R.next() >= WEATHER_RULES.afterSpellClear)) {
+        const opts = (['sun', 'rain', 'storm'] as const).filter(x => x !== prev);
+        let tot = 0; for (const x of opts) tot += W[x];
+        let pick = R.next() * tot; k = opts[opts.length - 1];
+        for (const x of opts) { pick -= W[x]; if (pick < 0) { k = x; break; } }
+      }
+      const n = len(k);
+      this.weather.push({ kind: k, start: t, end: t + n });
+      t += n; prev = k;
+    }
+    this.updateWeather();
+  }
+  updateWeather() {
+    const W = this.weather;
+    while (this.wxIdx < W.length - 1 && this.tick >= W[this.wxIdx].end) this.wxIdx++;
+    const cur = W[this.wxIdx], prev = this.wxIdx > 0 ? W[this.wxIdx - 1] : cur;
+    const k = Math.min(1, (this.tick - cur.start) / this.wxFade);
+    const a = WEATHER[prev.kind], b = WEATHER[cur.kind];
+    this.wx.veh = a.veh + (b.veh - a.veh) * k; this.wx.inf = a.inf + (b.inf - a.inf) * k; this.wx.air = a.air + (b.air - a.air) * k;
+    this.wx.sight = a.sight + (b.sight - a.sight) * k; this.wx.range = a.range + (b.range - a.range) * k;
+  }
+  // for the screen: the spell now, the one before it, how far the change has blended (0..1) and the next change
+  weatherNow(tick = this.tick) {
+    const W = this.weather; if (!W.length) return null;
+    let i = this.wxIdx; while (i < W.length - 1 && tick >= W[i].end) i++;
+    const cur = W[i], prev = i > 0 ? W[i - 1] : cur, next = i < W.length - 1 ? W[i + 1] : null;
+    return { cur: cur.kind, prev: prev.kind, k: Math.min(1, Math.max(0, (tick - cur.start) / this.wxFade)), next: next ? next.kind : null, nextIn: next ? next.start - tick : Infinity, warn: this.wxWarn };
+  }
   setWin(key: WinKey, ticks: number) { this.winMode = key; this.timeLimit = WIN_MODES[key].min > 0 ? ticks : 0; }
   // a player's score: what they destroyed or captured + what they have standing + a bonus per mast held
   score(pid: number) {
@@ -995,7 +1079,7 @@ export class World {
     for (const e of this.ents.values()) {
       if (e.type !== 'unit' || !this.isEnemy(u.owner, e.owner) || e.hp <= 0) continue;
       const rr = CARRIER.droneRange + e.radius, d2 = dist2(u, e);
-      if (d2 <= rr * rr && d2 < bd && !(this.zones.length && this.screened(e, u.owner, u.x, u.y))) { bd = d2; best = e; }
+      if (d2 <= rr * rr && d2 < bd && !(this.hiding() && this.screened(e, u.owner, u.x, u.y))) { bd = d2; best = e; }
     }
     if (!best) return;
     u.dcd = CARRIER.droneCd;
@@ -1031,9 +1115,23 @@ export class World {
   cellOf(x: number, y: number) { const cx = Math.floor(x / SIGHT.cell), cy = Math.floor(y / SIGHT.cell); return cx < 0 || cy < 0 || cx >= this.sCols || cy >= this.sRows ? -1 : cy * this.sCols + cx; }
   visibleTo(pid: number, x: number, y: number) { const i = this.cellOf(x, y); return i >= 0 && this.vis[this.teams[pid]][i] === 1; }
   exploredBy(pid: number, x: number, y: number) { const i = this.cellOf(x, y); return i >= 0 && this.seen[this.teams[pid]][i] === 1; }
-  // is enemy unit e hidden from viewer `pid` (standing at vx, vy) by its own side's dust screen?
+  // is anything able to hide right now? (a dust screen down, or someone has sniper Camouflage) - skips the checks otherwise
+  hiding() { if (this.zones.length) return true; for (const p of this.players) if (p.camo) return true; return false; }
+  // is sniper e camouflaged right now (before flares)? The owner sees it drawn faded.
+  camoActive(e: Ent) { return e.kind === 'sniper' && e.owner >= 0 && this.players[e.owner].camo && e.stillT >= SNIPER.stillTime && e.revealT <= 0; }
+  // is sniper e in camouflage against viewer pid? (researched, kept still, not just fired, not lit by pid's team's flare)
+  camoHidden(e: Ent, pid: number) {
+    if (e.type !== 'unit' || !this.camoActive(e)) return false;
+    for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end && this.isAlly(z.owner, pid) && dist2(e, z) <= z.r * z.r) return false;
+    return true;
+  }
+  // is enemy unit e hidden from viewer `pid` (standing at vx, vy) by its own side's dust screen or sniper camouflage?
   screened(e: Ent, pid: number, vx: number, vy: number) {
     if (e.type !== 'unit') return false;
+    if (this.camoHidden(e, pid)) {
+      const see = SNIPER.seeIn + e.radius;
+      return (e.x - vx) * (e.x - vx) + (e.y - vy) * (e.y - vy) > see * see;
+    }
     const see = STRIKE.screenSeeIn + e.radius;
     if ((e.x - vx) * (e.x - vx) + (e.y - vy) * (e.y - vy) <= see * see) return false;
     for (const z of this.zones) {
@@ -1049,8 +1147,8 @@ export class World {
     const r = e.radius * 0.7;
     const inSight = this.visibleTo(pid, e.x, e.y) || this.visibleTo(pid, e.x + r, e.y) || this.visibleTo(pid, e.x - r, e.y) || this.visibleTo(pid, e.x, e.y + r) || this.visibleTo(pid, e.x, e.y - r);
     if (!inSight) return false;
-    if (e.type === 'unit' && this.zones.length && this.screened(e, pid, -1e9, -1e9)) {
-      const see = STRIKE.screenSeeIn + e.radius;
+    if (e.type === 'unit' && this.hiding() && this.screened(e, pid, -1e9, -1e9)) {
+      const see = (this.camoHidden(e, pid) ? SNIPER.seeIn : STRIKE.screenSeeIn) + e.radius;
       for (const o of this.ents.values()) if ((o.type === 'unit' || o.type === 'bld') && o.owner >= 0 && this.isAlly(pid, o.owner) && dist2(o, e) <= see * see) return true;
       return false;
     }
@@ -1072,7 +1170,7 @@ export class World {
     };
     for (const e of this.ents.values()) {
       if (e.owner < 0) continue;
-      const r = sightOf(e); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
+      const r = sightOf(e) * this.wx.sight; if (r) stamp(this.teams[e.owner], e.x, e.y, r);
     }
     for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end) stamp(this.teams[z.owner], z.x, z.y, z.r);
   }
@@ -1147,7 +1245,7 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.dcd);
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.dcd); mix(e.stillT); mix(e.revealT);
       for (const p of e.cargo) { mix(p.id); mix(p.hp); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }

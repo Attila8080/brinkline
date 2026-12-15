@@ -1,10 +1,11 @@
 // Client side of the game: the lockstep command session, camera, selection, radial menus,
 // and the one Action layer that touch, mouse+keyboard and controller all feed into.
 
+import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
@@ -65,13 +66,14 @@ export interface Setup {
   seed: number;
   mode: string; // 'ffa', '2v2', ... (labels only: who is allied comes from teams)
   win?: WinKey; // how the match is won (default Total destruction)
+  weather?: WeatherSetting; // random spells (default), off, or one kind all match
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey } = {}): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
   const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
   // seat colours from the preset, with seat 0's colour swapped for the one you picked
@@ -81,7 +83,7 @@ export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, 
   const ps: Setup['players'] = [{ name: COLOR_NAMES[mine], human: true }];
   for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
   if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
-  return { speed, map, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+  return { speed, map, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
 }
 // map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
 // (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
@@ -160,8 +162,9 @@ export class Game {
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
+    this.world.setWeather(weatherOf(setup.weather), Math.round(60 * TICK_HZ * this.speed)); // spells last real minutes
     this.session = new Session(this.world);
-    resetVfx();
+    resetVfx(); resetWeatherFx();
     setup.players.forEach((p, i) => {
       if (!p.ai) return;
       this.ais.push(new AI(i, p.ai, aiSeed(setup.seed, i)));
@@ -251,7 +254,7 @@ export class Game {
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
         case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? `Mast laser Level ${e.prev} ready` : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
-        case 'research': if (e.owner === this.me) { this.toast(`${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
+        case 'research': if (e.owner === this.me) { this.toast(e.kind === 'camo' ? `${SNIPER.camo.name} done: snipers that keep still are hidden` : `${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
         case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
         case 'crate': {
           const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 || RULES.crateValue}`;
@@ -838,10 +841,25 @@ export class Game {
       };
     });
     BLDS[kind].trains!.forEach((k, i) => { const d = UNITS[k]; liveSub(items[i], () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.costText(d.s, d.p)); });
+    if (kind === 'barracks') items.push(this.camoItem(only));
     if (only) items.push(this.cancelItem(only, 'Cancel last'));
     else items.push({ label: 'Cancel last', sub: 'refund', enabled: () => this.myBlds(kind).some(b => b.queue.length > 0),
       run: () => { const b = this.myBlds(kind).filter(b => b.queue.length).sort((a, b) => b.queue.length - a.queue.length)[0]; if (b) this.issue({ t: 'cancel', bld: b.id }); } });
     return { title: `Train: ${BLDS[kind].name}`, items, wx, wy, hi: 0, parent };
+  }
+
+  // sniper Camouflage research: once per player, at any of your Barracks
+  camoItem(only: Ent | null): RItem {
+    const R = SNIPER.camo, pl = () => this.pl;
+    const at = () => (only ? [only] : this.myBlds('barracks')).find(b => this.world.get(b.id));
+    const it: RItem = { label: R.name, info: `Snipers that keep still for ${SNIPER.stillTime / TICK_HZ}s are hidden unless an enemy is within ${SNIPER.seeIn}. Each shot gives them away for ${SNIPER.revealTime / TICK_HZ}s. Recon flares show them`,
+      enabled: () => !pl().camo && !pl().camoProg && pl().tier >= R.tier && this.afford(R.s, R.p) && !!at(),
+      reason: () => pl().camo ? 'Already researched' : pl().camoProg ? 'Already researching' : this.shortReason(R.s, R.p, R.tier),
+      badge: () => pl().camo ? '✓' : pl().camoProg ? `${Math.floor(100 * pl().camoProg / sec(R.time))}%` : pl().tier < R.tier ? '🔒' : '',
+      progress: () => pl().camoProg ? pl().camoProg / sec(R.time) : 0,
+      run: () => { const b = at(); if (b) { this.issue({ t: 'research', base: b.id, kind: 'camo' }); this.toast(`Researching ${R.name}`); } } };
+    liveSub(it, () => pl().camo ? 'done' : pl().tier < R.tier ? `🔒 T${R.tier}` : this.costText(R.s, R.p));
+    return it;
   }
 
   nearestSite(from: Ent) {
@@ -910,7 +928,7 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 export function unitInfo(k: string) {
   const d = UNITS[k];
   const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s'
-    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 export function bldInfo(k: string) {

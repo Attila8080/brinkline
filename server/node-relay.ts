@@ -2,13 +2,36 @@
 // Run: npm run relay  (listens on ws://localhost:8787)
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
+import { DatabaseSync } from 'node:sqlite';
 import { Room, ConnLimiter, randomCode, validCode } from './room';
+import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
-export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number } = {}) {
+export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number } = {}) {
   const rooms = new Map<string, Room>();
   const limiter = new ConnLimiter(opts.limitPerMinute ?? 1000);
   const http = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Brinkline relay is running.\n'); });
-  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  const fws = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 });
+  http.on('upgrade', (req, sock, head) => {
+    const path = new URL(req.url || '/', 'http://x').pathname;
+    const to = path === '/ws' ? wss : path === '/friends' ? fws : null;
+    if (!to) { sock.destroy(); return; }
+    to.handleUpgrade(req, sock, head, ws => to.emit('connection', ws, req));
+  });
+  // friends hub: the same logic as the Durable Object, on an in-memory SQLite database
+  const db = new DatabaseSync(':memory:');
+  const sql: Sql = (q, ...a) => (/^\s*select/i.test(q) ? db.prepare(q).all(...a) : (db.prepare(q).run(...a), []));
+  initSchema(sql);
+  const hubConns = new Map<any, HubConn>();
+  const hub = new Hub(sql, () => [...hubConns.values()], opts.now);
+  fws.on('connection', ws => {
+    let att: Att | null = null;
+    const c: HubConn = { raw: ws, send: s => ws.send(s), close: (code, r) => ws.close(code, r), att: () => att, setAtt: a => { att = a; } };
+    hubConns.set(ws, c);
+    let q = Promise.resolve();
+    ws.on('message', (data, bin) => { q = q.then(() => hub.message(c, bin ? new ArrayBuffer(0) : data.toString())); });
+    ws.on('close', () => { hub.closed(c); hubConns.delete(ws); });
+  });
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/', 'http://x');
     const sock = { send: (s: string) => ws.send(s), close: (c?: number, r?: string) => ws.close(c, r) };
@@ -26,13 +49,13 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
       if (!room || room.closed) { Room.refuse(sock, 'No room with that code'); return; }
     }
     const r = room;
-    const id = r.join(sock, name, creating);
+    const id = r.join(sock, name, creating, hub.redeem(url.searchParams.get('t')));
     if (id < 0) return;
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });
   });
-  const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 30000);
-  return new Promise<{ close: () => void; rooms: Map<string, Room> }>(res => http.listen(port, () => res({ rooms, close: () => { clearInterval(timer); for (const c of wss.clients) c.terminate(); wss.close(); http.close(); } })));
+  const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 5000);
+  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub }>(res => http.listen(port, () => res({ rooms, hub, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
 }
 
 if (process.argv[1] && /relay\.(m?js|ts)$/.test(process.argv[1])) startRelay(+(process.env.PORT || 8787)).then(() => console.log('relay on ws://localhost:' + (process.env.PORT || 8787)));
