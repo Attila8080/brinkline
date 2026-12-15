@@ -5,9 +5,11 @@ const relay = (process.env.RELAY_URL || '').trim();
 // art/: every <key>.png here ships with the game and is registered as the sprite for <key>
 const art = existsSync('art') ? readdirSync('art').filter(f => /^[a-z0-9_]+\.png$/.test(f)).sort() : [];
 // audio/voice/: unit voice lines <unit>_<event>_<n>.m4a (the game only asks for the ones listed here)
+// terrain/: painted ground textures <biome>-<layer>.jpg (layers: ground, patch, rocktop)
+const terrain = existsSync('terrain') ? readdirSync('terrain').filter(f => /^[a-z]+-(ground|patch|rocktop)\.jpg$/.test(f)).sort() : [];
 const voice = existsSync('audio/voice') ? readdirSync('audio/voice').filter(f => /^[a-z0-9]+_[a-z]+_[0-9]+\.m4a$/.test(f)).sort() : [];
 const r = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', target: 'es2020', minify: process.argv.includes('--min'), write: false,
-  define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __VOICE__: JSON.stringify(voice) } });
+  define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __VOICE__: JSON.stringify(voice), __TERRAIN__: JSON.stringify(terrain) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = readFileSync('index.html', 'utf8');
 mkdirSync('dist', { recursive: true });
@@ -16,6 +18,7 @@ const audio = existsSync('audio') ? readdirSync('audio').filter(f => /^[a-z0-9_-
 if (audio.length) { mkdirSync('dist/audio', { recursive: true }); for (const f of audio) copyFileSync('audio/' + f, 'dist/audio/' + f); }
 if (voice.length) { mkdirSync('dist/audio/voice', { recursive: true }); for (const f of voice) copyFileSync('audio/voice/' + f, 'dist/audio/voice/' + f); }
 if (art.length) { mkdirSync('dist/art', { recursive: true }); for (const f of art) copyFileSync('art/' + f, 'dist/art/' + f); }
+if (terrain.length) { mkdirSync('dist/terrain', { recursive: true }); for (const f of terrain) copyFileSync('terrain/' + f, 'dist/terrain/' + f); }
 const ui = existsSync('ui') ? readdirSync('ui').filter(f => /^[a-z0-9_-]+\.(jpg|png)$/.test(f)) : [];
 if (ui.length) { mkdirSync('dist/ui', { recursive: true }); for (const f of ui) copyFileSync('ui/' + f, 'dist/ui/' + f); }
-console.log('built', (js.length / 1024).toFixed(1) + ' KB', relay ? 'relay ' + relay : '(no relay: online play off)', art.length + ' art files', audio.length + ' audio files', voice.length + ' voice lines');
+console.log('built', (js.length / 1024).toFixed(1) + ' KB', relay ? 'relay ' + relay : '(no relay: online play off)', art.length + ' art files', audio.length + ' audio files', voice.length + ' voice lines', terrain.length + ' terrain textures');

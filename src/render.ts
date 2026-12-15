@@ -8,6 +8,7 @@ import { Ent, Zone, World } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, CAPTURE, CARRIER, LASER } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
+import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
@@ -46,6 +47,13 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   // battlefield: painted once, craters and tracks stamped in as the match goes on
   const gr = groundFor(m);
   ctx.imageSmoothingEnabled = true;
+  const gp = gr.textured ? terrainPattern(ctx, m.biome || 'desert', 'ground') : null;
+  if (gp) { // painted terrain at full resolution every frame, only the part of the map on screen
+    const cc = [g.s2w(0, 0), g.s2w(w, 0), g.s2w(0, h), g.s2w(w, h)];
+    const x0 = Math.max(0, Math.min(...cc.map(c => c.x)) - 4), y0 = Math.max(0, Math.min(...cc.map(c => c.y)) - 4);
+    const x1 = Math.min(m.w, Math.max(...cc.map(c => c.x)) + 4), y1 = Math.min(m.h, Math.max(...cc.map(c => c.y)) + 4);
+    if (x1 > x0 && y1 > y0) { ctx.fillStyle = gp; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+  }
   ctx.drawImage(gr.cv, 0, 0, m.w, m.h);
   // map edge
   ctx.strokeStyle = 'rgba(40,28,15,0.6)'; ctx.lineWidth = 10; ctx.strokeRect(-5, -5, m.w + 10, m.h + 10);
@@ -937,6 +945,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
     const xs = p.map(q => q.x), ys = p.map(q => q.y), x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
     const gr = ctx.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, B.rockTop); gr.addColorStop(1, B.rock);
     ctx.fillStyle = gr; polyPts(ctx, p); ctx.fill();
+    const top = terrainPattern(ctx, m.biome || 'desert', 'rocktop');
+    if (top) { ctx.globalAlpha = 0.85; ctx.fillStyle = top; ctx.fill(); ctx.globalAlpha = 1; } // painted rock top over the sun gradient
     ctx.strokeStyle = 'rgba(40,36,30,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
     ground(ctx);
   }
