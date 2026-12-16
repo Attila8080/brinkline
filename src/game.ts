@@ -867,7 +867,7 @@ export class Game {
         progress: () => this.pl.tierProg ? this.pl.tierProg / sec(TIERS[this.pl.tier + 1]!.time) : 0,
         run: () => { this.issue({ t: 'tier', base: base.id }); } });
       // live sub-label
-      Object.defineProperty(r.items[r.items.length - 1], 'sub', { get: () => { const p = this.pl; if (p.tier >= 3) return 'Max'; const t = TIERS[p.tier + 1]!; return `Tier ${p.tier + 1}: ${this.costText(t.s, t.p)}`; } });
+      Object.defineProperty(r.items[r.items.length - 1], 'sub', { get: () => { const p = this.pl; if (p.tier >= 3) return 'Max'; const t = TIERS[p.tier + 1]!; return `T${p.tier + 1}: ${this.costText(t.s, t.p)}`; } });
       Object.defineProperty(r.items[r.items.length - 1], 'info', { get: () => this.pl.tier >= 3 ? 'Everything unlocked' : `Unlocks ${tierUnlocks(this.pl.tier + 1).join(', ')}` });
       const sv: RItem = { label: 'Salvage', info: `${SALVAGE.name}: finished buildings sell for 100% instead of 75%`,
         enabled: () => !this.pl.salvage && !this.pl.salvageProg && this.pl.tier >= SALVAGE.tier && this.afford(SALVAGE.s, SALVAGE.p),
