@@ -10,23 +10,37 @@ import { Assets } from './assets';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
+import { matPattern, MAT_SCALE, Mat } from './materials';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
-interface Pal { hull: string; light: string; dark: string; metal: string; line: string; tread: string; glass: string; team: string; teamDark: string; concrete: string; concreteDark: string }
+interface Pal { hull: string; light: string; dark: string; metal: string; line: string; tread: string; glass: string; team: string; teamDark: string; concrete: string; concreteDark: string; roof: string; roofLight: string }
 const palCache = new Map<string, Pal>(); // keyed by colour: player colours change from match to match
 function palFor(owner: number): Pal {
   const team = PCOL[owner] || NEUTRAL, teamDark = PDARK[owner] || '#77756b';
   let p = palCache.get(team + teamDark);
   if (!p) {
     p = { hull: PAL.hull, light: PAL.hullLight, dark: PAL.hullDark, metal: PAL.metal, line: PAL.line, tread: PAL.tread, glass: PAL.glass,
-      team, teamDark, concrete: PAL.concrete, concreteDark: PAL.concreteDark };
+      team, teamDark, concrete: PAL.concrete, concreteDark: PAL.concreteDark,
+      roof: mixHex(PAL.hull, team, 0.5), roofLight: mixHex(PAL.hullLight, team, 0.4) }; // roofs painted in the side's colour
     palCache.set(team + teamDark, p);
   }
   return p;
 }
-const WHITE: Pal = { hull: '#fff', light: '#fff', dark: '#fff', metal: '#fff', line: '#fff', tread: '#fff', glass: '#fff', team: '#fff', teamDark: '#fff', concrete: '#fff', concreteDark: '#fff' };
+const WHITE: Pal = { hull: '#fff', light: '#fff', dark: '#fff', metal: '#fff', line: '#fff', tread: '#fff', glass: '#fff', team: '#fff', teamDark: '#fff', concrete: '#fff', concreteDark: '#fff', roof: '#fff', roofLight: '#fff' };
+function mixHex(a: string, b: string, k: number) {
+  const h = (s: string) => { const v = s.replace('#', ''); const f = v.length === 3 ? v.split('').map(c => c + c).join('') : v; return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16)); };
+  const A = h(a), B = h(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('');
+}
+// lay a building material over the current path: detail only, the colour underneath shows through
+function mat(ctx: CanvasRenderingContext2D, kind: Mat, p: Pal, a = 0.75, m?: DOMMatrix) {
+  if (p === WHITE) return;
+  const pat = matPattern(ctx, kind); if (!pat) return;
+  pat.setTransform(m || new DOMMatrix().scaleSelf(MAT_SCALE[kind]));
+  ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha *= a; ctx.fillStyle = pat; ctx.fill(); ctx.restore();
+}
 
 let lastT = 0, frame = 0, time = 0;
 
@@ -420,16 +434,16 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
     case 'hq': case 'outpost': {
       const hq = b.kind === 'hq';
       // walls
-      ctx.fillStyle = p.concreteDark; poly(ctx, x, y, r, 6, Math.PI / 6); ctx.fill();
+      ctx.fillStyle = p.concreteDark; poly(ctx, x, y, r, 6, Math.PI / 6); ctx.fill(); mat(ctx, 'concrete', p);
       ctx.strokeStyle = p.line; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = p.concrete; poly(ctx, x - 1, y - 1, r * 0.9, 6, Math.PI / 6); ctx.fill();
+      ctx.fillStyle = p.concrete; poly(ctx, x - 1, y - 1, r * 0.9, 6, Math.PI / 6); ctx.fill(); mat(ctx, 'concrete', p);
       if (!hq) { // sandbags round the outpost
         ctx.fillStyle = '#b49a68'; ctx.strokeStyle = '#6d5a38'; ctx.lineWidth = 1;
         for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95, 4, 2.6, a + Math.PI / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       }
       // roof
-      ctx.fillStyle = p.hull; poly(ctx, x, y, r * 0.7, 6, Math.PI / 6); ctx.fill();
-      ctx.fillStyle = p.light; poly(ctx, x - 2, y - 2, r * 0.55, 6, Math.PI / 6); ctx.fill();
+      ctx.fillStyle = p.roof; poly(ctx, x, y, r * 0.7, 6, Math.PI / 6); ctx.fill(); mat(ctx, 'armour', p);
+      ctx.fillStyle = p.roofLight; poly(ctx, x - 2, y - 2, r * 0.55, 6, Math.PI / 6); ctx.fill(); mat(ctx, 'armour', p, 0.6);
       ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; poly(ctx, x, y, r * 0.7, 6, Math.PI / 6); ctx.stroke();
       // team trim: roof panels on alternate faces
       ctx.fillStyle = p.team;
@@ -452,9 +466,10 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       break;
     }
     case 'turret': {
-      ctx.fillStyle = p.concreteDark; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = p.concreteDark; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); mat(ctx, 'concrete', p);
       ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = p.concrete; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = p.concrete; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.fill(); mat(ctx, 'concrete', p);
+      ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.stroke(); // painted rim
       gun(ctx, x, y, r * 0.55, v.tur, v.recoil, p, 2);
       break;
     }
@@ -463,7 +478,7 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       const s = r * 0.42;
       for (const [cx, cy] of [[-1, -1], [1, -1], [-1, 1]]) {
         const bx = x + cx * s * 1.05, by = y + cy * s * 1.05;
-        ctx.fillStyle = p.hull; ctx.fillRect(bx - s * 0.9, by - s * 0.9, s * 1.8, s * 1.8);
+        ctx.fillStyle = p.roof; ctx.beginPath(); ctx.rect(bx - s * 0.9, by - s * 0.9, s * 1.8, s * 1.8); ctx.fill(); mat(ctx, 'metal', p);
         ctx.fillStyle = p.team; ctx.fillRect(bx - s * 0.7, by - s * 0.7, s * 1.4, s * 0.5);
         ctx.strokeStyle = p.line; ctx.lineWidth = 1; ctx.strokeRect(bx - s * 0.9, by - s * 0.9, s * 1.8, s * 1.8);
       }
@@ -482,10 +497,10 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
         break;
       }
       // block building: wall, roof with light edge, team stripe, vents
-      ctx.fillStyle = p.dark; roundRect(ctx, x - r, y - r, r * 2, r * 2, 4); ctx.fill();
+      ctx.fillStyle = p.concreteDark; roundRect(ctx, x - r, y - r, r * 2, r * 2, 4); ctx.fill(); mat(ctx, 'concrete', p);
       ctx.strokeStyle = p.line; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = p.hull; roundRect(ctx, x - r + 3, y - r + 3, r * 2 - 6, r * 2 - 6, 3); ctx.fill();
-      ctx.fillStyle = p.light; ctx.fillRect(x - r + 3, y - r + 3, r * 2 - 6, 3); ctx.fillRect(x - r + 3, y - r + 3, 3, r * 2 - 6);
+      ctx.fillStyle = p.roof; roundRect(ctx, x - r + 3, y - r + 3, r * 2 - 6, r * 2 - 6, 3); ctx.fill(); mat(ctx, b.kind === 'barracks' ? 'metal' : 'armour', p);
+      ctx.fillStyle = p.roofLight; ctx.fillRect(x - r + 3, y - r + 3, r * 2 - 6, 3); ctx.fillRect(x - r + 3, y - r + 3, 3, r * 2 - 6);
       if (b.kind === 'barracks') {
         ctx.fillStyle = p.dark; ctx.fillRect(x - 1, y - r + 4, 2, r * 2 - 8); // roof ridge
         ctx.fillStyle = p.team; ctx.fillRect(x - r + 4, y - r * 0.15, r * 2 - 8, r * 0.3);
@@ -503,9 +518,9 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
   }
 }
 function slab(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, p: Pal) {
-  ctx.fillStyle = p.concreteDark; roundRect(ctx, x - r, y - r, r * 2, r * 2, 3); ctx.fill();
+  ctx.fillStyle = p.concreteDark; roundRect(ctx, x - r, y - r, r * 2, r * 2, 3); ctx.fill(); mat(ctx, 'concrete', p);
   ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = p.concrete; roundRect(ctx, x - r + 2, y - r + 2, r * 2 - 4, r * 2 - 4, 2); ctx.fill();
+  ctx.fillStyle = p.concrete; roundRect(ctx, x - r + 2, y - r + 2, r * 2 - 4, r * 2 - 4, 2); ctx.fill(); mat(ctx, 'concrete', p);
   ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - r + 2); ctx.lineTo(x, y + r - 2); ctx.moveTo(x - r + 2, y); ctx.lineTo(x + r - 2, y); ctx.stroke();
 }
 // a turning gun: round housing, barrel(s), team cap
@@ -883,7 +898,7 @@ function scr(x: number, y: number, l = 0) { const p = proj(x - RS.cx, y - RS.cy)
 function depth(x: number, y: number) { return proj(x - RS.cx, y - RS.cy).y; }
 function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z); }
 // walls of a convex outline raised H: one quad per camera-facing edge, lit on the left, dark on the right
-function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)') {
+function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)', wm?: Mat, wp?: Pal) {
   screenT(ctx);
   const c = centroid(pts), n = pts.length;
   for (let i = 0; i < n; i++) {
@@ -896,6 +911,11 @@ function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string,
     ctx.fillStyle = (nx * -SUN.x + ny * -SUN.y) / Math.hypot(nx, ny) > -0.5 ? lit : dark;
     ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(B.x, B.y - H); ctx.lineTo(A.x, A.y - H); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.stroke(); // closes hairline seams between faces
+    if (wm && wp) { // material runs along the face: u along the wall, v straight up
+      const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, k = MAT_SCALE[wm], ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+      const ax = Math.hypot(b.x - a.x, b.y - a.y) / L; // world length per screen length, so the texture is not squashed
+      mat(ctx, wm, wp, 0.8, new DOMMatrix([ux * k / ax, uy * k / ax, 0, -k, A.x, A.y]));
+    }
     ctx.strokeStyle = base; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
   }
 }
@@ -984,11 +1004,16 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   const H = bldH(b), r = b.radius, p = palFor(b.owner);
   const built = b.built;
-  const lit = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#9a9483' : p.light) : '#8a8472';
-  const dark = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#6e695c' : p.dark) : '#5d594e';
-  walls(ctx, fpPoints(b), H, lit, dark);
-  // a team-colour band round the wall, a third of the way up
-  if (built && H > 10) { ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); }
+  // concrete walls; the garage is clad in corrugated metal
+  const metalWall = built && b.kind === 'garage';
+  const lit = built ? (metalWall ? p.light : '#a8a190') : '#8a8472';
+  const dark = built ? (metalWall ? p.dark : '#767061') : '#5d594e';
+  walls(ctx, fpPoints(b), H, lit, dark, undefined, built ? (metalWall ? 'metal' : 'concrete') : undefined, p);
+  // a broad band of the side's colour round the wall, and a thin dark line under it
+  if (built && H > 10) {
+    ground(ctx, H * 0.58); ctx.strokeStyle = p.teamDark; ctx.lineWidth = 7; ctx.beginPath(); footprint(ctx, b); ctx.stroke();
+    ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 6; ctx.beginPath(); footprint(ctx, b); ctx.stroke();
+  }
   if (!built) { // scaffold poles at the corners
     ctx.strokeStyle = 'rgba(232,196,64,0.9)'; ctx.lineWidth = 2;
     for (const [sx, sy] of [[-1, 1], [1, 1], [1, -1]]) { upright(ctx, b.x + sx * r, b.y + sy * r, 0); ctx.beginPath(); ctx.moveTo(b.x + sx * r, b.y + sy * r); ctx.lineTo(b.x + sx * r, b.y + sy * r - H - 8); ctx.stroke(); }
