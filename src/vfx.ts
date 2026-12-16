@@ -103,7 +103,7 @@ function paintTexturedBase(c: CanvasRenderingContext2D, m: MapDef, biome: string
       for (let k = 0; k < 6; k++) {
         const bx = cx + (R() - 0.5) * size * 1.6, by = cy + (R() - 0.5) * size * 1.6, r = size * (0.5 + R() * 0.6);
         const g = x.createRadialGradient(bx, by, 0, bx, by, r);
-        g.addColorStop(0, 'rgba(0,0,0,0.75)'); g.addColorStop(0.55, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(0.55, 'rgba(0,0,0,0.26)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         x.fillStyle = g; x.fillRect(bx - r, by - r, r * 2, r * 2);
       }
     }
@@ -214,6 +214,90 @@ function shapePath(c: CanvasRenderingContext2D, s: Shape, grow = 0, dx = 0, dy =
     roundRect(c, s.rect.x + (s.rect.w - w) / 2 + dx, s.rect.y + (s.rect.h - h) / 2 + dy, w, h, Math.max(0, Math.min(rad + grow, w / 2, h / 2)));
   } else if (s.circ) c.arc(s.circ.x + dx, s.circ.y + dy, Math.max(1, s.circ.r + grow), 0, Math.PI * 2);
 }
+// Rock plateaus drawn with a natural, irregular outline instead of a plain box or circle: per-corner rounding,
+// a wobbling edge and the odd bulge, all seeded from the shape so every client and every redraw match.
+// Stays within about 14 px of the real (blocked) shape, so what you see is still what blocks units.
+const outlines = new Map<string, { x: number; y: number }[]>();
+export const rockOutline = (s: Shape) => outlineOf(s, '');
+// forests use the same kind of outline, seeded differently so a wood and a rock of the same size never match
+export const treeOutline = (s: Shape) => outlineOf(s, 't');
+function outlineOf(s: Shape, salt: string): { x: number; y: number }[] {
+  const key = salt + (s.rect ? `r${s.rect.x},${s.rect.y},${s.rect.w},${s.rect.h}` : `c${s.circ!.x},${s.circ!.y},${s.circ!.r}`);
+  const hit = outlines.get(key); if (hit) return hit;
+  const R = seeded(key.split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7));
+  let base: { x: number; y: number }[] = [];
+  if (s.rect) {
+    const { x, y, w, h } = s.rect, mr = Math.min(w, h) / 2;
+    const rad = [0, 1, 2, 3].map(() => mr * (0.25 + R() * 0.6));
+    const cs = [[x + w, y, -Math.PI / 2], [x + w, y + h, 0], [x, y + h, Math.PI / 2], [x, y, Math.PI]] as const;
+    cs.forEach(([cx, cy, a0], i) => { // corner arcs, clockwise from the top-right
+      const r = rad[i], ox = cx + (i === 0 || i === 1 ? -r : r), oy = cy + (i === 0 || i === 3 ? r : -r);
+      for (let k = 0; k <= 5; k++) { const a = a0 + (k / 5) * (Math.PI / 2); base.push({ x: ox + Math.cos(a) * r, y: oy + Math.sin(a) * r }); }
+    });
+  } else {
+    const c = s.circ!;
+    for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2; base.push({ x: c.x + Math.cos(a) * c.r, y: c.y + Math.sin(a) * c.r }); }
+  }
+  // resample every ~18 px so the wobble is even along long sides
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i < base.length; i++) {
+    const a = base[i], b = base[(i + 1) % base.length], d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.round(d / 18));
+    for (let k = 0; k < n; k++) pts.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  const N = pts.length, ph = [R() * 6.28, R() * 6.28, R() * 6.28], f = [2 + Math.floor(R() * 3), 5 + Math.floor(R() * 4), 11 + Math.floor(R() * 6)];
+  const bump = Math.floor(R() * N), bumpW = 3 + R() * 4;
+  let cx = 0, cy = 0; for (const p of pts) { cx += p.x; cy += p.y; } cx /= N; cy /= N;
+  const out = pts.map((p, i) => {
+    const t = (i / N) * Math.PI * 2;
+    let off = Math.sin(t * f[0] + ph[0]) * 7 + Math.sin(t * f[1] + ph[1]) * 4 + Math.sin(t * f[2] + ph[2]) * 2 - 3;
+    const db = Math.min(Math.abs(i - bump), N - Math.abs(i - bump)); if (db < bumpW) off += Math.cos((db / bumpW) * Math.PI / 2) * 9; // one spur
+    off = Math.max(-14, Math.min(10, off));
+    const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy) || 1;
+    return { x: p.x + (dx / d) * off, y: p.y + (dy / d) * off };
+  });
+  outlines.set(key, out);
+  return out;
+}
+// tree crowns for a wood: a ring of crowns just inside the outline (gives the scalloped edge) and more filling the middle
+const crownCache = new Map<string, { x: number; y: number; r: number; l: number }[]>();
+export function treeCrowns(s: Shape): { x: number; y: number; r: number; l: number }[] {
+  const o = treeOutline(s), key = `${o[0].x},${o[0].y},${o.length}`;
+  const hit = crownCache.get(key); if (hit) return hit;
+  const R = seeded(Math.round(o[0].x * 13 + o[0].y * 7 + o.length));
+  let cx = 0, cy = 0; for (const q of o) { cx += q.x; cy += q.y; } cx /= o.length; cy /= o.length;
+  const out: { x: number; y: number; r: number; l: number }[] = [];
+  let acc = 0;
+  for (let i = 0; i < o.length; i++) { // edge ring, about one crown per 20 px of edge
+    const a = o[i], b = o[(i + 1) % o.length]; acc += Math.hypot(b.x - a.x, b.y - a.y);
+    if (acc < 16 + R() * 10) continue; acc = 0;
+    const r = 11 + R() * 9, dx = cx - a.x, dy = cy - a.y, d = Math.hypot(dx, dy) || 1, k = Math.min(r * 0.75, d * 0.5);
+    out.push({ x: a.x + (dx / d) * k, y: a.y + (dy / d) * k, r, l: R() });
+  }
+  const xs = o.map(q => q.x), ys = o.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const n = Math.round(((x1 - x0) * (y1 - y0)) / 650);
+  for (let k = 0, tries = 0; k < n && tries < n * 4; tries++) {
+    const x = x0 + R() * (x1 - x0), y = y0 + R() * (y1 - y0);
+    if (!inPoly(o, x, y, 10)) continue;
+    out.push({ x, y, r: 13 + R() * 12, l: R() }); k++;
+  }
+  out.sort((a, b) => a.y - b.y); // back to front, so lower crowns overlap the ones behind
+  crownCache.set(key, out);
+  return out;
+}
+function inPoly(p: { x: number; y: number }[], x: number, y: number, margin = 0): boolean {
+  let inside = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const a = p[i], b = p[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  if (!inside || !margin) return inside;
+  for (const q of p) if ((q.x - x) ** 2 + (q.y - y) ** 2 < margin * margin) return false;
+  return true;
+}
+function polyPath(c: CanvasRenderingContext2D, p: { x: number; y: number }[], dx = 0, dy = 0, k = 1) {
+  let cx = 0, cy = 0; for (const q of p) { cx += q.x; cy += q.y; } cx /= p.length; cy /= p.length;
+  c.beginPath(); p.forEach((q, i) => { const x = cx + (q.x - cx) * k + dx, y = cy + (q.y - cy) * k + dy; i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath();
+}
 function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
   // water: banks first, then the water, so touching pieces of one river join up
   const water = obstacles(m, 'water');
@@ -225,21 +309,23 @@ function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
     const b = s.rect ? { x: s.rect.x + 15 + RW() * Math.max(1, s.rect.w - 50), y: s.rect.y + 15 + RW() * Math.max(1, s.rect.h - 30) } : { x: s.circ!.x + (RW() - 0.5) * s.circ!.r, y: s.circ!.y + (RW() - 0.5) * s.circ!.r };
     c.beginPath(); c.moveTo(b.x, b.y); c.quadraticCurveTo(b.x + 10, b.y - 4, b.x + 22, b.y); c.stroke();
   }
-  // rock plateaus: long shadow, cliff face, lit top
+  // rock plateaus: long shadow, cliff face, lit top, on a natural outline, with fallen boulders at the foot
   for (const s of obstacles(m, 'rock')) {
-    c.fillStyle = B.rockShadow; shapePath(c, s, 0, 16, 16, 18); c.fill();
-    c.fillStyle = B.rockDark; shapePath(c, s, 0, 0, 6); c.fill();
-    c.fillStyle = B.rock; shapePath(c, s, 0, 0, -3); c.fill();
+    const o = rockOutline(s);
     const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
+    const sz = Math.min(bb.w, bb.h), shrink = Math.max(0.7, 1 - 16 / sz);
+    c.fillStyle = B.rockShadow; polyPath(c, o, 16, 16); c.fill();
+    c.fillStyle = B.rockDark; polyPath(c, o, 0, 6); c.fill();
+    c.fillStyle = B.rock; polyPath(c, o, 0, -3); c.fill();
     const g = c.createLinearGradient(bb.x, bb.y, bb.x + bb.w, bb.y + bb.h);
     g.addColorStop(0, B.rockTop); g.addColorStop(1, B.rock);
     const top = terrainPattern(c, m.biome || 'desert', 'rocktop');
     if (top) { // painted rock top, lit a little more toward the sun
-      c.fillStyle = top; shapePath(c, s, -8, 0, -4, 12); c.fill();
+      c.fillStyle = top; polyPath(c, o, 0, -4, shrink); c.fill();
       const sh = c.createLinearGradient(bb.x, bb.y, bb.x + bb.w, bb.y + bb.h);
       sh.addColorStop(0, 'rgba(255,240,210,0.12)'); sh.addColorStop(1, 'rgba(60,35,15,0.18)');
-      c.fillStyle = sh; shapePath(c, s, -8, 0, -4, 12); c.fill();
-    } else { c.fillStyle = g; shapePath(c, s, -8, 0, -4, 12); c.fill(); }
+      c.fillStyle = sh; polyPath(c, o, 0, -4, shrink); c.fill();
+    } else { c.fillStyle = g; polyPath(c, o, 0, -4, shrink); c.fill(); }
     const RR = seeded(bb.x * 31 + bb.y);
     c.strokeStyle = B.crack; c.lineWidth = 2;
     for (let k = 0; !top && k < (bb.w * bb.h) / 2500; k++) { // painted tops have their own cracks
@@ -247,21 +333,32 @@ function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
       if (s.circ && (x - s.circ.x) ** 2 + (y - s.circ.y) ** 2 > (s.circ.r - 14) ** 2) continue;
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + 8 + RR() * 14, y + (RR() - 0.5) * 10); c.stroke();
     }
-    c.strokeStyle = B.rockDark; c.lineWidth = 3; shapePath(c, s); c.stroke();
+    c.strokeStyle = B.rockDark; c.lineWidth = 3; polyPath(c, o); c.stroke();
+    // a few fallen boulders hugging the foot of the cliff (small, so they never look like a path blocker)
+    const nb = 2 + Math.floor(RR() * 4);
+    for (let k = 0; k < nb; k++) {
+      const p = o[Math.floor(RR() * o.length)], cxm = bb.x + bb.w / 2, cym = bb.y + bb.h / 2, d = Math.hypot(p.x - cxm, p.y - cym) || 1;
+      const r = 5 + RR() * 8, x = p.x + ((p.x - cxm) / d) * (r + 2), y = p.y + ((p.y - cym) / d) * (r + 2);
+      c.fillStyle = B.rockShadow; c.beginPath(); c.ellipse(x + 4, y + 4, r, r * 0.8, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = B.rock; c.beginPath(); c.ellipse(x, y, r, r * 0.8, RR() * 3, 0, Math.PI * 2); c.fill();
+      c.fillStyle = B.rockTop; c.beginPath(); c.ellipse(x - r * 0.25, y - r * 0.25, r * 0.55, r * 0.45, 0, 0, Math.PI * 2); c.fill();
+    }
   }
-  // trees and scrub: a shadow, then clumps of round canopies
+  // woods: a natural outline edged with overlapping tree crowns, each with its own shadow and sunlit side
   const trees = obstacles(m, 'trees');
-  for (const s of trees) { c.fillStyle = B.rockShadow; shapePath(c, s, 4, 14, 14, 30); c.fill(); }
   for (const s of trees) {
-    const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
-    c.fillStyle = B.canopyDark; shapePath(c, s, 2, 0, 0, 30); c.fill();
-    const RR = seeded(bb.x * 17 + bb.y * 3), n = Math.max(3, Math.round((bb.w * bb.h) / 1400));
-    for (let k = 0; k < n; k++) {
-      let x = bb.x + 18 + RR() * Math.max(1, bb.w - 36), y = bb.y + 18 + RR() * Math.max(1, bb.h - 36);
-      if (s.circ) { const a = RR() * Math.PI * 2, d = Math.sqrt(RR()) * (s.circ.r - 22); x = s.circ.x + Math.cos(a) * d; y = s.circ.y + Math.sin(a) * d; }
-      const r = 16 + RR() * 14;
-      c.fillStyle = B.canopy; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
-      c.fillStyle = B.canopyLight; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, Math.PI * 2); c.fill();
+    const o = treeOutline(s);
+    c.fillStyle = B.rockShadow; polyPath(c, o, 12, 12, 0.92); c.fill();
+    for (const t of treeCrowns(s)) { c.beginPath(); c.arc(t.x + 12, t.y + 12, t.r, 0, Math.PI * 2); c.fill(); }
+  }
+  for (const s of trees) {
+    c.fillStyle = B.canopyDark; polyPath(c, treeOutline(s), 0, 0, 0.94); c.fill();
+    for (const t of treeCrowns(s)) {
+      c.fillStyle = B.canopyDark; c.beginPath(); c.arc(t.x + 2, t.y + 2, t.r + 1.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = B.canopy; c.beginPath(); c.arc(t.x, t.y, t.r, 0, Math.PI * 2); c.fill();
+      c.fillStyle = B.canopyLight; c.globalAlpha = 0.6 + t.l * 0.4;
+      c.beginPath(); c.arc(t.x - t.r * 0.3, t.y - t.r * 0.3, t.r * (0.42 + t.l * 0.2), 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
     }
   }
 }
