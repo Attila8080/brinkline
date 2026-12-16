@@ -26,6 +26,7 @@ const cache = new Map<string, HTMLCanvasElement | null>();
 let cached = 0;
 function frame(sheet: string, owner: number, col: number, row: number, px: number): CanvasImageSource | null {
   const img = Assets.getSprite(sheet); if (!img) return null;
+  if (Assets.sprites[sheet + '_team'] && !Assets.getSprite(sheet + '_team')) return null; // mask still loading
   const colr = owner >= 0 && PCOL[owner] ? PCOL[owner] : 'n';
   const k = sheet + '|' + colr + '|' + col + '|' + row;
   let c = cache.get(k);
@@ -33,7 +34,13 @@ function frame(sheet: string, owner: number, col: number, row: number, px: numbe
     if (cached > 6000) { cache.clear(); cached = 0; } // safety valve; frames are re-made on demand
     c = document.createElement('canvas'); c.width = px; c.height = px;
     const x = c.getContext('2d')!; x.drawImage(img, col * px, row * px, px, px, 0, 0, px, px);
-    try { paintTeam(x, px, colr === 'n' ? NEUTRAL : hexRgb(colr)); } catch { /* file:// pages can't read pixels: plain art still works */ }
+    const mask = Assets.getSprite(sheet + '_team');
+    if (mask) { // team areas are grey in the art; the mask, filled with the player colour, is multiplied over them
+      const t = document.createElement('canvas'); t.width = px; t.height = px; const tx = t.getContext('2d')!;
+      tx.drawImage(mask, col * px, row * px, px, px, 0, 0, px, px);
+      tx.globalCompositeOperation = 'source-in'; const [r, g, b] = colr === 'n' ? NEUTRAL : hexRgb(colr); tx.fillStyle = `rgb(${r},${g},${b})`; tx.fillRect(0, 0, px, px);
+      x.globalCompositeOperation = 'multiply'; x.drawImage(t, 0, 0); x.globalCompositeOperation = 'source-over';
+    } else try { paintTeam(x, px, colr === 'n' ? NEUTRAL : hexRgb(colr)); } catch { /* file:// pages can't read pixels: plain art still works */ }
     cache.set(k, c); cached++;
   }
   return c;

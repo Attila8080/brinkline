@@ -29,7 +29,7 @@ export const Assets = {
   hasTeam: {} as Record<string, boolean>,
   sprite(key: string, url: string) {
     const img = new Image();
-    if (MODELS[key.replace(/_(top|turret|top_turret)$/, '')]) { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
+    if (MODELS[key.split('_')[0]]) { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
     img.onload = () => { try { recolour(this, key, img); } catch { /* file:// pages can't read pixels; plain sprite still works */ } };
     img.src = url; this.sprites[key] = img;
   },
