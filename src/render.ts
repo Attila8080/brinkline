@@ -59,7 +59,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   const m = g.world.map;
   RW = g.world;
   // time of day: the sun's direction and height set every shadow this frame
-  DN = dayNight(g.world.tick);
+  DN = dayNight(g.world);
   SUN.x = DN.sun.x; SUN.y = DN.sun.y; LIGHT.x = DN.sun.x * 10.56; LIGHT.y = DN.sun.y * 10.56;
   PAL.shadow = `rgba(40,24,8,${(0.38 * DN.shadowA).toFixed(3)})`;
   emissive.length = 0;
@@ -156,6 +156,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   ground(ctx); V.draw(ctx, dt);
   // dusk, night and dawn: drain the colour, darken, then let lights and muzzle flashes cut through
   if (DN.tint[2] < 250 || DN.desat > 0.01) nightPass(ctx, g, units, blds, ents.filter(e => e.type === 'tower' && vis(e)), pos, dpr, w, h, dt);
+  if (ISO) drawSky(ctx, dpr, w, h); // sun or moon over the far edge of the screen: turn the camera and it moves
   // rain, dust, tint and lightning: screen space, under strike warnings and bars so those stay readable
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
@@ -1340,7 +1341,7 @@ function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: numbe
 // (dark ambient + every lamp, headlight and flash added together) is multiplied over it, and finally
 // window panes, lamp bulbs and muzzle flashes are added on top so they glow.
 // ======================================================================================
-let DN: DayNight = dayNight(0);
+let DN: DayNight = { phase: 0.31, elev: 1, sun: { x: 0.85, y: 0.2 }, shadowA: 1, tint: [255, 255, 255], desat: 0, lights: 0, label: 'Day' };
 const emissive: { q: Pt[]; c: string }[] = []; // screen-space quads (screenT) of lit windows, this frame
 let lightCv: HTMLCanvasElement | null = null, lightCx: CanvasRenderingContext2D | null = null;
 function hash01(n: number) { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
@@ -1446,4 +1447,50 @@ function nightPass(ctx: CanvasRenderingContext2D, g: Game, units: Ent[], blds: E
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ground(ctx, VIEW.iso ? 9 : 0); drawFlashes(ctx, k);
   void dt;
+}
+
+// The sky at the far (top) edge of the 3D view: a band of sky colour, the sun or moon where it really is.
+// Its left/right place follows the camera's turn; its height follows the sun's (low sun sits on the edge,
+// high sun is above the screen and only its glare shows). Stars come out at night. Behind the camera = not shown.
+const STARS = Array.from({ length: 70 }, (_, i) => ({ x: hash01(i * 3.1 + 1), y: hash01(i * 7.7 + 2), s: hash01(i * 1.3 + 5) }));
+function skyCol(e: number): [number, number, number] {
+  if (e > 0.25) return [150, 190, 230];
+  if (e > 0.02) { const k = (e - 0.02) / 0.23; return [255 + (150 - 255) * k, 170 + (190 - 170) * k, 110 + (230 - 110) * k]; }
+  if (e > -0.15) { const k = (e + 0.15) / 0.17; return [70 + (255 - 70) * k, 60 + (150 - 60) * k, 120 + (100 - 120) * k]; }
+  return [24, 32, 60];
+}
+function drawSky(ctx: CanvasRenderingContext2D, dpr: number, w: number, h: number) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const night = DN.elev < 0;
+  const body = night ? { e: Math.min(0.55, -DN.elev * 0.9), x: -0.55, y: -0.83 } : { e: DN.elev, x: -DN.sun.x, y: -DN.sun.y }; // toward the sun / moon, world
+  if (night) { const m = Math.hypot(DN.sun.x, DN.sun.y) || 1; body.x = -DN.sun.x / m; body.y = -DN.sun.y / m; }
+  const sp = proj(body.x, body.y), L = Math.hypot(sp.x, sp.y) || 1;
+  const ang = Math.atan2(sp.x / L, -sp.y / L); // 0 = straight ahead (up the screen), + = to the right
+  const band = h * 0.22, [r, g2, b] = skyCol(DN.elev);
+  // sky band, brighter toward the sun or moon
+  const gr = ctx.createLinearGradient(0, 0, 0, band);
+  gr.addColorStop(0, `rgba(${r | 0},${g2 | 0},${b | 0},${night ? 0.75 : 0.35})`); gr.addColorStop(1, `rgba(${r | 0},${g2 | 0},${b | 0},0)`);
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, w, band);
+  if (DN.lights > 0.3) { // stars
+    ctx.fillStyle = '#fff';
+    for (const st of STARS) { ctx.globalAlpha = (DN.lights - 0.3) * (0.3 + 0.7 * st.s) * (1 - st.y); ctx.fillRect(st.x * w, st.y * band * 0.8, st.s > 0.8 ? 2 : 1.2, st.s > 0.8 ? 2 : 1.2); }
+    ctx.globalAlpha = 1;
+  }
+  if (Math.abs(ang) > 1.25) return; // behind the camera or off to the side: out of view
+  const x = w / 2 + Math.tan(ang) * w * 0.42;
+  const y = night ? 70 - body.e * 90 : 60 - body.e * 220;
+  const R = night ? 16 : 24;
+  ctx.globalCompositeOperation = 'lighter';
+  const glare = ctx.createRadialGradient(x, y, 0, x, y, night ? 140 : 320);
+  const gc = night ? '170,190,255' : DN.elev < 0.15 ? '255,170,90' : '255,240,200';
+  glare.addColorStop(0, `rgba(${gc},${night ? 0.35 : 0.6})`); glare.addColorStop(0.3, `rgba(${gc},${night ? 0.12 : 0.22})`); glare.addColorStop(1, `rgba(${gc},0)`);
+  ctx.fillStyle = glare; ctx.fillRect(x - 330, Math.max(0, y - 330), 660, 660);
+  ctx.globalCompositeOperation = 'source-over';
+  if (y + R < 0) return;
+  if (night) { // a moon with its dark side
+    ctx.fillStyle = '#eef2ff'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150,160,190,0.55)'; ctx.beginPath(); ctx.arc(x - R * 0.25, y + R * 0.2, R * 0.22, 0, Math.PI * 2); ctx.arc(x + R * 0.35, y - R * 0.3, R * 0.15, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = DN.elev < 0.15 ? '#ffd38a' : '#fffaf0'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+  }
 }

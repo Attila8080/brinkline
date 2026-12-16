@@ -1,18 +1,19 @@
 // Day and night: the sun climbs, crosses the sky and sets over a match, then night falls and lights come on.
-// Draw-only. The time of day comes from the match tick, so every player sees the same sky, but nothing here
-// feeds back into the sim (night sight, if we add it, would live in sim.ts like the weather rules).
+// Draw-only. The clock itself lives in the sim (World.dayPhase / World.night, with the night sight and range
+// cuts), so every player sees the same sky; this file only turns the phase into light, colour and shadows.
 //
 // Phase p runs 0..1 over one full cycle: 0 = sunrise, DAY_FRAC = sunset, back to 0 = the next sunrise.
-// Demo/test hooks: ?tod=dawn|morning|noon|evening|dusk|night|0..1 pins the time; ?day=fast runs a 2-minute cycle.
+// Demo/test hook (looks only, the sim keeps its own clock): ?tod=dawn|morning|noon|evening|dusk|night|0..1 pins the time.
 
-export const DN_SET = { on: true, cycleSec: 14 * 60, startPhase: 0.06, pinned: -1 };
-const DAY_FRAC = 0.62; // share of the cycle the sun is up
+import type { World } from './sim';
+import { DAYNIGHT } from './data';
+
+export const DN_SET = { on: true, pinned: -1 };
+const DAY_FRAC = DAYNIGHT.dayFrac; // share of the cycle the sun is up
 const NAMED: Record<string, number> = { dawn: 0.985, sunrise: 0.0, morning: 0.08, noon: 0.31, evening: 0.55, sunset: 0.615, dusk: 0.64, night: 0.8 };
 if (typeof location !== 'undefined') {
   const q = new URLSearchParams(location.search);
   const t = q.get('tod'); if (t) { const v = t in NAMED ? NAMED[t] : parseFloat(t); if (isFinite(v)) DN_SET.pinned = ((v % 1) + 1) % 1; }
-  if (q.get('day') === 'fast') DN_SET.cycleSec = 120;
-  if (q.get('day') === 'off') DN_SET.on = false;
 }
 
 export interface DayNight {
@@ -46,15 +47,15 @@ function grade(e: number) {
 }
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function dayPhase(tick: number, hz = 20) {
+export function dayPhase(w: World) {
   if (DN_SET.pinned >= 0) return DN_SET.pinned;
-  return (DN_SET.startPhase + tick / hz / DN_SET.cycleSec) % 1;
+  return w.dayPhase();
 }
 
 const NOON: DayNight = { phase: 0.31, elev: 1, sun: { x: 0.85, y: 0.2 }, shadowA: 1, tint: [255, 255, 255], desat: 0, lights: 0, label: 'Day' };
-export function dayNight(tick: number, hz = 20): DayNight {
-  if (!DN_SET.on) return NOON;
-  const p = dayPhase(tick, hz);
+export function dayNight(w: World): DayNight {
+  if (!DN_SET.on || (!w.dayLen && DN_SET.pinned < 0)) return NOON;
+  const p = dayPhase(w);
   const day = p < DAY_FRAC;
   const s = day ? p / DAY_FRAC : (p - DAY_FRAC) / (1 - DAY_FRAC); // progress through the day or the night
   const elev = day ? Math.sin(Math.PI * s) : -Math.sin(Math.PI * s);

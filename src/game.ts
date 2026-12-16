@@ -163,6 +163,7 @@ export class Game {
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
     this.world.setWeather(weatherOf(setup.weather), Math.round(60 * TICK_HZ * this.speed)); // spells last real minutes
+    this.world.setDayNight(Math.round(60 * TICK_HZ * this.speed)); // the day runs in real minutes too
     this.session = new Session(this.world);
     resetVfx(); resetWeatherFx();
     setup.players.forEach((p, i) => {
