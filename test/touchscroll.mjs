@@ -12,7 +12,7 @@ const swipe = async (x, y0, y1) => {
 };
 const sc = () => page.evaluate(() => { const p = document.querySelector('.overlay.show .panel'); const u = document.querySelector('.dd.open ul'); return { panel: p && Math.round(p.scrollTop), overlay: Math.round(document.querySelector('.overlay.show')?.scrollTop), list: u ? Math.round(u.scrollTop) + '/' + (u.scrollHeight - u.clientHeight) : null, music: document.querySelector('[data-dd=music] .v')?.textContent }; });
 await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(400);
-await page.tap('#b-press'); await page.waitForTimeout(300);
+await page.tap('#b-press'); await page.waitForTimeout(300); await page.tap('#b-settings'); await page.waitForTimeout(200);
 await page.evaluate(() => { window.__tl = []; document.addEventListener('touchmove', e => window.__tl.push((e.target.className||e.target.tagName) + ':' + e.defaultPrevented + ':' + e.cancelable), { passive: true }); });
 console.log('vp', page.viewportSize(), 'start', await sc());
 await swipe(600, 280, 40); console.log('after swipe up on start (over Sound group)', await sc(), await page.evaluate(() => window.__tl.slice(0, 3)));
