@@ -898,17 +898,19 @@ function scr(x: number, y: number, l = 0) { const p = proj(x - RS.cx, y - RS.cy)
 function depth(x: number, y: number) { return proj(x - RS.cx, y - RS.cy).y; }
 function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z); }
 // walls of a convex outline raised H: one quad per camera-facing edge, lit on the left, dark on the right
-function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)', wm?: Mat, wp?: Pal) {
+function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)', wm?: Mat, wp?: Pal, z0 = 0) {
   screenT(ctx);
   const c = centroid(pts), n = pts.length;
   for (let i = 0; i < n; i++) {
     const a = pts[i], b = pts[(i + 1) % n];
     const mx = (a.x + b.x) / 2 - c.x, my = (a.y + b.y) / 2 - c.y; // outward-ish
     let nx = b.y - a.y, ny = -(b.x - a.x); if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
-    const A = scr(a.x, a.y), B = scr(b.x, b.y);
+    const A = scr(a.x, a.y, z0), B = scr(b.x, b.y, z0);
     const sn = proj(nx, ny); if (sn.y <= 0) continue; // faces away from the camera
     // the sun is fixed to the world, so turning the camera shows lit and shaded sides
-    ctx.fillStyle = (nx * -SUN.x + ny * -SUN.y) / Math.hypot(nx, ny) > -0.5 ? lit : dark;
+    // the sun is behind -SUN: faces turned toward it are lit, the rest fall into shade (graded, not two-tone)
+    const lum = (nx * -SUN.x + ny * -SUN.y) / Math.hypot(nx, ny) / Math.hypot(SUN.x, SUN.y);
+    ctx.fillStyle = lum > -0.5 ? lit : dark;
     ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(B.x, B.y - H); ctx.lineTo(A.x, A.y - H); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.stroke(); // closes hairline seams between faces
     if (wm && wp) { // material runs along the face: u along the wall, v straight up
@@ -950,7 +952,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   const rocks = obstacles(m, 'rock').map(rockOutline), treeShapes = obstacles(m, 'trees'), trees = treeShapes.map(treeOutline);
   for (const p of rocks) castShadow(ctx, p, ROCK_H);
   for (const p of trees) castShadow(ctx, p, TREE_H);
-  for (const b of blds) castShadow(ctx, fpPoints(b), bldH(b));
+  for (const b of blds) { castShadow(ctx, fpPoints(b), bldH(b)); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
   for (const t of towers) {
     const L = MAST_H * (t.value > 1 ? 1.3 : 1);
     ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill();
@@ -1011,8 +1013,8 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   walls(ctx, fpPoints(b), H, lit, dark, undefined, built ? (metalWall ? 'metal' : 'concrete') : undefined, p);
   // a broad band of the side's colour round the wall, and a thin dark line under it
   if (built && H > 10) {
-    ground(ctx, H * 0.58); ctx.strokeStyle = p.teamDark; ctx.lineWidth = 7; ctx.beginPath(); footprint(ctx, b); ctx.stroke();
-    ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 6; ctx.beginPath(); footprint(ctx, b); ctx.stroke();
+    // painted on the walls themselves (visible faces only), so it reads as paint, not a hoop
+    walls(ctx, fpPoints(b), Math.max(4, H * 0.22), p.team, p.teamDark, 'rgba(0,0,0,0)', undefined, undefined, H * 0.5);
   }
   if (!built) { // scaffold poles at the corners
     ctx.strokeStyle = 'rgba(232,196,64,0.9)'; ctx.lineWidth = 2;
@@ -1020,6 +1022,89 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   }
   ground(ctx, H); drawBld(ctx, b);
   ctx.strokeStyle = 'rgba(255,250,235,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); // roof edge catches the light
+  if (!built || b.sellT > 0) return;
+  // raised parts on the roof: each one a real block with lit and shaded sides, nearest the camera last
+  const parts = bldParts(b, p).sort((a, c) => a.z0 - c.z0 || depth(centroid(a.pts).x, centroid(a.pts).y) - depth(centroid(c.pts).x, centroid(c.pts).y));
+  for (const q of parts) {
+    walls(ctx, q.pts, q.h, q.lit, q.dark, 'rgba(0,0,0,0.25)', q.mat, p, q.z0);
+    ground(ctx, q.z0 + q.h); ctx.fillStyle = q.top; polyPts(ctx, q.pts); ctx.fill(); if (q.mat) mat(ctx, q.mat, p, 0.7);
+    ctx.strokeStyle = 'rgba(255,250,235,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+    q.deco?.(ctx);
+  }
+  ground(ctx);
+}
+type Part = { pts: Pt[]; z0: number; h: number; lit: string; dark: string; top: string; mat?: Mat; deco?: (c: CanvasRenderingContext2D) => void };
+const shade = (c: string, k: number) => mixHex(c, '#000000', k);
+function circPts(x: number, y: number, r: number, n = 14): Pt[] { return Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; }); }
+function hexPts(x: number, y: number, r: number): Pt[] { return [0, 1, 2, 3, 4, 5].map(i => { const a = Math.PI / 6 + (i * Math.PI) / 3; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; }); }
+// the 3D pieces that stand on each building's roof (iso view only; top-down keeps the painted roof)
+function bldParts(b: Ent, p: Pal): Part[] {
+  const H = bldH(b), r = b.radius, x = b.x, y = b.y, v = visOf(b), out: Part[] = [];
+  const conc = { lit: '#aaa391', dark: '#6f695b' }, roof = { lit: p.roof, dark: shade(p.roof, 0.4) }, steel = { lit: '#6b6e66', dark: '#3a3c37' };
+  const box = (cx: number, cy: number, w: number, d: number, z0: number, h: number, c: { lit: string; dark: string }, top: string, m?: Mat, deco?: Part['deco']) =>
+    out.push({ pts: rectPts(cx - w / 2, cy - d / 2, w, d), z0, h, ...c, top, mat: m, deco });
+  switch (b.kind) {
+    case 'hq': case 'outpost': {
+      const hq = b.kind === 'hq', h1 = hq ? 10 : 7;
+      // armoured upper storey in the side's colour, then the round command tower with its glass dome
+      out.push({ pts: hexPts(x, y, r * 0.7), z0: H, h: h1, ...roof, top: p.roofLight, mat: 'armour', deco: c => {
+        c.fillStyle = p.team; for (let i = 0; i < 6; i += 2) { const a = Math.PI / 6 + (i + 0.5) * (Math.PI / 3); c.save(); c.translate(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5); c.rotate(a + Math.PI / 2); c.fillRect(-r * 0.16, -2, r * 0.32, 4); c.restore(); }
+      } });
+      out.push({ pts: circPts(x, y, r * 0.26), z0: H + h1, h: hq ? 14 : 9, ...conc, top: p.dark, mat: 'concrete', deco: c => {
+        c.fillStyle = p.glass; c.beginPath(); c.arc(x, y, r * 0.18, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(150,200,230,0.55)'; c.beginPath(); c.arc(x - r * 0.06, y - r * 0.06, r * 0.07, 0, Math.PI * 2); c.fill();
+      } });
+      if (hq) { // radar mast with the turning dish on top
+        const rx = x + r * 0.42, ry = y - r * 0.32;
+        out.push({ pts: circPts(rx, ry, 2.5, 8), z0: H, h: 22, ...steel, top: p.metal, deco: c => {
+          c.save(); c.translate(rx, ry); c.rotate(time * 1.2); c.strokeStyle = '#d8dccf'; c.lineWidth = 3; c.beginPath(); c.arc(-2, 0, 9, -1.1, 1.1); c.stroke(); c.restore();
+        } });
+      }
+      // wall gun in its own raised housing
+      const gx = x - r * 0.48, gy = y - r * 0.3, gs = hq ? 7 : 6;
+      out.push({ pts: circPts(gx, gy, gs * 1.1, 10), z0: H, h: 5, ...steel, top: p.metal, deco: c => gun(c, gx, gy, gs, v.tur, v.recoil, p, 1) });
+      break;
+    }
+    case 'barracks': {
+      // raised ridge roof in the side's colour, vents as little boxes
+      box(x, y, r * 2 - 14, r * 2 - 14, H, 6, roof, p.roofLight, 'metal', c => {
+        c.fillStyle = p.team; c.fillRect(x - r + 8, y - r * 0.12, r * 2 - 16, r * 0.24);
+        c.fillStyle = shade(p.roof, 0.3); c.fillRect(x - 1, y - r + 7, 2, r * 2 - 14);
+      });
+      for (const [vx, vy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]]) box(x + vx * r, y + vy * r, 7, 7, H + 6, 5, steel, p.metal);
+      break;
+    }
+    case 'garage': {
+      // tall vehicle hall over the back half, roof vents, gantry posts on the yard side
+      box(x - r * 0.3, y - r * 0.05, r * 1.25, r * 1.7, H, 9, roof, p.roofLight, 'armour', c => {
+        c.fillStyle = p.team; c.fillRect(x - r * 0.88, y - r * 0.85, r * 0.3, r * 1.6);
+      });
+      box(x + r * 0.15, y - r * 0.55, 6, 6, H + 9, 5, steel, p.metal);
+      box(x - r * 0.35, y - r * 0.55, 6, 6, H + 9, 5, steel, p.metal);
+      for (const gx of [0.45, 0.85]) box(x + gx * r, y - r * 0.2, 3, 3, H, 10, steel, '#e8c440');
+      break;
+    }
+    case 'pad': {
+      const s = r * 0.42; // stacked supply containers
+      for (const [cx, cy, h] of [[-1, -1, 12], [1, -1, 9], [-1, 1, 7]] as const) {
+        const bx = x + cx * s * 1.05, by = y + cy * s * 1.05;
+        box(bx, by, s * 1.7, s * 1.7, H, h, roof, p.roofLight, 'metal', c => { c.fillStyle = p.team; c.fillRect(bx - s * 0.7, by - s * 0.7, s * 1.4, s * 0.45); });
+      }
+      box(x + s * 1.0, y + s * 1.0, 4, 4, H, 18, steel, '#e8c440'); // crane post
+      break;
+    }
+    case 'airpad': {
+      box(x + r * 0.75, y - r * 0.75, r * 0.42, r * 0.42, H, 14, conc, p.roof, 'concrete', c => { // control hut
+        c.fillStyle = p.glass; c.fillRect(x + r * 0.58, y - r * 0.92, r * 0.34, r * 0.1);
+      });
+      break;
+    }
+    case 'turret': {
+      out.push({ pts: circPts(x, y, r * 0.62), z0: H, h: 6, ...roof, top: p.roofLight, mat: 'armour', deco: c => gun(c, x, y, r * 0.55, v.tur, v.recoil, p, 2) });
+      break;
+    }
+  }
+  return out;
 }
 
 function drawUnitIso(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
