@@ -280,7 +280,7 @@ export class AI {
     }
     // one engineer at the nearest unguarded building (not a Command base)
     for (const u of free) {
-      const b = blds.filter(x => x.kind !== 'hq' && dd(x, u) < 900 * 900 && guarded(x, 300) === 0).sort((a, c) => dd(a, u) - dd(c, u))[0];
+      const b = blds.filter(x => x.kind !== 'hq' && x.kind !== 'bunker' && dd(x, u) < 900 * 900 && guarded(x, 300) === 0).sort((a, c) => dd(a, u) - dd(c, u))[0];
       if (b) { out.push({ t: 'attack', ids: [u.id], target: b.id }); return; }
     }
   }

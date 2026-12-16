@@ -33,6 +33,7 @@ export function validCommand(c: any): c is Command {
     case 'upgrade': return Number.isInteger(c.bld);
     case 'load': return ids(c.ids) && Number.isInteger(c.apc);
     case 'unload': return ids(c.ids);
+    case 'bunker': return Number.isInteger(c.apc) && num(c.x) && num(c.y);
     case 'power': return typeof c.kind === 'string' && Object.prototype.hasOwnProperty.call(POWERS, c.kind) && num(c.x) && num(c.y) && Number.isInteger(c.dir);
   }
   return false;
