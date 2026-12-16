@@ -48,7 +48,28 @@ let lastT = 0, frame = 0, time = 0;
 
 export interface Overlay { box: { x0: number; y0: number; x1: number; y1: number } | null; paintR: number; cursor: boolean; aim?: { x: number; y: number } | null }
 
+// Quarter turns are a quick cross-fade: the last frame is kept, the camera jumps straight to the new side, and the
+// old picture fades out over the new one. Buildings and units are only ever drawn at exact rendered angles, so
+// nothing on screen steps or snaps while the view turns.
+let fadeCv: HTMLCanvasElement | null = null, fadeT = 0;
+const FADE = 0.32;
 export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: Overlay, dpr: number) {
+  if (VIEW.cutReq) {
+    VIEW.cutReq = false;
+    const cv = ctx.canvas;
+    if (!fadeCv) fadeCv = document.createElement('canvas');
+    if (fadeCv.width !== cv.width || fadeCv.height !== cv.height) { fadeCv.width = cv.width; fadeCv.height = cv.height; }
+    const fx = fadeCv.getContext('2d')!; fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, cv.width, cv.height); fx.drawImage(cv, 0, 0);
+    fadeT = FADE;
+  }
+  renderScene(ctx, g, alpha, ov, dpr);
+  if (fadeT > 0 && fadeCv) {
+    const k = fadeT / FADE; // 1 -> 0
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = k * k * (3 - 2 * k); ctx.drawImage(fadeCv, 0, 0); ctx.restore();
+    fadeT -= frameDt || 1 / 60;
+  }
+}
+function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: Overlay, dpr: number) {
   const now = performance.now(); const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now; frame++; time += dt; frameDt = dt;
   const { w, h } = g.view; const z = g.cam.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
