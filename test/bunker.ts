@@ -54,9 +54,16 @@ const bunkers = (w: World, pid?: number) => [...w.ents.values()].filter(e => e.t
   let refused = false; for (let i = 0; i < sec(10); i++) { w.step([]); if (w.events.some(e => e.t === 'bunker' && e.kind === 'limit')) refused = true; }
   ok(bunkers(w, 0).length === 3 && pl.supply === s1 && refused, `a 4th is refused (max ${BUNKER.max}), nothing paid, player told`);
   ok(w.bunkerBlock(1, 1600, 1300) === (BUNKER.perPlayer ? '' : 'limit'), BUNKER.perPlayer ? 'the limit is per player: the enemy can still build' : 'the limit is for the whole map');
-  // sold: room for another
-  step(w, 0, { t: 'sell', bld: bunkers(w, 0)[2].id }); idle(w, sec(4));
-  ok(w.bunkerBlock(0, 1500, 1250) === '', 'selling one frees a place');
+  // cannot be sold or cancelled; destroyed: room for another
+  const b3 = bunkers(w, 0)[2], s2 = pl.supply;
+  step(w, 0, { t: 'sell', bld: b3.id }); step(w, 0, { t: 'cancel', bld: b3.id }); idle(w, sec(4));
+  ok(!!w.get(b3.id) && b3.sellT === 0 && pl.supply === s2, 'bunkers cannot be sold or cancelled');
+  const s3 = w.spawnBld('bunker', 0, 1700, 1250, 0, -1, false); const s4 = pl.supply;
+  step(w, 0, { t: 'cancel', bld: s3.id });
+  ok(!!w.get(s3.id) && pl.supply === s4, 'not even while still being built');
+  w.removeEnt(s3, false);
+  w.hurt(b3, 99999, null, 1); idle(w, 1);
+  ok(w.bunkerBlock(0, 1500, 1250) === '', 'a destroyed bunker frees a place');
   // can't build one in a base slot
   const pl2 = w.players[0].supply;
   step(w, 0, { t: 'build', base: hq.id, slot: 0, kind: 'bunker' });

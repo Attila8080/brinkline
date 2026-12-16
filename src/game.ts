@@ -656,8 +656,7 @@ export class Game {
       enabled: () => !!this.world.get(b.id) && this.world.occupants(b).length > 0, reason: () => 'Nobody inside',
       run: () => { const ids = this.world.occupants(b).map(u => u.id); this.setSel(ids); } };
     r.items.push(empty, pick, { label: 'Info', sub: 'garrison', info: bldInfo('bunker'), enabled: () => true, run: () => { this.toast(`${BLDS.bunker.name}: ${bldInfo('bunker')}`); } });
-    r.items.push(this.sellItem(b, r));
-    return r;
+    return r; // no Sell: a bunker stays until it is destroyed
   }
 
   defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }
@@ -734,6 +733,7 @@ export class Game {
     if (e.type === 'tower') { this.radial = this.towerRadial(e); return; }
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
     if (e.kind === 'bunker' && e.built && e.owner === this.me) { this.radial = this.bunkerRadial(e); return; }
+    if (!e.built && e.kind === 'bunker') { this.radial = { title: BLDS.bunker.name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [{ label: 'Info', sub: 'garrison', info: bldInfo('bunker'), enabled: () => true, run: () => { this.toast(`${BLDS.bunker.name}: ${bldInfo('bunker')}`); } }] }; return; }
     if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
     if (e.owner !== this.me) { this.radial = null; return; }
     if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.upgradeItem(e), this.sellItem(e, this.radial)); return; }
@@ -780,6 +780,7 @@ export class Game {
   sellBlock(b: Ent): string {
     if (!this.world.get(b.id)) return 'Gone';
     if (b.kind === 'hq') return 'The Command base cannot be sold';
+    if (b.kind === 'bunker') return 'Bunkers cannot be sold: when one is destroyed you can build a new one';
     if (b.sellT > 0) return 'Already being sold';
     if (b.built && this.world.tick - b.hitT < RULES.sellHitLock) return 'Under fire: wait 5 seconds after the last hit';
     if (b.kind === 'outpost' && b.slots.some(x => x)) return 'Sell the buildings on this outpost first';
@@ -1017,7 +1018,7 @@ export function bldInfo(k: string) {
   if (d.income) return `+${d.income} supply per second`;
   if (d.trains) return `Trains ${d.trains.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
   if (d.gun) return 'Defensive gun, hits ground and air';
-  if (k === 'bunker') return `Built by an APC. ${BUNKER.seats} infantry inside keep shooting with +${Math.round((BUNKER.sightMul - 1) * 100)}% sight, double armour and double HP. Max ${BUNKER.max}${BUNKER.perPlayer ? ' each' : ' on the map'}`;
+  if (k === 'bunker') return `Built by an APC. ${BUNKER.seats} infantry inside keep shooting with +${Math.round((BUNKER.sightMul - 1) * 100)}% sight, double armour and double HP. Max ${BUNKER.max}${BUNKER.perPlayer ? ' each' : ' on the map'}; cannot be sold, build a new one when one is destroyed`;
   return '';
 }
 export { TICK_HZ };

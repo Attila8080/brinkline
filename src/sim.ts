@@ -291,7 +291,7 @@ export class World {
       }
       case 'cancel': {
         const b = this.get(c.bld);
-        if (!b || b.owner !== cmd.player) return;
+        if (!b || b.owner !== cmd.player || b.kind === 'bunker') return; // bunkers cannot be cancelled or sold
         if (!b.built) { const d = BLDS[b.kind]; pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; }
         const k = b.queue.pop();
         if (k) { const d = UNITS[k]; pl.supply += d.s; pl.power += d.p; pl.pop -= d.pop; if (!b.queue.length) b.prodT = 0; }
@@ -328,7 +328,7 @@ export class World {
       }
       case 'sell': {
         const b = this.get(c.bld);
-        if (!b || b.type !== 'bld' || b.owner !== cmd.player || b.kind === 'hq' || b.sellT > 0) return;
+        if (!b || b.type !== 'bld' || b.owner !== cmd.player || b.kind === 'hq' || b.kind === 'bunker' || b.sellT > 0) return; // bunkers stay until destroyed
         if (!b.built) { const d = BLDS[b.kind]; pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; } // unfinished: full refund
         if (this.tick - b.hitT < RULES.sellHitLock) return;
         if (b.slots.some(s => s)) return; // an outpost must be empty first
