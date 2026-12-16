@@ -5,7 +5,7 @@
 
 import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent, Zone, World } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, CAPTURE, CARRIER, LASER } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER } from './data';
 import { Assets } from './assets';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
@@ -38,7 +38,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
   tickView(dt);
-  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y };
+  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y }; CUR_W = g.world;
   const ISO = VIEW.iso;
   ground(ctx);
   const m = g.world.map;
@@ -96,7 +96,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
 
   drawParticles(ctx, dt, 'ground'); // dust, rings: on the sand, under everything standing on it
 
-  const units = ents.filter(e => e.type === 'unit' && vis(e));
+  const units = ents.filter(e => e.type === 'unit' && !e.gar && vis(e)); // units in a bunker are drawn as helmets in it
   const blds = ents.filter(e => e.type === 'bld' && vis(e));
   const pos = new Map<number, { x: number; y: number }>();
   for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
@@ -106,6 +106,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   // selection rings sit on the ground, under the unit
   for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' && !ISO ? 22 : 0), u.radius, '#9fffb0'); }
   for (const b of blds) if (g.selBld === b.id) selRing(ctx, b.x, b.y, b.radius + 4, '#9fffb0');
+  for (const id of g.sel) { const u = g.world.get(id); if (u && u.gar) selRing(ctx, u.x, u.y, 6, '#9fffb0'); } // picked out of a bunker
 
   if (ISO) { drawIsoScene(ctx, g, ents, units, blds, pos, vis, dt); }
   else {
@@ -137,6 +138,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
+  if (ov.aim && g.targetMode?.bunker) drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending()));
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
   // bars and pips above everything
@@ -169,6 +171,15 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
       ctx.strokeStyle = '#ff4a3a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
       upright(ctx, b.x, b.y, H);
       upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 30 : b.radius + 36), `BREACHED ${Math.ceil((b.breachEnd - g.world.tick) / 20)}s`, '#ff7a6a');
+    }
+    if (b.kind === 'bunker' && b.built && g.world.isAlly(g.me, b.owner)) { // slots: filled = someone inside
+      const occ = g.world.occupants(b).length;
+      upright(ctx, b.x, b.y, H);
+      const y0 = b.y + (ISO ? b.radius * 0.75 + 8 : b.radius + 9);
+      for (let i = 0; i < BUNKER.seats; i++) {
+        ctx.fillStyle = i < occ ? '#9fffb0' : 'rgba(0,0,0,0.45)'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(b.x + (i - 1) * 8, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
     }
     upright(ctx, b.x, b.y, H);
     if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
@@ -404,6 +415,13 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
   }
   if (!sprite(ctx, b.kind, b.owner, b.x, b.y, b.radius * 2.4, 0, b.kind === 'turret' || b.kind === 'hq' || b.kind === 'outpost' ? v.tur : undefined)) bldBody(ctx, b, p, v);
   if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
+  if (b.kind === 'bunker' && CUR_W) for (const u of CUR_W.occupants(b)) { // helmets at the firing slots
+    const pu = palFor(u.owner);
+    ctx.fillStyle = '#2a2b26'; ctx.beginPath(); ctx.arc(u.x + 0.8, u.y + 0.8, 4.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pu.team; ctx.beginPath(); ctx.arc(u.x, u.y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(u.x - 1.2, u.y - 1.2, 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1b1b18'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + u.fx * 9, u.y + u.fy * 9); ctx.stroke(); // rifle out of the slit
+  }
   if (b.sellT > 0) { // being dismantled: red hatching that fills as the refund comes in
     const r = b.radius, k = 1 - b.sellT / RULES.sellTime;
     ctx.save(); roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.clip();
@@ -456,6 +474,32 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = p.concrete; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.fill();
       gun(ctx, x, y, r * 0.55, v.tur, v.recoil, p, 2);
+      break;
+    }
+    case 'bunker': {
+      // log walls round a square pit, a plank roof with firing slits, sandbags on the corners, helmets of whoever is inside
+      const t = r * 0.3;
+      ctx.fillStyle = '#4a3220'; roundRect(ctx, x - r, y - r, r * 2, r * 2, 5); ctx.fill();
+      ctx.strokeStyle = '#24170c'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i++) { // logs, end to end along each wall
+        for (let j = 0; j < 3; j++) {
+          const k = -r + t + (j * (2 * r - 2 * t)) / 3, len = (2 * r - 2 * t) / 3 - 1;
+          ctx.fillStyle = j % 2 ? '#8d6238' : '#9c6d3f'; ctx.strokeStyle = '#3a2614';
+          if (i === 0) { ctx.fillRect(x + k, y - r + 1, len, t - 1); ctx.strokeRect(x + k, y - r + 1, len, t - 1); }
+          if (i === 1) { ctx.fillRect(x + k, y + r - t, len, t - 1); ctx.strokeRect(x + k, y + r - t, len, t - 1); }
+          if (i === 2) { ctx.fillRect(x - r + 1, y + k, t - 1, len); ctx.strokeRect(x - r + 1, y + k, t - 1, len); }
+          if (i === 3) { ctx.fillRect(x + r - t, y + k, t - 1, len); ctx.strokeRect(x + r - t, y + k, t - 1, len); }
+        }
+      }
+      ctx.fillStyle = '#1e160e'; ctx.fillRect(x - r + t, y - r + t, 2 * (r - t), 2 * (r - t)); // the dark slit all round
+      const ri = r - t - 3; // plank roof, a little smaller than the pit
+      ctx.fillStyle = '#7b5a36'; ctx.fillRect(x - ri, y - ri, ri * 2, ri * 2);
+      ctx.strokeStyle = '#4a331c'; ctx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) { const px = x - ri + (i * ri * 2) / 4; ctx.beginPath(); ctx.moveTo(px, y - ri); ctx.lineTo(px, y + ri); ctx.stroke(); }
+      ctx.fillStyle = p.team; ctx.fillRect(x - ri, y - 2, ri * 2, 4); // team stripe across the roof
+      ctx.fillStyle = '#b49a68'; ctx.strokeStyle = '#6d5a38';
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.ellipse(x + sx * (r - 2), y + sy * (r - 2), 4.5, 3.2, sx * sy * 0.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       break;
     }
     case 'pad': {
@@ -828,6 +872,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
 // shadows fall to the lower right of the screen. Draw order = depth (x + y).
 // ======================================================================================
 let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0 };
+let CUR_W: World | null = null; // the world being drawn (bunker helmets)
 // world drawing on the ground plane, or lifted `lift` px straight up (top-down view: lift ignored)
 function ground(ctx: CanvasRenderingContext2D, lift = 0) {
   ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
@@ -979,8 +1024,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   const H = bldH(b), r = b.radius, p = palFor(b.owner);
   const built = b.built;
-  const lit = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#9a9483' : p.light) : '#8a8472';
-  const dark = built ? (b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#6e695c' : p.dark) : '#5d594e';
+  const lit = built ? (b.kind === 'bunker' ? '#9c6d3f' : b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#9a9483' : p.light) : '#8a8472';
+  const dark = built ? (b.kind === 'bunker' ? '#5e4024' : b.kind === 'pad' || b.kind === 'airpad' || b.kind === 'turret' ? '#6e695c' : p.dark) : '#5d594e';
   walls(ctx, fpPoints(b), H, lit, dark);
   // a team-colour band round the wall, a third of the way up
   if (built && H > 10) { ground(ctx, H * 0.62); ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); }
@@ -1101,6 +1146,15 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
       ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
   }
+}
+// where an APC would put a bunker: its footprint, yellow if it can go there, red if not
+function drawBunkerAim(ctx: CanvasRenderingContext2D, x: number, y: number, ok: boolean) {
+  ground(ctx);
+  const r = BLDS.bunker.radius;
+  ctx.setLineDash([8, 6]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
+  ctx.strokeStyle = ok ? '#ffe066' : '#ff6a5a'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.18)' : 'rgba(255,90,74,0.18)';
+  roundRect(ctx, x - r, y - r, r * 2, r * 2, 5); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  if (!ok) { ctx.strokeStyle = '#ff6a5a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 8, y - 8); ctx.lineTo(x + 8, y + 8); ctx.moveTo(x + 8, y - 8); ctx.lineTo(x - 8, y + 8); ctx.stroke(); }
 }
 // aiming preview at the cursor (green-ish = can call in here, grey = you have not seen this ground)
 function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: number, y: number, dir: number, ok: boolean) {
