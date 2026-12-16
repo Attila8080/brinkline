@@ -108,15 +108,17 @@ export class AI {
     // lowest level first (supply pads first on a tie), one at a time
     const myTowers = towers.filter(t => t.owner === this.me);
     if (minutes > 4 && !blds.some(b => b.upProg > 0) && !myTowers.some(t => t.upProg > 0)) {
-      const lvOf = (b: Ent) => (b.type === 'tower' ? b.laser + 1 : b.lvl);
-      const laserMax = this.prof.factoryMax >= 3 ? 2 : this.prof.factoryMax >= 2 ? 1 : 0;
-      const fac = [...blds.filter(b => b.built && !b.sellT && b.lvl < this.prof.factoryMax && w.nextLevel(b)),
-        ...myTowers.filter(t => t.laser < laserMax && w.nextLevel(t) && minutes > 6)]
-        .sort((a, b) => lvOf(a) - lvOf(b) || (a.kind === 'pad' ? 0 : 1) - (b.kind === 'pad' ? 0 : 1) || a.id - b.id);
-      for (const b of fac) {
-        const nx = w.nextLevel(b)!;
+      type Up = { b: Ent; gen: boolean; lv: number };
+      const laserMax = this.prof.factoryMax >= 3 ? 3 : this.prof.factoryMax >= 2 ? 1 : 0;
+      const genMax = this.prof.factoryMax >= 3 ? 2 : this.prof.factoryMax >= 2 ? 1 : 0; // generator upgrades bought
+      const fac: Up[] = [...blds.filter(b => b.built && !b.sellT && b.lvl < this.prof.factoryMax && w.nextLevel(b)).map(b => ({ b, gen: false, lv: b.lvl })),
+        ...myTowers.filter(t => t.laser < laserMax && w.nextLevel(t) && minutes > 6).map(t => ({ b: t, gen: false, lv: t.laser + 1 })),
+        ...myTowers.filter(t => t.gen < genMax && w.nextGen(t) && minutes > 5).map(t => ({ b: t, gen: true, lv: t.gen + 1 }))]
+        .sort((a, b) => a.lv - b.lv || (a.b.kind === 'pad' || a.gen ? 0 : 1) - (b.b.kind === 'pad' || b.gen ? 0 : 1) || a.b.id - b.b.id);
+      for (const { b, gen } of fac) {
+        const nx = (gen ? w.nextGen(b) : w.nextLevel(b))!;
         if (pl.tier < nx.tier) continue;
-        if (pl.supply >= nx.s + 150 + saveFor && pl.power >= nx.p) out.push({ t: 'upgrade', bld: b.id });
+        if (pl.supply >= nx.s + 150 + saveFor && pl.power >= nx.p) out.push(gen ? { t: 'upgrade', bld: b.id, gen: true } : { t: 'upgrade', bld: b.id });
         break;
       }
     }

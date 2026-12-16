@@ -30,7 +30,7 @@ export function validCommand(c: any): c is Command {
     case 'surrender': return true;
     case 'sell': return Number.isInteger(c.bld);
     case 'research': return Number.isInteger(c.base) && (c.kind === 'salvage' || c.kind === 'camo');
-    case 'upgrade': return Number.isInteger(c.bld);
+    case 'upgrade': return Number.isInteger(c.bld) && (c.gen === undefined || typeof c.gen === 'boolean');
     case 'load': return ids(c.ids) && Number.isInteger(c.apc);
     case 'unload': return ids(c.ids);
     case 'bunker': return Number.isInteger(c.apc) && num(c.x) && num(c.y);
