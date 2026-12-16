@@ -622,3 +622,36 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
 }
 
 export function resetVfx() { parts = []; vis.clear(); stamps = 0; ground = null; }
+
+// night lighting: flashes and fires light up the ground around them (render.ts adds these to its light map)
+export function lightParticles(cb: (x: number, y: number, r: number, a: number, hot: boolean) => void) {
+  for (const p of parts) {
+    if (p.t < 0) continue;
+    const k = p.t / p.life;
+    if (p.k === 'flash') cb(p.x, p.y, p.size * 9, 1 - k, true);
+    else if (p.k === 'fire') cb(p.x, p.y, (p.size + p.grow * k) * 4, (1 - k) * 0.9, false);
+    else if (p.k === 'glow') cb(p.x, p.y, p.size * 3, (1 - k) * 0.7, false);
+    else if (p.k === 'tracer') cb((p.x + p.x2) / 2, (p.y + p.y2) / 2, 40, 0.25 * (1 - k), true);
+  }
+}
+// at night, muzzle flashes and fires are drawn once more on top of the darkened scene so they burn bright
+export function drawFlashes(c: CanvasRenderingContext2D, a: number) {
+  c.globalCompositeOperation = 'lighter';
+  for (const p of parts) {
+    if (p.t < 0) continue;
+    const k = p.t / p.life;
+    if (p.k === 'flash') {
+      const s = p.size * (1.8 - k * 0.6); c.globalAlpha = a * (1 - k); c.drawImage(glow(), p.x - s, p.y - s, s * 2, s * 2);
+      c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = '#fff6d0';
+      c.beginPath(); c.moveTo(0, -s * 0.22); c.lineTo(s * 1.2, 0); c.lineTo(0, s * 0.22); c.closePath(); c.fill(); c.restore();
+    } else if (p.k === 'fire') {
+      const s = (p.size + p.grow * k) * 1.6; c.globalAlpha = a * (1 - k) * 0.8; c.drawImage(glow(), p.x - s, p.y - s, s * 2, s * 2);
+    } else if (p.k === 'tracer') {
+      const kk = Math.min(1, k * 1.15), hx = p.x + (p.x2 - p.x) * kk, hy = p.y + (p.y2 - p.y) * kk;
+      const tx = p.x + (p.x2 - p.x) * Math.max(0, kk - 0.35), ty = p.y + (p.y2 - p.y) * Math.max(0, kk - 0.35);
+      c.globalAlpha = a * 0.9; c.strokeStyle = p.col; c.lineWidth = p.size; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke(); c.lineCap = 'butt';
+    } else if (p.k === 'spark') { c.globalAlpha = a * (1 - k); c.fillStyle = p.col; c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size); }
+  }
+  c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+}

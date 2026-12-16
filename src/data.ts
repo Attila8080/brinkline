@@ -295,6 +295,10 @@ export const WEATHER: Record<WeatherKind, WeatherDef> = {
   rain: { name: 'Rain', min: 4, max: 7, veh: 0.9, inf: 0.95, air: 1, sight: 0.9, range: 1, info: 'vehicles -10%, infantry -5%, sight -10%' },
   storm: { name: 'Storm', min: 3, max: 5, veh: 0.75, inf: 0.85, air: 0.9, sight: 0.8, range: 0.85, info: 'vehicles -25%, infantry -15%, air -10%, sight -20%, long range -15%' },
 };
+// day and night: one cycle every `cycle` real minutes, sun up for `dayFrac` of it, the match starts just after sunrise.
+// At night (ramping in over `ramp` of the night after sunset, out again before dawn) units see and shoot less far.
+// Buildings are floodlit and keep their full sight and gun range.
+export const DAYNIGHT = { cycle: 14, dayFrac: 0.62, start: 0.06, ramp: 0.12, sight: 0.75, range: 0.85 };
 export const WEATHER_RULES = {
   fade: 30, // seconds a change takes to blend in (speed ramps with it)
   warn: 30, // seconds of forecast on screen before a change starts

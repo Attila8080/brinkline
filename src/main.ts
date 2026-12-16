@@ -1,6 +1,8 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
+import { dayNight, clockText, DN_SET } from './daynight';
+import { DAYNIGHT } from './data';
 import { Game, RItem, soloSetup, VIEW, setIso, setRotOn } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
@@ -281,6 +283,11 @@ function hud() {
   wc.hidden = !wl;
   if (wl) { setText($('#wx-i'), wl.icon); setText($('#wx'), wl.text); wc.title = wl.tip; wc.classList.toggle('warn', wl.text.includes(' in 0:')); }
 
+  // time of day: sun, sunrise/sunset or moon, and a 24 h clock
+  const dn = dayNight(g.world), tc = $('#c-tod');
+  tc.hidden = !DN_SET.on;
+  if (DN_SET.on) { setText($('#tod-i'), dn.label === 'Night' ? '🌙' : dn.label === 'Day' ? '☀' : '🌅'); setText($('#tod'), clockText(dn));  tc.title = g.world.night > 0 ? `Night: units see ${Math.round((1 - DAYNIGHT.sight) * g.world.night * 100)}% and shoot ${Math.round((1 - DAYNIGHT.range) * g.world.night * 100)}% less far (bases are floodlit)` : 'Daylight: full sight and range'; }
+
   // toasts
   const now = performance.now();
   g.toasts = g.toasts.filter(x => now - x.t < 3200);
@@ -527,6 +534,7 @@ $('#b-press').addEventListener('click', () => { unlock(); show('#start'); });
 show('#press');
 requestAnimationFrame(frame);
 (window as any).__game = () => game; // for automated tests
+(window as any).__view = VIEW;
 (window as any).__fog = FOG;
 (window as any).__music = musicDebug;
 (window as any).__forceMedia = forceMedia;

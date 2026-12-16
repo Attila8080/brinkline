@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -150,6 +150,8 @@ export class World {
   weather: Spell[] = [];
   wxIdx = 0; wxFade = 1; wxWarn = 0;
   wx = { veh: 1, inf: 1, air: 1, sight: 1, range: 1 };
+  // day and night: cycle length in ticks (0 = always day) and how deep into the night it is this tick (0..1)
+  dayLen = 0; night = 0;
 
   constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[]) {
     this.grid = new Grid(map);
@@ -773,6 +775,7 @@ export class World {
     for (const c of cmds) this.apply(c);
     if (this.winner >= 0) { this.tick++; return; }
     if (this.weather.length) this.updateWeather();
+    if (this.dayLen) this.night = this.nightAt(this.tick);
 
     let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
     for (const e of this.ents.values()) {
@@ -871,7 +874,8 @@ export class World {
       if (u.revealT > 0) u.revealT--;
       if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
       let speed = d.speed / TICK_HZ * this.wx[d.cls];
-      const range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
+      let range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
+      if (this.night > 0) range *= 1 - (1 - DAYNIGHT.range) * this.night; // and night cuts every unit's range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
 
       if (d.heal && this.tick % 10 === 0) {
@@ -1161,6 +1165,14 @@ export class World {
     }
     this.updateWeather();
   }
+  // tpm = ticks per real minute; 0 turns the cycle off (always day)
+  setDayNight(tpm: number) { this.dayLen = Math.max(0, Math.round(DAYNIGHT.cycle * tpm)); this.night = this.dayLen ? this.nightAt(this.tick) : 0; }
+  // 0 = sunrise, DAYNIGHT.dayFrac = sunset (only + - * / floor, so every browser agrees)
+  dayPhase(tick = this.tick) { if (!this.dayLen) return 0.31; const q = tick / this.dayLen + DAYNIGHT.start; return q - Math.floor(q); }
+  nightAt(tick: number) {
+    const p = this.dayPhase(tick), D = DAYNIGHT.dayFrac; if (p < D) return 0;
+    const s = (p - D) / (1 - D); return Math.min(1, s / DAYNIGHT.ramp, (1 - s) / DAYNIGHT.ramp);
+  }
   updateWeather() {
     const W = this.weather;
     while (this.wxIdx < W.length - 1 && this.tick >= W[this.wxIdx].end) this.wxIdx++;
@@ -1292,7 +1304,7 @@ export class World {
     };
     for (const e of this.ents.values()) {
       if (e.owner < 0) continue;
-      const r = sightOf(e) * this.wx.sight; if (r) stamp(this.teams[e.owner], e.x, e.y, r);
+      const r = sightOf(e) * this.wx.sight * (e.type === 'unit' && this.night > 0 ? 1 - (1 - DAYNIGHT.sight) * this.night : 1); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
     }
     for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end) stamp(this.teams[z.owner], z.x, z.y, z.r);
   }
