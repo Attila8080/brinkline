@@ -38,7 +38,8 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
-  const mw = Math.round(Math.min(200, Math.max(130, w * 0.18))), mh = Math.round(mw * (game ? game.world.map.h / game.world.map.w : 1760 / 2880));
+  const tv = document.body.classList.contains('tv');
+  const mw = Math.round(Math.min(tv ? 300 : 200, Math.max(130, w * (tv ? 0.16 : 0.18)))), mh = Math.round(mw * (game ? game.world.map.h / game.world.map.w : 1760 / 2880));
   document.body.style.setProperty('--mh', mh + 'px');
   mini.width = mw * dpr; mini.height = mh * dpr; mini.style.width = mw + 'px'; mini.style.height = mh + 'px';
   if (game) { game.view = { w, h }; game.clampCam(); }
@@ -206,6 +207,12 @@ registerDropdown('subs', { get: () => (AudioSettings.subs ? 'on' : 'off'), set: 
 window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 // browsers only start sound after the player touches, clicks or presses something
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
+$('#b-settings').addEventListener('click', () => {
+  const m = $('#start .menu2'); m.classList.toggle('settings');
+  const open = m.classList.contains('settings');
+  $('#b-settings').firstChild!.textContent = open ? 'Hide settings' : 'Settings';
+  if (open) (m.querySelector('.side') as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 $('#b-restart').addEventListener('click', () => start(lastLevel));
 $('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
 $('#b-quit').addEventListener('click', toMenu);
@@ -254,16 +261,18 @@ function hud() {
   const g = game; if (!g) return;
   const pl = g.pl; const r = g.world.rates(g.me);
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
-  setText($('#r-pow'), `${fmt(pl.power)}`); setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s`);
+  setText($('#r-pow'), `${fmt(pl.power)}`);
   setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
   const readyN = POWER_KEYS.filter(k => g.powerReady(k)).length;
   setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
   $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
   const nt = TIERS[pl.tier + 1];
-  setText($('#r-tier'), pl.tier >= 3 ? 'T3 max' : pl.tierProg ? `T${pl.tier} → T${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : `T${pl.tier} → T${pl.tier + 1}: ${nt!.s}${nt!.p ? ' · ' + nt!.p + '⚡' : ''}`);
   const total = g.world.map.towers.length;
-  setText($('#r-mast'), `${pl.towers}/${total}`);
-  $('#c-mast').title = 'Signal masts held. Tap one of yours to fit a laser.';
+  setText($('#r-tier'), `${pl.tier}`);
+  setText($('#r-tier-i'), pl.tier < 3 && pl.tierProg ? `→${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : '');
+  $('#c-tier').title = pl.tier >= 3 ? 'Tier 3: everything unlocked' : `Tier ${pl.tier}. Tier ${pl.tier + 1}: ${nt!.s} supply${nt!.p ? ' + ' + nt!.p + ' power' : ''} (Tech up at your Command base)`;
+  setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s · ${pl.towers}/${total} masts`);
+  $('#c-pow').title = `Power comes only from signal masts. You hold ${pl.towers} of ${total}. Tap one of yours to fit a laser.`;
   scoreBar(g);
 
   // online: who we are waiting for, desyncs, lost connection
@@ -279,14 +288,21 @@ function hud() {
   const t = Math.floor((lim ? Math.max(0, lim - g.world.tick) : g.world.tick) / g.hz); // real time (counts down in timed modes)
   setText($('#clock'), `${lim ? '⏱ ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${g.speed < 1 ? ' · slow' : g.speed > 1 ? ' · fast' : ''}`);
   $('#clock').parentElement!.classList.toggle('warn', !!lim && t < 60);
-  const wl = weatherLabel(g.world, g.hz), wc = $('#c-wx');
-  wc.hidden = !wl;
-  if (wl) { setText($('#wx-i'), wl.icon); setText($('#wx'), wl.text); wc.title = wl.tip; wc.classList.toggle('warn', wl.text.includes(' in 0:')); }
-
-  // time of day: sun, sunrise/sunset or moon, and a 24 h clock
-  const dn = dayNight(g.world), tc = $('#c-tod');
-  tc.hidden = !DN_SET.on;
-  if (DN_SET.on) { setText($('#tod-i'), dn.label === 'Night' ? '🌙' : dn.label === 'Day' ? '☀' : '🌅'); setText($('#tod'), clockText(dn));  tc.title = g.world.night > 0 ? `Night: units see ${Math.round((1 - DAYNIGHT.sight) * g.world.night * 100)}% and shoot ${Math.round((1 - DAYNIGHT.range) * g.world.night * 100)}% less far (bases are floodlit)` : 'Daylight: full sight and range'; }
+  // one status chip: weather icon (its name only when it isn't clear, or a change is coming), time of day, match clock
+  const wl = weatherLabel(g.world, g.hz), tchip = $('#c-time'), wxEl = $('#wx');
+  const wxWarn = !!wl && wl.text.includes(' in 0:');
+  setText($('#wx-i'), wl ? wl.icon : '');
+  setText(wxEl, wl && (wxWarn || wl.text !== 'Clear') ? wl.text : '');
+  wxEl.classList.toggle('warn', wxWarn);
+  const tips: string[] = [];
+  if (wl) tips.push(wl.tip);
+  const dn = dayNight(g.world);
+  if (DN_SET.on) {
+    setText($('#tod-i'), dn.label === 'Night' ? '🌙' : dn.label === 'Day' ? '☀' : '🌅'); setText($('#tod'), clockText(dn).replace(/^\D+/, ''));
+    tips.push(g.world.night > 0 ? `${dn.label}: units see ${Math.round((1 - DAYNIGHT.sight) * g.world.night * 100)}% and shoot ${Math.round((1 - DAYNIGHT.range) * g.world.night * 100)}% less far (bases are floodlit)` : `${dn.label}: full sight and range`);
+  } else { setText($('#tod-i'), ''); setText($('#tod'), ''); }
+  tips.push(lim ? 'Time left in the match' : 'Match time');
+  tchip.title = tips.join('\n');
 
   // toasts
   const now = performance.now();
@@ -308,6 +324,12 @@ function hud() {
   $('#info').classList.toggle('show', !!info);
 
   document.body.dataset.mode = g.mode;
+  document.body.classList.toggle('hints', g.world.tick < 60 * g.hz); // controls reminder: first minute only (then in the pause menu)
+  document.body.classList.toggle('rad-open', !!g.radial);
+  const tv = g.mode === 'gamepad' && window.innerWidth >= 1200;
+  if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); }
+  const tb = Math.ceil($('#top').getBoundingClientRect().bottom);
+  if (tb !== hudTop) { hudTop = tb; document.body.style.setProperty('--tb', tb + 'px'); }
   document.body.classList.toggle('has-sel', g.sel.size > 0);
   drawRadial(g);
 
@@ -318,7 +340,7 @@ function hud() {
 }
 
 // Top score / Capture the flag: running totals per side and a tug-of-war bar in the sides' colours
-let sbKey = '';
+let sbKey = '', hudTop = 0;
 function scoreBar(g: Game) {
   const w = g.world, m = WIN_MODES[g.win], box = $('#scorebar');
   box.classList.toggle('show', m.kind !== 'destroy');
@@ -444,7 +466,9 @@ function drawRadial(g: Game) {
   if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); radialKey = null; } return; }
   const n = r.items.length;
   const W = g.view.w, H = g.view.h;
-  const R = Math.max(70, Math.min(118, (Math.min(W, H) - 90) / 2 - 34));
+  const tv = document.body.classList.contains('tv');
+  const R = Math.max(70, Math.min(tv ? 160 : 118, (Math.min(W, H) - 90) / 2 - (tv ? 44 : 34)));
+  const Rx = W > H * 1.3 ? R * 1.25 : R; // wide screens: an oval ring, so the top and bottom options don't overlap
   if (radialKey !== r) {
     radialKey = r; el.innerHTML = ''; el.classList.add('show');
     const centre = document.createElement('div'); centre.className = 'rc';
@@ -454,7 +478,7 @@ function drawRadial(g: Game) {
     r.items.forEach((it, i) => {
       const b = document.createElement('button'); b.className = 'ri';
       const a = (i / n) * Math.PI * 2;
-      b.style.left = `${Math.sin(a) * R}px`; b.style.top = `${-Math.cos(a) * R}px`;
+      b.style.left = `${Math.sin(a) * Rx}px`; b.style.top = `${-Math.cos(a) * R}px`;
       const l = document.createElement('span'); l.className = 'l'; l.textContent = it.label;
       const s = document.createElement('span'); s.className = 's';
       const bd = document.createElement('i'); bd.className = 'bd';
@@ -470,9 +494,14 @@ function drawRadial(g: Game) {
   // anchor: screen centre for the pad, otherwise near the thing that opened it
   let cx = W / 2, cy = H / 2;
   if (g.mode !== 'gamepad') { const s = g.w2s(r.wx, r.wy); cx = s.x; cy = s.y; }
-  const m = R + 46;
-  cx = Math.max(m, Math.min(W - m, cx)); cy = Math.max(m + 30, Math.min(H - m + 10, cy));
+  const m = R + (tv ? 60 : 46), mx = Rx + (tv ? 60 : 46);
+  cx = Math.max(mx, Math.min(W - mx, cx)); cy = Math.max(m + 30, Math.min(H - m + 10, cy));
   el.style.left = cx + 'px'; el.style.top = cy + 'px';
+  // phone: the info line and messages move into the free space beside the ring instead of under it
+  const fl = Math.max(0, cx - mx), fr = Math.max(0, W - cx - mx), fw = Math.max(fl, fr) - 12;
+  const bs = document.body.style;
+  if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) + 'px'); bs.setProperty('--fw', fw + 'px'); }
+  else { bs.removeProperty('--fx'); bs.removeProperty('--fw'); }
   const btns = el.querySelectorAll<HTMLButtonElement>('.ri');
   r.items.forEach((it: RItem, i) => {
     const b = btns[i]; if (!b) return;
