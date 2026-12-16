@@ -84,6 +84,8 @@ export const BLDS: Record<string, BldDef> = {
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 22, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 22, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 18, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
+  // built in the field by an APC (BUNKER below), never in a base slot
+  bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 20, tier: 1 },
 };
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret'];
 
@@ -119,6 +121,22 @@ export const APC = {
   seats: 3,
   boardRange: 16, // px gap between APC and infantry at which they climb in
   ejectDmg: 0.3, // share of max HP passengers lose when the APC is destroyed (they bail out alive)
+};
+
+// ---------- Wooden bunkers ----------
+// An APC builds one anywhere it can drive to (it drives there first). Infantry inside stay on the map at their firing
+// slots and keep shooting, but cannot move: they see sightMul further, take damage / armourMul and have hpMul HP.
+// Order them anywhere (or use Empty bunker) and they climb out. If the bunker is destroyed they are thrown out hurt.
+export const BUNKER = {
+  seats: 3,
+  max: 3, // bunkers standing (or being built) at once
+  perPlayer: true, // true: max per player; false: max on the whole map
+  sightMul: 1.5, // +50% line of sight
+  armourMul: 2, // +100% armour: damage taken is halved
+  hpMul: 2, // +100% HP while inside (back to normal, same share, on leaving)
+  buildReach: 46, // px from the spot at which the APC starts building
+  clear: 10, // px of free ground it needs round its footprint (away from buildings, masts, sites, rocks)
+  ejectDmg: 0.2, // share of (normal) max HP occupants lose when the bunker is destroyed
 };
 
 // ---------- Engineer captures ----------
@@ -304,7 +322,7 @@ export const SIGHT = {
   cell: 50, // sight grid cell (same as the path grid)
   every: 10, // ticks between sight updates (0.5 s)
   scout: 430, air: 380, inf: 300, veh: 320, sniper: 340,
-  hq: 420, outpost: 360, turret: 300, bld: 240, building: 160, mast: 200,
+  hq: 420, outpost: 360, turret: 300, bunker: 260, bld: 240, building: 160, mast: 200,
 };
 
 // ---------- Commander powers ----------

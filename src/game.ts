@@ -5,7 +5,7 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, BUNKER, CAPTURE, LASER, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
@@ -35,7 +35,7 @@ export function tickView(dt: number) {
   if (Math.abs(VIEW.rot) < 0.002) { VIEW.rot = 0; VIEW.goNorth = false; }
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
-export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14 };
+export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14, bunker: 11 };
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
@@ -128,7 +128,7 @@ export class Game {
   selBld = 0; // selected building / site id
   cycleSet: number[] = []; cycleIdx = -1;
   radial: Radial | null = null;
-  targetMode: null | { label: string; run: (x: number, y: number) => void; power?: PowerKind } = null;
+  targetMode: null | { label: string; run: (x: number, y: number) => void; power?: PowerKind; bunker?: number } = null; // bunker: the APC that will build it
   aimDir = 0; // airstrike line direction (index into DIR8, world space)
   mode: InputMode = 'touch';
   fx: Fx[] = [];
@@ -264,6 +264,11 @@ export class Game {
           break;
         }
         case 'load': if (e.owner === this.me) sfx('ui_command', 0.6); break;
+        case 'garrison': if (e.owner === this.me) sfx('ui_command', 0.6); break;
+        case 'bunker': if (e.owner === this.me) {
+          if (e.kind === 'placed') { this.toast('Bunker going up'); sfx('ui_command', 0.8); }
+          else { this.toast(`No bunker: ${this.bunkerWhy(e.kind || '').toLowerCase()}`); sfx('ui_error'); }
+        } break;
         case 'unload': if (e.owner === this.me) { sfx('ui_command', 0.6); if (this.onScreen(e.x, e.y)) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 34, y2: 0, life: 14, max: 14, color: '#9fffb0' }); } break;
         case 'captured':
           if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} captured`); sfx('tower_captured'); }
@@ -340,6 +345,7 @@ export class Game {
     let best: Ent | null = null, bs = 1e18;
     for (const e of this.world.ents.values()) {
       if ((e.type === 'unit' || e.type === 'crate') && !this.seesEnt(e)) continue; // in the dust
+      if (e.type === 'unit' && e.gar) continue; // inside a bunker: you pick the bunker
       if (e.type === 'bld' && !this.seesEnt(e) && !this.world.exploredBy(this.me, e.x, e.y)) continue;
       const r = e.radius + tol;
       let d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
@@ -371,7 +377,7 @@ export class Game {
     return null;
   }
 
-  ownUnits() { return [...this.world.ents.values()].filter(e => e.type === 'unit' && e.owner === this.me); }
+  ownUnits() { return [...this.world.ents.values()].filter(e => e.type === 'unit' && e.owner === this.me && !e.gar); } // units in a bunker are run from the bunker
   setSel(ids: number[], add = false, speak = true) {
     if (!add) this.sel.clear();
     for (const i of ids) this.sel.add(i);
@@ -405,7 +411,7 @@ export class Game {
       case 'pick': {
         if (this.radial) this.closeRadial();
         const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 34 : 22);
-        if (e && !ac.add && this.isMyApc(e) && this.sel.size === 1 && this.sel.has(e.id)) { this.unloadApc(e); break; }
+        if (e && !ac.add && this.isMyApc(e) && this.sel.size === 1 && this.sel.has(e.id)) { this.openApcRadial(e); break; }
         if (e && e.type === 'unit' && e.owner === this.me) {
           this.selections++;
           if (ac.add && this.sel.has(e.id)) { this.sel.delete(e.id); } else this.setSel([e.id], ac.add, !clickedUnit(e.id, e.kind));
@@ -559,8 +565,9 @@ export class Game {
   // a tap / right-click / X on one of my APCs: load the selected infantry, or unload it if it is the one selected.
   // Returns false when it is not an APC thing (the caller does its usual pick or command).
   apcTap(e: Ent): boolean {
+    if (this.isMyBunker(e) && this.sel.size) return this.bunkerTap(e);
     if (!this.isMyApc(e) || !this.sel.size) return false;
-    if (this.sel.has(e.id)) { this.unloadApc(e); return true; }
+    if (this.sel.has(e.id)) { this.openApcRadial(e); return true; }
     const sel = [...this.sel].map(i => this.world.get(i)).filter((u): u is Ent => !!u);
     const inf = sel.filter(u => UNITS[u.kind].cls === 'inf');
     if (!inf.length) return false;
@@ -578,6 +585,78 @@ export class Game {
   unloadApc(e: Ent) {
     if (!e.cargo.length) { this.toast('APC is empty: select infantry, then tap or right-click the APC to load'); sfx('ui_error'); return; }
     this.issue({ t: 'unload', ids: [e.id] }); sfx('ui_command'); say('apc', 'unload');
+  }
+
+  // ----- wooden bunkers: an APC builds them, infantry go in -----
+  isMyBunker(e: Ent) { return e.type === 'bld' && e.kind === 'bunker' && e.owner === this.me; }
+  // a tap / right-click / X on my bunker with infantry selected: they go in (as many as there are free slots)
+  bunkerTap(b: Ent): boolean {
+    const sel = [...this.sel].map(i => this.world.get(i)).filter((u): u is Ent => !!u);
+    const inf = sel.filter(u => UNITS[u.kind].cls === 'inf');
+    if (!inf.length) return false;
+    if (!b.built) { this.toast('The bunker is still being built'); sfx('ui_error'); return true; }
+    const free = BUNKER.seats - this.world.occupants(b).length;
+    if (free <= 0) { this.toast(`Bunker full (${BUNKER.seats} infantry)`); sfx('ui_error'); return true; }
+    const go = inf.sort((a, c) => ((a.x - b.x) ** 2 + (a.y - b.y) ** 2) - ((c.x - b.x) ** 2 + (c.y - b.y) ** 2)).slice(0, free);
+    this.issue({ t: 'load', ids: go.map(u => u.id), apc: b.id });
+    const rest = sel.filter(u => !go.includes(u));
+    if (rest.length) this.issue({ t: 'move', ids: rest.map(u => u.id), x: b.x, y: b.y });
+    for (const u of go) this.sel.delete(u.id); // once inside they are run from the bunker
+    this.fx.push({ t: 'ring', x: b.x, y: b.y, x2: b.radius + 14, y2: 0, life: 14, max: 14, color: '#9fffb0' });
+    this.toast(inf.length > free ? `${go.length} heading into the bunker (room for ${free})` : `${go.length} heading into the bunker`);
+    sfx('ui_command'); sayGroup(go.map(u => u.kind), 'move');
+    return true;
+  }
+  // bunkers I have plus the ones my APCs are on their way to build (for the limit)
+  bunkersPending() { let n = 0; for (const e of this.world.ents.values()) if (e.type === 'unit' && e.owner === this.me && e.kind === 'apc' && e.order.t === 'build') n++; return n; }
+  bunkerWhy(code: string) {
+    return code === 'limit' ? (BUNKER.perPlayer ? `You can have ${BUNKER.max} bunkers at once` : `Only ${BUNKER.max} bunkers can stand on the map at once`)
+      : code === 'money' ? `Need ${BLDS.bunker.s} supply` : code === 'ground' ? 'Bunkers need open, flat ground'
+      : code === 'crowded' ? 'Too close to a building, mast or base slot' : code === 'edge' ? 'Too close to the map edge' : 'Cannot build a bunker there';
+  }
+  bunkerBlockNow() {
+    const n = this.world.bunkerCount(this.me) + this.bunkersPending();
+    if (n >= BUNKER.max) return this.bunkerWhy('limit');
+    if (this.pl.supply < BLDS.bunker.s) return this.bunkerWhy('money');
+    return '';
+  }
+  openApcRadial(apc: Ent) {
+    sfx('ui_radial');
+    this.radial = { title: 'APC', wx: apc.x, wy: apc.y, hi: 0, parent: null, items: [
+      { label: 'Unload', info: `Lets the infantry aboard out behind it (Y does this too). ${apc.cargo.length}/${APC.seats} aboard.`,
+        enabled: () => !!this.world.get(apc.id) && apc.cargo.length > 0, reason: () => 'APC is empty: select infantry, then tap or right-click the APC to load',
+        run: () => { this.radial = null; this.unloadApc(apc); } },
+      { label: 'Build bunker', info: `Drives there and builds a wooden bunker (${BLDS.bunker.time}s) anywhere on open ground. ${BUNKER.seats} infantry fit inside: +50% sight, double armour and HP. Max ${BUNKER.max}${BUNKER.perPlayer ? ' each' : ' on the map'}.`,
+        enabled: () => !!this.world.get(apc.id) && !this.bunkerBlockNow(), reason: () => this.bunkerBlockNow(),
+        badge: () => `${this.world.bunkerCount(this.me) + this.bunkersPending()}/${BUNKER.max}`,
+        run: () => { this.radial = null; this.targetMode = { label: 'Place bunker', bunker: apc.id, run: (x, y) => this.placeBunker(apc, x, y) }; } },
+    ] };
+    liveSub(this.radial.items[0], () => `${apc.cargo.length}/${APC.seats} aboard`);
+    liveSub(this.radial.items[1], () => this.costText(BLDS.bunker.s, BLDS.bunker.p));
+  }
+  placeBunker(apc: Ent, x: number, y: number) {
+    if (!this.world.get(apc.id)) { this.toast('That APC is gone'); sfx('ui_error'); return; }
+    const why = this.world.bunkerBlock(this.me, x, y, this.bunkersPending() - (apc.order.t === 'build' ? 1 : 0));
+    if (why) { // say why and keep aiming
+      this.toast(this.bunkerWhy(why)); sfx('ui_error');
+      if (why !== 'limit' && why !== 'money') this.targetMode = { label: 'Place bunker', bunker: apc.id, run: (a, b) => this.placeBunker(apc, a, b) };
+      return;
+    }
+    this.issue({ t: 'bunker', apc: apc.id, x, y });
+    this.fx.push({ t: 'ring', x, y, x2: BLDS.bunker.radius + 8, y2: 0, life: 18, max: 18, color: '#ffe066' });
+    this.toast('APC on its way to build a bunker'); sfx('ui_command'); say('apc', 'move');
+  }
+  bunkerRadial(b: Ent): Radial {
+    const r: Radial = { title: BLDS.bunker.name, wx: b.x, wy: b.y, hi: 0, parent: null, items: [] };
+    const empty: RItem = { label: 'Empty bunker', info: 'Everyone inside climbs out. Ordering them anywhere does it too.',
+      enabled: () => !!this.world.get(b.id) && this.world.occupants(b).length > 0, reason: () => 'Nobody inside: select infantry, then tap or right-click the bunker (X on a controller)',
+      run: () => { this.issue({ t: 'unload', ids: [b.id] }); this.radial = null; this.selBld = 0; sfx('ui_command'); } };
+    liveSub(empty, () => `${this.world.occupants(b).length}/${BUNKER.seats} inside`);
+    const pick: RItem = { label: 'Select inside', info: 'Selects the infantry inside, to send them somewhere (they climb out) or use their ability.',
+      enabled: () => !!this.world.get(b.id) && this.world.occupants(b).length > 0, reason: () => 'Nobody inside',
+      run: () => { const ids = this.world.occupants(b).map(u => u.id); this.setSel(ids); } };
+    r.items.push(empty, pick, { label: 'Info', sub: 'garrison', info: bldInfo('bunker'), enabled: () => true, run: () => { this.toast(`${BLDS.bunker.name}: ${bldInfo('bunker')}`); } });
+    return r; // no Sell: a bunker stays until it is destroyed
   }
 
   defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }
@@ -653,6 +732,8 @@ export class Game {
     if (e.type === 'site') { this.radial = this.siteRadial(e); return; }
     if (e.type === 'tower') { this.radial = this.towerRadial(e); return; }
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
+    if (e.kind === 'bunker' && e.built && e.owner === this.me) { this.radial = this.bunkerRadial(e); return; }
+    if (!e.built && e.kind === 'bunker') { this.radial = { title: BLDS.bunker.name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [{ label: 'Info', sub: 'garrison', info: bldInfo('bunker'), enabled: () => true, run: () => { this.toast(`${BLDS.bunker.name}: ${bldInfo('bunker')}`); } }] }; return; }
     if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
     if (e.owner !== this.me) { this.radial = null; return; }
     if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.upgradeItem(e), this.sellItem(e, this.radial)); return; }
@@ -699,6 +780,7 @@ export class Game {
   sellBlock(b: Ent): string {
     if (!this.world.get(b.id)) return 'Gone';
     if (b.kind === 'hq') return 'The Command base cannot be sold';
+    if (b.kind === 'bunker') return 'Bunkers cannot be sold: when one is destroyed you can build a new one';
     if (b.sellT > 0) return 'Already being sold';
     if (b.built && this.world.tick - b.hitT < RULES.sellHitLock) return 'Under fire: wait 5 seconds after the last hit';
     if (b.kind === 'outpost' && b.slots.some(x => x)) return 'Sell the buildings on this outpost first';
@@ -913,7 +995,7 @@ export class Game {
       if (!b) return '';
       if (b.type === 'site') return 'Expansion site';
       if (b.type === 'tower') return `Signal mast · ${b.laser ? 'laser Level ' + b.laser : 'no laser'}${b.upProg ? ' · fitting…' : ''}`;
-      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}`;
+      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${b.kind === 'bunker' && b.built ? `  · ${this.world.occupants(b).length}/${BUNKER.seats} inside` : ''}`;
     }
     if (!this.sel.size) return '';
     const counts: Record<string, number> = {};
@@ -928,7 +1010,7 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 export function unitInfo(k: string) {
   const d = UNITS[k];
   const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s'
-    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Tap it again or Y to unload` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+    : k === 'apc' ? `Carries ${APC.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 export function bldInfo(k: string) {
@@ -936,6 +1018,7 @@ export function bldInfo(k: string) {
   if (d.income) return `+${d.income} supply per second`;
   if (d.trains) return `Trains ${d.trains.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
   if (d.gun) return 'Defensive gun, hits ground and air';
+  if (k === 'bunker') return `Built by an APC. ${BUNKER.seats} infantry inside keep shooting with +${Math.round((BUNKER.sightMul - 1) * 100)}% sight, double armour and double HP. Max ${BUNKER.max}${BUNKER.perPlayer ? ' each' : ' on the map'}; cannot be sold, build a new one when one is destroyed`;
   return '';
 }
 export { TICK_HZ };
