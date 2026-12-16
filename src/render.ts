@@ -10,7 +10,7 @@ import { Assets } from './assets';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles, rockOutline } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -927,7 +927,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   // ---- shadows, all on the ground, unioned per object so they never stack darker
   ground(ctx); ctx.fillStyle = PAL.shadow;
   const B = biomeOf(m);
-  const rocks = obstacles(m, 'rock').map(rockOutline), trees = obstacles(m, 'trees').map(shapePts);
+  const rocks = obstacles(m, 'rock').map(rockOutline), treeShapes = obstacles(m, 'trees'), trees = treeShapes.map(treeOutline);
   for (const p of rocks) castShadow(ctx, p, ROCK_H);
   for (const p of trees) castShadow(ctx, p, TREE_H);
   for (const b of blds) castShadow(ctx, fpPoints(b), bldH(b));
@@ -951,11 +951,16 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
     ground(ctx);
   }
   // tree clumps: a short canopy block, darker sides
-  for (const p of trees) {
+  treeShapes.forEach((s, i) => {
+    const p = trees[i];
     walls(ctx, p, TREE_H, B.canopy, B.canopyDark, 'rgba(10,15,8,0.5)');
-    ground(ctx, TREE_H); ctx.fillStyle = B.canopyLight; polyPts(ctx, p); ctx.fill(); ctx.strokeStyle = B.canopyDark; ctx.lineWidth = 2; ctx.stroke();
+    ground(ctx, TREE_H); ctx.fillStyle = B.canopy; polyPts(ctx, p); ctx.fill();
+    for (const t of treeCrowns(s)) { // crowns on top give the wood a lumpy, leafy roof
+      ctx.fillStyle = B.canopyDark; ctx.beginPath(); ctx.arc(t.x + 2, t.y + 2, t.r * 0.9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = B.canopyLight; ctx.beginPath(); ctx.arc(t.x - t.r * 0.2, t.y - t.r * 0.2, t.r * 0.7, 0, Math.PI * 2); ctx.fill();
+    }
     ground(ctx);
-  }
+  });
 
   // ---- everything standing on the ground, back to front
   type Item = { d: number; f: () => void };
