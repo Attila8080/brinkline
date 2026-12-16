@@ -29,9 +29,9 @@ button{font:inherit;color:inherit}
 .chip small{color:var(--dim);font-size:13px}
 .chip .k{color:var(--dim);font-size:13px}
 .chip.warn{border-color:var(--amber);color:var(--amber)}
-#c-wx[hidden]{display:none}
+#c-wx[hidden],#c-tod[hidden]{display:none}
 #wx-i{font-size:15px}
-@media(max-width:620px){#c-wx b{display:none}#c-wx.warn b{display:inline}}
+@media(max-width:620px){#c-wx b,#c-tod b{display:none}#c-wx.warn b{display:inline}}
 #scorebar{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(340px,60vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px 4px;pointer-events:none;text-align:center}
 #scorebar.show{display:block}
 #scorebar .sbt{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
@@ -222,7 +222,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <div class="chip" id="c-mast"><span class="k">Masts</span><span class="ks">M</span><b id="r-mast">0</b></div>
     </div>
     <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
-    <div class="right"><div class="chip" id="c-wx" hidden><span id="wx-i"></span><b id="wx"></b></div><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
+    <div class="right"><div class="chip" id="c-wx" hidden><span id="wx-i"></span><b id="wx"></b></div><div class="chip" id="c-tod"><span id="tod-i"></span><b id="tod"></b></div><div class="chip"><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="toasts"></div>
   <div id="voice-sub"></div>

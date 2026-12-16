@@ -1,6 +1,7 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
+import { dayNight, clockText, DN_SET } from './daynight';
 import { Game, RItem, soloSetup, VIEW, setIso, setRotOn } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
@@ -280,6 +281,11 @@ function hud() {
   const wl = weatherLabel(g.world, g.hz), wc = $('#c-wx');
   wc.hidden = !wl;
   if (wl) { setText($('#wx-i'), wl.icon); setText($('#wx'), wl.text); wc.title = wl.tip; wc.classList.toggle('warn', wl.text.includes(' in 0:')); }
+
+  // time of day: sun, sunrise/sunset or moon, and a 24 h clock
+  const dn = dayNight(g.world.tick), tc = $('#c-tod');
+  tc.hidden = !DN_SET.on;
+  if (DN_SET.on) { setText($('#tod-i'), dn.label === 'Night' ? '🌙' : dn.label === 'Day' ? '☀' : '🌅'); setText($('#tod'), clockText(dn)); }
 
   // toasts
   const now = performance.now();
