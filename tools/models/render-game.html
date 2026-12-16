@@ -1,0 +1,33 @@
+<!doctype html><html><body style="margin:0;background:transparent"><canvas id=c></canvas>
+<script type=importmap>{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type=module>
+import * as THREE from 'three';
+const kind = new URLSearchParams(location.search).get('u') || 'tank';
+const mod = await import('./' + kind + '.js');
+const cv = document.getElementById('c');
+const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
+R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdfe6ef, 0x6b5a40, 1.1));
+const sun = new THREE.DirectionalLight(0xfff1d8, 2.6); sun.position.set(-6, 9, -7); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 0.5, far: 60 }); sun.shadow.bias = -0.0005; scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.38 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const { tank, turret } = mod.build(); scene.add(tank);
+const tpos = turret.position.clone();
+window.measure = () => { tank.rotation.y = 0; tank.position.y = 0; turret.rotation.y = 0; if (mod.pose) mod.pose('idle', 0); tank.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(tank); let tc = 0; turret.traverse(o => { if (o.isMesh) tc++; });
+  return { min: bb.min.toArray(), max: bb.max.toArray(), pivot: [tpos.x, tpos.y, tpos.z], turretMeshes: tc }; };
+const setPart = (p) => { for (const c of tank.children) if (c !== turret) c.visible = p !== 'turret'; turret.visible = p !== 'hull';
+  if (p === 'turret') turret.position.set(0, tpos.y, 0); else turret.position.copy(tpos); };
+window.shot = (o) => { // o: {w,h,yaw,turretYaw,elev(deg),az(deg),span,bg}
+  R.setSize(o.w, o.h, false); R.setPixelRatio(1);
+  scene.background = o.bg ? new THREE.Color(o.bg) : null; ground.visible = !o.noShadow; tank.position.y = o.lift || 0;
+  if (mod.pose) mod.pose(o.pose || 'idle', o.t || 0); setPart(o.part || 'all'); tank.rotation.y = o.yaw * Math.PI / 180; turret.rotation.y = (o.turretYaw || 0) * Math.PI / 180;
+  const a = o.span / 2, asp = o.w / o.h; const cam = new THREE.OrthographicCamera(-a * asp, a * asp, a, -a, 0.1, 100);
+  const el = o.elev * Math.PI / 180, az = o.az * Math.PI / 180, d = 30;
+  cam.position.set(Math.cos(el) * Math.cos(az) * d, Math.sin(el) * d + 1, Math.cos(el) * Math.sin(az) * d);
+  if (o.elev >= 89.9) cam.up.set(0, 0, -1);
+  cam.lookAt(0, 1, 0); R.render(scene, cam); return cv.toDataURL('image/png');
+};
+window.ready = true;
+</script></body></html>

@@ -1,8 +1,8 @@
 # Art
 
-Drop sprites here as `<key>.png` (see the art brief): tank.png, rifle.png, hq.png, and so on.
-The build copies them to the site and the game uses them in place of the drawn shapes.
+Unit and building sprites rendered from the 3D models in `tools/models/` (see its README).
+The build ships every `<key>.png` here; `src/models.ts` draws them (32 directions in the 3D view, turned in top-down).
 
-- Square PNG, transparent background, top-down, units facing right.
+- `<key>.png` iso sheet, `<key>_turret.png` aiming part, `<key>_top.png` / `<key>_top_turret.png` top-down.
 - Bright magenta (#FF00FF) marks team colour; it is repainted per player.
-- Optional `<key>_turret.png` draws on top of the body and turns on its own.
+- Sizes and turret pivots live in `src/models-data.ts`.
