@@ -10,7 +10,7 @@ export type Layer = 'ground' | 'patch' | 'rocktop';
 // world px covered by one repeat of each layer (sized so ripples, cracks and stones sit at unit scale)
 export const TILE: Record<Layer, number> = { ground: 560, patch: 400, rocktop: 340 };
 // per-biome overrides (grass blades read best smaller than sand ripples)
-const TILE_BIOME: Record<string, Partial<Record<Layer, number>>> = { grassland: { ground: 300 } };
+const TILE_BIOME: Record<string, Partial<Record<Layer, number>>> = { grassland: { ground: 600 } };
 export const tileOf = (biome: string, layer: Layer) => TILE_BIOME[biome]?.[layer] ?? TILE[layer];
 
 const imgs = new Map<string, HTMLImageElement>();
