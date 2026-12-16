@@ -462,7 +462,7 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
         ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x - r * 0.4, y + r * 0.35, 7, 0, Math.PI * 2); ctx.stroke();
       }
       // defence gun on the wall, aims at what it shoots
-      gun(ctx, x - r * 0.48, y - r * 0.3, hq ? 7 : 6, v.tur, v.recoil, p, 1);
+      gun(ctx, x - r * 0.48, y - r * 0.3, hq ? 7 : 6, v.tur, v.recoil, p, 1, true);
       break;
     }
     case 'turret': {
@@ -470,7 +470,7 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = p.concrete; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.fill(); mat(ctx, 'concrete', p);
       ctx.strokeStyle = p.team; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x - 1, y - 1, r * 0.82, 0, Math.PI * 2); ctx.stroke(); // painted rim
-      gun(ctx, x, y, r * 0.55, v.tur, v.recoil, p, 2);
+      gun(ctx, x, y, r * 0.55, v.tur, v.recoil, p, 2, true);
       break;
     }
     case 'pad': {
@@ -524,17 +524,52 @@ function slab(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, p:
   ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - r + 2); ctx.lineTo(x, y + r - 2); ctx.moveTo(x - r + 2, y); ctx.lineTo(x + r - 2, y); ctx.stroke();
 }
 // a turning gun: round housing, barrel(s), team cap
-function gun(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, ang: number, recoil: number, p: Pal, barrels: number) {
+function gun(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, ang: number, recoil: number, p: Pal, barrels: number, dome = false) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   const back = recoil * s * 0.35;
   ctx.fillStyle = p.metal;
   for (let i = 0; i < barrels; i++) { const off = barrels > 1 ? (i - 0.5) * s * 0.42 : 0; ctx.fillRect(s * 0.3 - back, off - s * 0.11, s * 1.5, s * 0.22); }
-  ctx.fillStyle = p.hull; ctx.beginPath(); ctx.arc(0, 0, s * 0.62, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = p.line; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.fillStyle = p.team; ctx.beginPath(); ctx.arc(-s * 0.1, 0, s * 0.3, 0, Math.PI * 2); ctx.fill();
+  if (!dome) { // units keep their flat housing with a team cap
+    ctx.fillStyle = p.hull; ctx.beginPath(); ctx.arc(0, 0, s * 0.62, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = p.line; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = p.team; ctx.beginPath(); ctx.arc(-s * 0.1, 0, s * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore(); return;
+  }
   ctx.restore();
+  // housing: a hemispheric dome in the side's colour, lit from the sun side
+  const R = s * 0.62, lx = -LIGHT.x / Math.hypot(LIGHT.x, LIGHT.y), ly = -LIGHT.y / Math.hypot(LIGHT.x, LIGHT.y);
+  ctx.fillStyle = domeGrad(ctx, x, y, R, lx, ly, p); ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = p.line; ctx.lineWidth = 1.2; ctx.stroke();
 }
 
+function domeGrad(ctx: CanvasRenderingContext2D, x: number, y: number, R: number, lx: number, ly: number, p: Pal) {
+  if (p === WHITE) return '#fff';
+  const g = ctx.createRadialGradient(x + lx * R * 0.45, y + ly * R * 0.45, R * 0.05, x + lx * R * 0.2, y + ly * R * 0.2, R * 1.15);
+  g.addColorStop(0, '#f4f1e6'); g.addColorStop(0.18, p.roofLight); g.addColorStop(0.6, p.roof); g.addColorStop(1, shade(p.roof, 0.55));
+  return g;
+}
+// iso dome: stacked rings shrinking like a hemisphere, each shaded toward the sun; barrels pass behind or in front
+function isoDome(ctx: CanvasRenderingContext2D, x: number, y: number, H: number, R: number, ang: number, recoil: number, s: number, barrels: number, p: Pal) {
+  const lx = -SUN.x / Math.hypot(SUN.x, SUN.y), ly = -SUN.y / Math.hypot(SUN.x, SUN.y);
+  const bz = H + R * 0.35, len = s * 1.5, back = recoil * s * 0.35;
+  const drawBarrels = () => {
+    ground(ctx, bz); ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = p.metal;
+    for (let i = 0; i < barrels; i++) { const off = barrels > 1 ? (i - 0.5) * s * 0.42 : 0; ctx.fillRect(R * 0.5 - back, off - s * 0.11, len + R * 0.3, s * 0.22); }
+    ctx.restore();
+  };
+  const tipFront = depth(x + Math.cos(ang) * len, y + Math.sin(ang) * len) > depth(x, y);
+  if (!tipFront) drawBarrels();
+  const n = 14;
+  for (let i = 0; i <= n; i++) {
+    const z = (R * i) / n, r = Math.sqrt(Math.max(0, R * R - z * z)) || 0.6;
+    ground(ctx, H + z);
+    ctx.fillStyle = domeGrad(ctx, x - lx * R * 0.1, y - ly * R * 0.1, R, lx, ly, p);
+    if (i === 0) { ctx.fillStyle = shade(p.roof, 0.5); } // the rim, darkest
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  if (tipFront) drawBarrels();
+  ground(ctx);
+}
 // ---------- units ----------
 function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : u.kind === 'warden' ? 1.1 : 0.7; }
 
@@ -1024,8 +1059,9 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   ctx.strokeStyle = 'rgba(255,250,235,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); footprint(ctx, b); ctx.stroke(); // roof edge catches the light
   if (!built || b.sellT > 0) return;
   // raised parts on the roof: each one a real block with lit and shaded sides, nearest the camera last
-  const parts = bldParts(b, p).sort((a, c) => a.z0 - c.z0 || depth(centroid(a.pts).x, centroid(a.pts).y) - depth(centroid(c.pts).x, centroid(c.pts).y));
+  const parts = bldParts(b, p, ctx).sort((a, c) => a.z0 - c.z0 || depth(centroid(a.pts).x, centroid(a.pts).y) - depth(centroid(c.pts).x, centroid(c.pts).y));
   for (const q of parts) {
+    if (q.custom) { q.custom(); continue; }
     walls(ctx, q.pts, q.h, q.lit, q.dark, 'rgba(0,0,0,0.25)', q.mat, p, q.z0);
     ground(ctx, q.z0 + q.h); ctx.fillStyle = q.top; polyPts(ctx, q.pts); ctx.fill(); if (q.mat) mat(ctx, q.mat, p, 0.7);
     ctx.strokeStyle = 'rgba(255,250,235,0.3)'; ctx.lineWidth = 1; ctx.stroke();
@@ -1033,12 +1069,14 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   }
   ground(ctx);
 }
-type Part = { pts: Pt[]; z0: number; h: number; lit: string; dark: string; top: string; mat?: Mat; deco?: (c: CanvasRenderingContext2D) => void };
+type Part = { pts: Pt[]; z0: number; h: number; lit: string; dark: string; top: string; mat?: Mat; deco?: (c: CanvasRenderingContext2D) => void; custom?: () => void };
 const shade = (c: string, k: number) => mixHex(c, '#000000', k);
 function circPts(x: number, y: number, r: number, n = 14): Pt[] { return Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; }); }
 function hexPts(x: number, y: number, r: number): Pt[] { return [0, 1, 2, 3, 4, 5].map(i => { const a = Math.PI / 6 + (i * Math.PI) / 3; return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; }); }
 // the 3D pieces that stand on each building's roof (iso view only; top-down keeps the painted roof)
-function bldParts(b: Ent, p: Pal): Part[] {
+let ctx0: CanvasRenderingContext2D;
+function bldParts(b: Ent, p: Pal, ctx?: CanvasRenderingContext2D): Part[] {
+  if (ctx) ctx0 = ctx;
   const H = bldH(b), r = b.radius, x = b.x, y = b.y, v = visOf(b), out: Part[] = [];
   const conc = { lit: '#aaa391', dark: '#6f695b' }, roof = { lit: p.roof, dark: shade(p.roof, 0.4) }, steel = { lit: '#6b6e66', dark: '#3a3c37' };
   const box = (cx: number, cy: number, w: number, d: number, z0: number, h: number, c: { lit: string; dark: string }, top: string, m?: Mat, deco?: Part['deco']) =>
@@ -1062,7 +1100,7 @@ function bldParts(b: Ent, p: Pal): Part[] {
       }
       // wall gun in its own raised housing
       const gx = x - r * 0.48, gy = y - r * 0.3, gs = hq ? 7 : 6;
-      out.push({ pts: circPts(gx, gy, gs * 1.1, 10), z0: H, h: 5, ...steel, top: p.metal, deco: c => gun(c, gx, gy, gs, v.tur, v.recoil, p, 1) });
+      out.push({ pts: circPts(gx, gy, gs * 0.7, 10), z0: H, h: gs * 0.7, ...steel, top: p.metal, custom: () => isoDome(ctx0, gx, gy, H, gs * 0.75, v.tur, v.recoil, gs, 1, p) });
       break;
     }
     case 'barracks': {
@@ -1100,7 +1138,7 @@ function bldParts(b: Ent, p: Pal): Part[] {
       break;
     }
     case 'turret': {
-      out.push({ pts: circPts(x, y, r * 0.62), z0: H, h: 6, ...roof, top: p.roofLight, mat: 'armour', deco: c => gun(c, x, y, r * 0.55, v.tur, v.recoil, p, 2) });
+      out.push({ pts: circPts(x, y, r * 0.6), z0: H, h: r * 0.6, ...roof, top: p.roofLight, custom: () => isoDome(ctx0, x, y, H, r * 0.6, v.tur, v.recoil, r * 0.55, 2, p) });
       break;
     }
   }
