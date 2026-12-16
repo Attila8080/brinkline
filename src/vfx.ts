@@ -19,12 +19,12 @@ export const PAL = {
 export const LIGHT = { x: 6, y: 7 }; // shadow offset per unit of height (sun high, top-left)
 
 // ---------- per-entity visual state ----------
-export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; }
+export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; }
 const vis = new Map<number, Vis>();
 let frameNo = 0;
 export function visOf(e: Ent): Vis {
   let v = vis.get(e.id);
-  if (!v) { v = { tur: Math.atan2(e.fy || 0, e.fx || 1), aimT: 0, recoil: 0, flash: 0, hpShown: e.hp, lastHp: e.hp, track: 0, lx: e.x, ly: e.y, dustT: 0, seen: frameNo }; vis.set(e.id, v); }
+  if (!v) { v = { tur: Math.atan2(e.fy || 0, e.fx || 1), aimT: 0, recoil: 0, flash: 0, hpShown: e.hp, lastHp: e.hp, track: 0, lx: e.x, ly: e.y, dustT: 0, seen: frameNo, still: 9 }; vis.set(e.id, v); }
   v.seen = frameNo;
   return v;
 }
@@ -514,6 +514,7 @@ export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent)
       const d = UNITS[e.kind];
       const dx = e.x - v.lx, dy = e.y - v.ly, moved = Math.sqrt(dx * dx + dy * dy);
       v.lx = e.x; v.ly = e.y;
+      v.still = moved > 0.05 ? 0 : v.still + dt; // infantry walk frames
       if (moved > 0 && moved < 60 && !(hidden && hidden(e))) { // no dust or tracks from units in the fog
         v.track += moved;
         if (d.cls === 'veh') {

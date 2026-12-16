@@ -7,6 +7,7 @@ import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent, Zone, World } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER } from './data';
 import { Assets } from './assets';
+import { hasModel, drawModelIso, drawModelTop, infPose, MODELS } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
@@ -436,8 +437,11 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
     ctx.strokeStyle = p.team; ctx.lineWidth = 2; roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.stroke();
     return;
   }
-  if (!sprite(ctx, b.kind, b.owner, b.x, b.y, b.radius * 2.4, 0, b.kind === 'turret' || b.kind === 'hq' || b.kind === 'outpost' ? v.tur : undefined)) bldBody(ctx, b, p, v);
-  if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
+  if (hasModel(b.kind) && drawModelTop(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, tur: MODELS[b.kind].tur ? v.tur : undefined, flash: v.flash })) { /* 3D model art */ }
+  else {
+    bldBody(ctx, b, p, v);
+    if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
+  }
   if (b.kind === 'bunker' && CUR_W) for (const u of CUR_W.occupants(b)) { // helmets at the firing slots
     const pu = palFor(u.owner);
     ctx.fillStyle = '#2a2b26'; ctx.beginPath(); ctx.arc(u.x + 0.8, u.y + 0.8, 4.6, 0, Math.PI * 2); ctx.fill();
@@ -659,9 +663,30 @@ function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
 function drawUnit0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const v = visOf(u); const p = palFor(u.owner);
   const ang = Math.atan2(u.fy, u.fx);
-  if (sprite(ctx, u.kind, u.owner, x, y, u.radius * 2.6, ang, v.tur)) return;
+  if (hasModel(u.kind) && drawUnitModel(ctx, u, x, y, v, ang)) return;
   unitBody(ctx, u, x, y, ang, v, p);
   if (v.flash > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * v.flash * 0.45; unitBody(ctx, u, x, y, ang, v, WHITE); ctx.globalAlpha = a; }
+}
+
+// 3D model art: one sprite per vehicle (turret aims on its own), one small soldier per squad member
+function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, v: Vis, ang: number) {
+  const cls = UNITS[u.kind].cls, c = Math.cos(ang), s = Math.sin(ang);
+  if (cls === 'inf') {
+    const pose = infPose(v.still < 0.2, v.track, v.recoil, v.aimT);
+    let men = squad(u).map(([dx, dy], i) => ({ x: x + dx * c - dy * s, y: y + dx * s + dy * c, i }));
+    if (VIEW.iso) men = men.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
+    let ok = true;
+    for (const m of men) { // members out of step so a squad doesn't march in lockstep
+      const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash };
+      ok = (VIEW.iso ? drawModelIso(ctx, u.kind, u.owner, m.x, m.y, o, (px, py, l) => upright(ctx, px, py, l)) : drawModelTop(ctx, u.kind, u.owner, m.x, m.y, o)) && ok;
+    }
+    if (VIEW.iso) ground(ctx);
+    return ok;
+  }
+  const o = { ang, tur: v.tur, flash: v.flash, lift: cls === 'air' ? unitH(u) : 0 };
+  if (!VIEW.iso) return drawModelTop(ctx, u.kind, u.owner, x, y, o);
+  const ok = drawModelIso(ctx, u.kind, u.owner, x, y, o, (px, py, l) => upright(ctx, px, py, l));
+  ground(ctx); return ok;
 }
 
 function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, ang: number, v: Vis, p: Pal) {
@@ -1041,7 +1066,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   const rocks = obstacles(m, 'rock').map(rockOutline), treeShapes = obstacles(m, 'trees'), trees = treeShapes.map(treeOutline);
   for (const p of rocks) castShadow(ctx, p, ROCK_H);
   for (const p of trees) castShadow(ctx, p, TREE_H);
-  for (const b of blds) { castShadow(ctx, fpPoints(b), bldH(b)); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
+  for (const b of blds) { castShadow(ctx, fpPoints(b), bldH(b)); if (b.built && !hasModel(b.kind)) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
   for (const t of towers) {
     const L = MAST_H * (t.value > 1 ? 1.3 : 1);
     ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill();
@@ -1095,6 +1120,17 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   const H = bldH(b), r = b.radius, p = palFor(b.owner);
   const built = b.built;
+  if (built && hasModel(b.kind)) { // 3D model art, rendered at this camera angle
+    const v = visOf(b);
+    drawModelIso(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, tur: MODELS[b.kind].tur ? v.tur : undefined, flash: v.flash }, (px, py, l) => upright(ctx, px, py, l));
+    ground(ctx);
+    if (b.sellT > 0) { // being dismantled: red hatching on the ground around it
+      const k = 1 - b.sellT / RULES.sellTime;
+      ctx.strokeStyle = `rgba(230,80,60,${0.35 + k * 0.4})`; ctx.lineWidth = 4; ctx.setLineDash([10, 8]);
+      ctx.beginPath(); footprint(ctx, b); ctx.stroke(); ctx.setLineDash([]);
+    }
+    return;
+  }
   // concrete walls; the garage is clad in corrugated metal, the bunker is bare logs
   const metalWall = built && b.kind === 'garage', wood = built && b.kind === 'bunker';
   const lit = built ? (wood ? '#9c6d3f' : metalWall ? p.light : '#a8a190') : '#8a8472';
@@ -1202,6 +1238,7 @@ function drawUnitIso(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number
   drawUnitIso0(ctx, u, x, y);
 }
 function drawUnitIso0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (hasModel(u.kind)) { drawUnit(ctx, u, x, y); return; } // the model art has its own height
   const H = unitH(u), p = palFor(u.owner);
   if (UNITS[u.kind].cls === 'inf') slices(ctx, H, l => unitSil(ctx, u, x, y, 1, l < 1 ? '#22231f' : p.dark), 2);
   else walls(ctx, unitPts(u, x, y), H, p.tread, '#2c2d28');

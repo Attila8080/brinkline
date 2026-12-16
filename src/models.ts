@@ -1,0 +1,114 @@
+// Draws the pre-rendered 3D models (units and buildings) from their sprite sheets.
+// Iso view: picks the frame of the 32 rendered directions that matches the heading as seen by the
+// (possibly turned) camera and draws it upright on screen. Top-down view: one frame turned in place.
+// Turrets are a separate sheet laid over the hull at the turret pivot, so guns aim on their own.
+// Magenta in the art is repainted in the owner's colour, one frame at a time, the first time it is needed.
+
+import { VIEW } from './game';
+import { Assets } from './assets';
+import { PCOL } from './data';
+import { MODELS } from './models-data';
+
+export { MODELS };
+const N = 32, STEP = (Math.PI * 2) / N;
+const NEUTRAL: [number, number, number] = [185, 185, 173];
+const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
+
+export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
+
+function hexRgb(h: string): [number, number, number] {
+  const v = h.replace('#', ''); const f = v.length === 3 ? v.split('').map(c => c + c).join('') : v;
+  return [parseInt(f.slice(0, 2), 16), parseInt(f.slice(2, 4), 16), parseInt(f.slice(4, 6), 16)];
+}
+
+// frame cache: sheet + owner colour + frame cell -> canvas with team colour painted in
+const cache = new Map<string, HTMLCanvasElement | null>();
+let cached = 0;
+function frame(sheet: string, owner: number, col: number, row: number, px: number): CanvasImageSource | null {
+  const img = Assets.getSprite(sheet); if (!img) return null;
+  const colr = owner >= 0 && PCOL[owner] ? PCOL[owner] : 'n';
+  const k = sheet + '|' + colr + '|' + col + '|' + row;
+  let c = cache.get(k);
+  if (c === undefined) {
+    if (cached > 6000) { cache.clear(); cached = 0; } // safety valve; frames are re-made on demand
+    c = document.createElement('canvas'); c.width = px; c.height = px;
+    const x = c.getContext('2d')!; x.drawImage(img, col * px, row * px, px, px, 0, 0, px, px);
+    try { paintTeam(x, px, colr === 'n' ? NEUTRAL : hexRgb(colr)); } catch { /* file:// pages can't read pixels: plain art still works */ }
+    cache.set(k, c); cached++;
+  }
+  return c;
+}
+// magenta -> team colour, keeping the light and dark of the original paint (same rule as assets.ts)
+function paintTeam(x: CanvasRenderingContext2D, px: number, [tr, tg, tb]: [number, number, number]) {
+  const im = x.getImageData(0, 0, px, px), d = im.data; let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx < 40) continue;
+    const sat = (mx - mn) / mx;
+    if (g === mn && sat > 0.35 && Math.abs(r - b) < mx * 0.35) {
+      const m = Math.min(1, (sat - 0.35) / 0.25) * (mx / 255), k = Math.min(1, m * 1.6), v = Math.max(r, b) / 255;
+      d[i] = r * (1 - k) + tr * v * k; d[i + 1] = g * (1 - k) + tg * v * k; d[i + 2] = b * (1 - k) + tb * v * k; n++;
+    }
+  }
+  if (n) x.putImageData(im, 0, 0);
+}
+
+const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
+
+export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number }
+
+// Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
+export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key]; if (!m) return false;
+  const d = dirOf(o.ang + VIEW.rot);
+  const hull = m.inf ? frame(key, owner, o.pose ?? 6, d, m.px) : frame(key, owner, d % 8, d >> 3, m.px);
+  if (!hull) return false;
+  const W = m.span * m.S, up = ELEV_COS * m.S; // frame centre is 1 m above the ground point
+  at(x, y, o.lift || 0);
+  blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
+  if (m.tur && o.tur !== undefined) {
+    const t = dirOf(o.tur + VIEW.rot), top = frame(key + '_turret', owner, t % 8, t >> 3, m.px);
+    if (top) {
+      const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * m.S, pz = m.pivot[1] * m.S;
+      const wx = x + px * c - pz * s, wy = y + px * s + pz * c;
+      at(wx, wy, o.lift || 0);
+      blit(ctx, top, wx - W / 2, wy - up - W / 2, W, o.flash);
+    }
+  }
+  return true;
+}
+
+// Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
+export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
+  const m = MODELS[key]; if (!m) return false;
+  const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : frame(key + '_top', owner, 0, 0, m.px);
+  if (!hull) return false;
+  const W = m.span * m.S;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(o.ang);
+  blit(ctx, hull, -W / 2, -W / 2, W, o.flash);
+  if (m.tur && o.tur !== undefined) {
+    const top = frame(key + '_top_turret', owner, 0, 0, m.px);
+    if (top) { ctx.translate(m.pivot[0] * m.S, m.pivot[1] * m.S); ctx.rotate(o.tur - o.ang); blit(ctx, top, -W / 2, -W / 2, W, o.flash); }
+  }
+  ctx.restore();
+  return true;
+}
+
+function blit(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x: number, y: number, W: number, flash?: number) {
+  ctx.drawImage(img, x, y, W, W);
+  if (flash && flash > 0.05) { // hit flash: the same frame added on top, brightening it
+    const a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * flash * 0.4; ctx.drawImage(img, x, y, W, W);
+    ctx.globalCompositeOperation = op; ctx.globalAlpha = a;
+  }
+}
+
+// infantry pose column: walk0-5 while moving, fire right after a shot, aim while engaged, else idle
+export function infPose(moving: boolean, track: number, recoil: number, aimT: number) {
+  if (moving) return Math.floor(track / 5) % 6;
+  if (recoil > 0.35) return 8;
+  if (aimT > 0) return 7;
+  return 6;
+}
+
