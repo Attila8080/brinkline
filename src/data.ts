@@ -103,6 +103,7 @@ export const RULES = {
   upkeepAbove: 40, upkeepMul: 0.9,
   underdogMul: 1.2,
   towerPower: 0.85, towerSupply: 0.425, // per second
+  supplyMul: 0.9, // all supply income (bases, pads, masts) x this; 0.9 = the 10% trim of 2026-12-16 (crates not affected)
   towerRadius: 70, captureTicks: sec(14),
   crateValue: 100, crateEvery: sec(35), crateMax: 5, crateRadius: 28,
   counterMul: 1.5, counteredMul: 0.67,
@@ -200,15 +201,28 @@ export const BLD_LEVELS: Record<string, FactoryLevel[]> = { // [to level 2]
 export const BLD_UP = { padIncome: 1.5, gunDmg: 1.6, gunRange: 40, turretHp: 1.35 };
 
 // ---------- Mast lasers ----------
-// A mast you hold can get a laser: Level 1 is weak, Level 2 (max) is reasonable. It hits infantry, vehicles and air,
-// hardest against infantry, weakest against air. The laser is wrecked when an enemy neutralises the mast.
-export interface LaserLevel { s: number; p: number; time: number; tier: number; dmg: number; range: number; cd: number }
+// A mast you hold can get a laser: Level 1 is weak, Level 2 reasonable, Level 3 (max) strong. It hits infantry, vehicles
+// and air, hardest against infantry, weakest against air. The laser runs on the mast's own power: each level drains
+// `drain` power per second (x the mast's value) from what the mast makes. Wrecked when an enemy neutralises the mast.
+export interface LaserLevel { s: number; p: number; time: number; tier: number; dmg: number; range: number; cd: number; drain: number }
 export const LASER: { levels: LaserLevel[]; vs: Record<Cls, number> } = {
   levels: [
-    { s: 120, p: 40, time: 18, tier: 1, dmg: 6, range: 190, cd: sec(1) }, // Level 1
-    { s: 180, p: 80, time: 24, tier: 2, dmg: 13, range: 230, cd: sec(0.8) }, // Level 2
+    { s: 120, p: 40, time: 18, tier: 1, dmg: 6, range: 190, cd: sec(1), drain: 0.15 }, // Level 1
+    { s: 180, p: 80, time: 24, tier: 2, dmg: 13, range: 230, cd: sec(0.8), drain: 0.3 }, // Level 2
+    { s: 260, p: 120, time: 30, tier: 3, dmg: 20, range: 260, cd: sec(0.7), drain: 0.45 }, // Level 3
   ],
   vs: { inf: 1.5, veh: 1, air: 0.5 },
+};
+
+// ---------- Mast generators ----------
+// Each mast makes RULES.towerPower x value power per second; its generator can be upgraded twice (to Level 3) for more.
+// Upgraded one step at a time, sharing the mast's upgrade slot with the laser. Lost (back to Level 1) when the mast is neutralised.
+export const GENERATOR: { levels: FactoryLevel[]; mul: number[] } = {
+  levels: [ // [to level 2, to level 3]
+    { s: 120, p: 20, time: 20, tier: 1 },
+    { s: 200, p: 50, time: 28, tier: 2 },
+  ],
+  mul: [1, 1.5, 2], // power made at Level 1 / 2 / 3
 };
 
 // ---------- How a match is won ----------

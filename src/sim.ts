@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT } from './data';
+import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -19,7 +19,7 @@ export type Command =
   | { t: 'rally'; base: number; x: number; y: number }
   | { t: 'sell'; bld: number }
   | { t: 'research'; base: number; kind: 'salvage' | 'camo' } // salvage: base = your Command base; camo: base = one of your Barracks
-  | { t: 'upgrade'; bld: number }
+  | { t: 'upgrade'; bld: number; gen?: boolean } // gen: a mast's generator instead of its laser
   | { t: 'power'; kind: PowerKind; x: number; y: number; dir: number }
   | { t: 'load'; ids: number[]; apc: number } // infantry climb into one of your APCs
   | { t: 'unload'; ids: number[] } // APCs let their passengers out; bunkers in ids let their occupants out
@@ -41,7 +41,8 @@ export interface Ent {
   gar: number; // infantry: id of the bunker it is inside (0 = none); its seat is in `slot`
   stunT: number; // ticks left stunned (engineers thrown out of a Command base): no moving, no orders, extra damage taken
   dcd: number; // carrier: ticks until its drones fire again
-  laser: number; // mast: laser level (0 = none, 1-2); wrecked when the mast is neutralised
+  laser: number; // mast: laser level (0 = none, 1-3); wrecked when the mast is neutralised
+  gen: number; upGen: number; // mast: generator upgrades bought (0-2; Level = gen + 1), 1 while the upgrade in progress is the generator
   stillT: number; revealT: number; lx: number; ly: number; // sniper: ticks it has kept still, ticks it stays given away after a shot
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
@@ -185,7 +186,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, stunT: 0, dcd: 0, laser: 0, stillT: 0, revealT: 0, lx: x, ly: y,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, stillT: 0, revealT: 0, lx: x, ly: y,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -354,9 +355,10 @@ export class World {
       case 'upgrade': {
         const b = this.get(c.bld);
         if (!b || (b.type !== 'bld' && b.type !== 'tower') || b.owner !== cmd.player || !b.built || b.sellT > 0 || b.upProg > 0) return;
-        const nx = this.nextLevel(b);
+        const gen = b.type === 'tower' && c.gen === true;
+        const nx = gen ? this.nextGen(b) : this.nextLevel(b);
         if (!nx || pl.tier < nx.tier || pl.supply < nx.s || pl.power < nx.p) return;
-        pl.supply -= nx.s; pl.power -= nx.p; b.upProg = 1;
+        pl.supply -= nx.s; pl.power -= nx.p; b.upProg = 1; b.upGen = gen ? 1 : 0;
         break;
       }
       case 'power': {
@@ -441,6 +443,12 @@ export class World {
     if (b.type === 'tower') return b.owner >= 0 ? LASER.levels[b.laser] : undefined;
     const l = FACTORY_LEVELS[b.kind] || BLD_LEVELS[b.kind]; return l ? l[b.lvl - 1] : undefined;
   }
+  // the next generator step of a mast (undefined = Level 3 or not held)
+  nextGen(t: Ent) { return t.type === 'tower' && t.owner >= 0 ? GENERATOR.levels[t.gen] : undefined; }
+  // the upgrade in progress on b (laser or generator for a mast)
+  upInProgress(b: Ent) { return b.type === 'tower' && b.upGen ? this.nextGen(b) : this.nextLevel(b); }
+  // power a mast makes per second for its owner: generator level, less what its laser draws
+  mastPower(t: Ent) { return Math.max(0, RULES.towerPower * GENERATOR.mul[t.gen] - (t.laser ? LASER.levels[t.laser - 1].drain : 0)) * t.value; }
   // a building's gun with its upgrade applied
   gunOf(b: Ent) {
     const g = BLDS[b.kind].gun; if (!g) return undefined;
@@ -1011,7 +1019,7 @@ export class World {
       if (e.type === 'tower' && e.owner >= 0) held[e.owner]++;
       if (e.owner !== pid) continue;
       if (e.type === 'bld' && e.built) s += (BLDS[e.kind].income || 0) * (e.kind === 'pad' && e.lvl >= 2 ? BLD_UP.padIncome : 1);
-      if (e.type === 'tower') { p += RULES.towerPower * e.value; s += RULES.towerSupply * e.value; }
+      if (e.type === 'tower') { p += this.mastPower(e); s += RULES.towerSupply * e.value; }
     }
     const alive = this.players.filter(q => q.alive);
     const minHeld = Math.min(...alive.map(q => held[q.id]));
@@ -1019,6 +1027,7 @@ export class World {
     let upkeep = false, underdog = false;
     if (pl.pop > RULES.upkeepAbove) { s *= RULES.upkeepMul; upkeep = true; }
     if (held[pid] === minHeld && minHeld < maxHeld) { s *= RULES.underdogMul; underdog = true; }
+    s *= RULES.supplyMul;
     return { s, p, towers: held[pid], upkeep, underdog };
   }
 
@@ -1050,8 +1059,13 @@ export class World {
   towerStep(t: Ent, units: Ent[]) {
     if (t.owner >= 0 && t.upProg > 0) { // laser being fitted
       t.upProg++;
-      const nx = LASER.levels[t.laser];
-      if (nx && t.upProg >= sec(nx.time)) { t.laser++; t.upProg = 0; this.events.push({ t: 'upgraded', owner: t.owner, x: t.x, y: t.y, kind: 'tower', prev: t.laser }); }
+      const nx = this.upInProgress(t);
+      if (nx && t.upProg >= sec(nx.time)) {
+        if (t.upGen) t.gen++; else t.laser++;
+        t.upProg = 0;
+        this.events.push({ t: 'upgraded', owner: t.owner, x: t.x, y: t.y, kind: 'tower', prev: t.upGen ? t.gen + 1 : t.laser, cls: t.upGen ? 'gen' : 'laser' });
+        t.upGen = 0;
+      }
     }
     if (t.owner >= 0 && t.laser > 0) this.laserStep(t);
     const r = RULES.towerRadius;
@@ -1226,12 +1240,12 @@ export class World {
     const tg = this.acquire(t.x, t.y, t.owner, L.range, null);
     if (!tg) return;
     t.cd = L.cd;
-    this.events.push({ t: 'shot', owner: t.owner, x: t.x, y: t.y, x2: tg.x, y2: tg.y, cls: 'laser', kind: 'laser' });
+    this.events.push({ t: 'shot', owner: t.owner, x: t.x, y: t.y, x2: tg.x, y2: tg.y, cls: 'laser', kind: 'laser', prev: t.laser });
     this.hurt(tg, L.dmg * (tg.type === 'unit' ? LASER.vs[UNITS[tg.kind].cls] : 1), null, t.owner);
   }
   wreckLaser(t: Ent) {
-    if (t.laser > 0 || t.upProg > 0) this.events.push({ t: 'boom', owner: -1, x: t.x, y: t.y, x2: 30 });
-    t.laser = 0; t.upProg = 0; t.cd = 0;
+    if (t.laser > 0 || t.gen > 0 || t.upProg > 0) this.events.push({ t: 'boom', owner: -1, x: t.x, y: t.y, x2: 30 });
+    t.laser = 0; t.gen = 0; t.upProg = 0; t.upGen = 0; t.cd = 0;
   }
 
   // ---------- commander powers ----------
@@ -1379,7 +1393,7 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar);
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar);
       for (const p of e.cargo) { mix(p.id); mix(p.hp); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }

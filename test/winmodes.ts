@@ -4,7 +4,7 @@ import './env';
 import { World, Command } from '../src/sim';
 import { MapDef } from '../src/map';
 import { AI, AiLevel } from '../src/ai';
-import { UNITS, BLDS, RULES, LASER, BLD_LEVELS, BLD_UP, CARRIER, CTF, TICK_HZ, sec, setPlayerColors, PCOL, TEAM_COLORS } from '../src/data';
+import { UNITS, BLDS, RULES, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, CTF, TICK_HZ, sec, setPlayerColors, PCOL, TEAM_COLORS } from '../src/data';
 import { soloSetup, teamStarts, Game } from '../src/game';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
@@ -32,8 +32,10 @@ const tower = (w: World) => [...w.ents.values()].find(e => e.type === 'tower')!;
   ok(t.laser === 1, 'laser reaches Level 1');
   step(w, 0, { t: 'upgrade', bld: t.id }); idle(w, sec(LASER.levels[1].time) + 2);
   ok(t.laser === 2, 'laser reaches Level 2');
+  step(w, 0, { t: 'upgrade', bld: t.id }); idle(w, sec(LASER.levels[2].time) + 2);
+  ok(t.laser === 3, 'laser reaches Level 3');
   const s1 = p0.supply; step(w, 0, { t: 'upgrade', bld: t.id });
-  ok(p0.supply === s1 && t.upProg === 0, 'Level 2 is the maximum');
+  ok(p0.supply === s1 && t.upProg === 0, 'Level 3 is the maximum');
   // damage vs classes: infantry > vehicles > air
   const hits: Record<string, number> = {};
   for (const k of ['rifle', 'tank', 'gunship']) {
@@ -41,11 +43,25 @@ const tower = (w: World) => [...w.ents.values()].find(e => e.type === 'tower')!;
     const h0 = u.hp; t.cd = 0; idle(w, 1); hits[k] = h0 - u.hp; w.removeEnt(u, false);
   }
   ok(hits.rifle > hits.tank && hits.tank > hits.gunship && hits.gunship > 0, `laser hits infantry hardest, air weakest (${hits.rifle} / ${hits.tank} / ${hits.gunship})`);
-  ok(Math.abs(hits.rifle - LASER.levels[1].dmg * LASER.vs.inf) < 1e-9, 'Level 2 damage as in data');
+  ok(Math.abs(hits.rifle - LASER.levels[2].dmg * LASER.vs.inf) < 1e-9, 'Level 3 damage as in data');
+  // the laser runs on the mast's power; the generator makes more
+  ok(Math.abs(w.mastPower(t) - (RULES.towerPower - LASER.levels[2].drain) * t.value) < 1e-9, `Level 3 laser draws ${LASER.levels[2].drain}⚡/s from the mast`);
+  const sp = p0.supply; step(w, 0, { t: 'upgrade', bld: t.id, gen: true });
+  ok(t.upProg > 0 && t.upGen === 1 && p0.supply === sp - GENERATOR.levels[0].s, 'generator upgrade starts and is paid for');
+  step(w, 0, { t: 'upgrade', bld: t.id });
+  ok(t.upGen === 1, 'one upgrade at a time on a mast');
+  idle(w, sec(GENERATOR.levels[0].time) + 2);
+  ok(t.gen === 1 && t.laser === 3 && t.upProg === 0, 'generator reaches Level 2, laser untouched');
+  step(w, 0, { t: 'upgrade', bld: t.id, gen: true }); idle(w, sec(GENERATOR.levels[1].time) + 2);
+  ok(t.gen === 2, 'generator reaches Level 3');
+  const s2 = p0.supply; step(w, 0, { t: 'upgrade', bld: t.id, gen: true });
+  ok(p0.supply === s2 && t.upProg === 0, 'generator Level 3 is the maximum');
+  ok(Math.abs(w.mastPower(t) - (RULES.towerPower * GENERATOR.mul[2] - LASER.levels[2].drain) * t.value) < 1e-9, 'Level 3 generator makes more power');
+  { const pw = w.players[0].power, before = w.rates(0).p; ok(Math.abs(before - w.mastPower(t)) < 1e-9 && pw > 0, 'mast power is what the player earns'); }
   // an enemy neutralises the mast: the laser is wrecked
   const e1 = w.spawnUnit('engineer', 1, t.x, t.y); e1.hp = e1.maxHp = 1e9;
   idle(w, RULES.captureTicks + 10);
-  ok(t.owner !== 0 && t.laser === 0, 'laser is lost when an enemy takes the mast');
+  ok(t.owner !== 0 && t.laser === 0 && t.gen === 0, 'laser and generator are lost when an enemy takes the mast');
 }
 
 // ---------- supply pad, turret and Command base gun upgrades ----------
@@ -59,7 +75,7 @@ const tower = (w: World) => [...w.ents.values()].find(e => e.type === 'tower')!;
   ok(pad.built && tur.built, 'pad and turret built');
   const r0 = w.rates(0).s;
   step(w, 0, { t: 'upgrade', bld: pad.id }); idle(w, sec(BLD_LEVELS.pad[0].time) + 2);
-  ok(pad.lvl === 2 && Math.abs(w.rates(0).s - (r0 + BLDS.pad.income! * (BLD_UP.padIncome - 1))) < 1e-9, 'supply pad Level 2 earns more');
+  ok(pad.lvl === 2 && Math.abs(w.rates(0).s - (r0 + BLDS.pad.income! * (BLD_UP.padIncome - 1) * RULES.supplyMul)) < 1e-9, 'supply pad Level 2 earns more');
   step(w, 0, { t: 'upgrade', bld: pad.id });
   ok(pad.upProg === 0, 'supply pad stops at Level 2');
   step(w, 0, { t: 'upgrade', bld: tur.id }); step(w, 0, { t: 'upgrade', bld: hq.id });

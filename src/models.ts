@@ -65,22 +65,31 @@ const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
 
 export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number }
 
+// While the camera swings, the two nearest rendered angles are blended so the art turns smoothly instead of stepping.
+function blend(a: number) {
+  const f = a / STEP, d = ((Math.floor(f) % N) + N) % N, k = f - Math.floor(f);
+  return VIEW.turning && k > 0.06 && k < 0.94 ? { d, d1: (d + 1) % N, k } : { d: dirOf(a), d1: -1, k: 0 };
+}
+
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
   const m = MODELS[key]; if (!m) return false;
-  const d = dirOf(o.ang + VIEW.rot);
-  const hull = m.inf ? frame(key, owner, o.pose ?? 6, d, m.px) : frame(key, owner, d % 8, d >> 3, m.px);
+  const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, m.px);
+  const hb = blend(o.ang + VIEW.rot);
+  const hull = pick(key, hb.d);
   if (!hull) return false;
   const W = m.span * m.S, up = ELEV_COS * m.S; // frame centre is 1 m above the ground point
   at(x, y, o.lift || 0);
   blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
+  if (hb.d1 >= 0) { const h2 = pick(key, hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
   if (m.tur && o.tur !== undefined) {
-    const t = dirOf(o.tur + VIEW.rot), top = frame(key + '_turret', owner, t % 8, t >> 3, m.px);
+    const tb = blend(o.tur + VIEW.rot), top = pick(key + '_turret', tb.d);
     if (top) {
       const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * m.S, pz = m.pivot[1] * m.S;
       const wx = x + px * c - pz * s, wy = y + px * s + pz * c;
       at(wx, wy, o.lift || 0);
       blit(ctx, top, wx - W / 2, wy - up - W / 2, W, o.flash);
+      if (tb.d1 >= 0) { const t2 = pick(key + '_turret', tb.d1); if (t2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * tb.k; blit(ctx, t2, wx - W / 2, wy - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
     }
   }
   return true;

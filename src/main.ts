@@ -3,7 +3,7 @@
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { dayNight, clockText, DN_SET } from './daynight';
 import { DAYNIGHT } from './data';
-import { Game, RItem, soloSetup, VIEW, setIso, setRotOn } from './game';
+import { Game, RItem, soloSetup, VIEW, setIso, setTurn, TurnMode } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
@@ -243,9 +243,9 @@ mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === '
 window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement) && game) toggleView(); });
 // Camera: top-down or isometric (start menu, pause menu, V key); a plain menu button, so the controller reaches it too
 function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); refreshDropdowns(); }
-// Camera turning: free (default) or off. Off locks the camera facing north, for when painted sprites arrive.
+// Camera turning: quarter turns (default, the art never steps), free, or locked north.
 registerDropdown('view', { get: () => (VIEW.iso ? 'iso' : 'top'), set: v => { if ((v === 'iso') !== VIEW.iso) toggleView(); }, opts: () => [['top', 'Top-down'], ['iso', 'Isometric', 'V key']] });
-registerDropdown('rot', { get: () => (VIEW.rotOn ? 'free' : 'off'), set: v => setRotOn(v === 'free'), opts: () => [['free', 'Free turning'], ['off', 'Locked north']] });
+registerDropdown('rot', { get: () => VIEW.turn, set: v => setTurn(v as TurnMode), opts: () => [['quarter', 'Quarter turns', 'swings 90°'], ['free', 'Free turning', 'art steps'], ['off', 'Locked north']] });
 // weather on screen (per device; the weather's effect on the match is the same for everyone)
 registerDropdown('wfx', { get: () => WFX.level, set: v => { WFX.level = v as WfxLevel; saveWfx(); }, opts: () => [['full', 'Full'], ['light', 'Light', 'less rain, no splashes'], ['off', 'Off', 'icon only']] });
 registerDropdown('wflash', { get: () => (WFX.flash ? 'on' : 'off'), set: v => { WFX.flash = v === 'on'; saveWfx(); }, opts: () => [['on', 'On'], ['off', 'Off']] });

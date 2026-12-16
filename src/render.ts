@@ -5,7 +5,7 @@
 
 import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent, Zone, World } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
 import { Assets } from './assets';
 import { hasModel, drawModelIso, drawModelTop, infPose, MODELS } from './models';
 import { Vision } from './vision';
@@ -13,7 +13,7 @@ import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, glowImg, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -49,7 +49,7 @@ let lastT = 0, frame = 0, time = 0;
 export interface Overlay { box: { x0: number; y0: number; x1: number; y1: number } | null; paintR: number; cursor: boolean; aim?: { x: number; y: number } | null }
 
 export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: Overlay, dpr: number) {
-  const now = performance.now(); const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now; frame++; time += dt;
+  const now = performance.now(); const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now; frame++; time += dt; frameDt = dt;
   const { w, h } = g.view; const z = g.cam.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
@@ -143,6 +143,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHigh(ctx, dt, SCR, z); ground(ctx); // missiles, laser beams, drone bolts
   }
 
   // bright sun: glints off vehicles turning side-on to the sun, a few at a time
@@ -342,20 +343,34 @@ function drawTower(ctx: CanvasRenderingContext2D, t: Ent) {
   ctx.fillStyle = t.owner >= 0 ? col : '#f4f1e6'; ctx.beginPath(); ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#1d1e1b'; ctx.lineWidth = 1.5; ctx.stroke();
   if (t.value > 1) pill(ctx, t.x, t.y + 44, '×2', '#fff');
-  if (t.owner >= 0 && (t.laser > 0 || t.upProg > 0)) { // laser emitter on the mast head
-    const lv = t.laser;
-    if (lv > 0) {
-      ctx.strokeStyle = lv >= 2 ? '#ff4040' : '#ff8a6a'; ctx.lineWidth = lv >= 2 ? 3 : 2;
-      ctx.beginPath(); ctx.arc(t.x, t.y, 9, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 6 + t.id);
-      ctx.drawImage(tinted('#ff3030'), t.x - 16, t.y - 16, 32, 32); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      pill(ctx, t.x, t.y - 30, 'L' + lv, '#ff9a8a');
+  mastHead(ctx, t);
+}
+// laser emitter (red, bigger and hotter per level), generator coils (yellow), upgrade progress ring; screen-upright at the mast head
+function mastHead(ctx: CanvasRenderingContext2D, t: Ent) {
+  if (t.owner < 0) return;
+  const lv = t.laser, gv = t.gen;
+  if (gv > 0) { // generator: glowing yellow coils round the mast, one per level above 1
+    for (let i = 0; i < gv; i++) {
+      const yy = t.y + 10 + i * 6, a = 0.55 + 0.35 * Math.sin(time * 5 + i + t.id);
+      ctx.strokeStyle = `rgba(255,214,70,${a})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(t.x, yy, 9 - i, 3, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    if (t.upProg > 0) {
-      const nx = LASER.levels[lv]; const f = nx ? Math.min(1, t.upProg / (nx.time * 20)) : 0;
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.x, t.y, 22, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = '#ff9a8a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(t.x, t.y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
-    }
+    pill(ctx, t.x + 22, t.y + 14, '⚡' + (gv + 1), '#ffe066');
+  }
+  if (lv > 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * (5 + lv * 2) + t.id), R = 5 + lv * 2;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 + 0.35 * pulse;
+    const gs = 14 + lv * 8; ctx.drawImage(tinted('#ff3020'), t.x - gs, t.y - gs, gs * 2, gs * 2);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#3a1a16'; ctx.beginPath(); ctx.arc(t.x, t.y, R + 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = lv >= 3 ? '#ffd8d0' : lv >= 2 ? '#ff6a50' : '#ff8a6a'; ctx.beginPath(); ctx.arc(t.x, t.y, R * (0.7 + 0.3 * pulse), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ff3a2a'; ctx.lineWidth = 1.5 + lv * 0.5; ctx.beginPath(); ctx.arc(t.x, t.y, R + 4, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < lv; i++) { const a = time * 2 + (i * Math.PI * 2) / lv; ctx.fillStyle = '#ffb0a0'; ctx.beginPath(); ctx.arc(t.x + Math.cos(a) * (R + 4), t.y + Math.sin(a) * (R + 4), 1.8, 0, Math.PI * 2); ctx.fill(); }
+    pill(ctx, t.x, t.y - 30, 'L' + lv, '#ff9a8a');
+  }
+  if (t.upProg > 0) {
+    const nx = t.upGen ? GENERATOR.levels[gv] : LASER.levels[lv]; const f = nx ? Math.min(1, t.upProg / (nx.time * 20)) : 0;
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.x, t.y, 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = t.upGen ? '#ffe066' : '#ff9a8a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(t.x, t.y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
   }
 }
 const tintCache = new Map<string, HTMLCanvasElement>();
@@ -657,6 +672,7 @@ function leaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.restore();
 }
 function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (u.kind === 'carrier') { drawUnit0(ctx, u, x, y); drawHive(ctx, u, x, y); return; }
   if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
   drawUnit0(ctx, u, x, y);
 }
@@ -666,6 +682,31 @@ function drawUnit0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) 
   if (hasModel(u.kind) && drawUnitModel(ctx, u, x, y, v, ang)) return;
   unitBody(ctx, u, x, y, ang, v, p);
   if (v.flash > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * v.flash * 0.45; unitBody(ctx, u, x, y, ang, v, WHITE); ctx.globalAlpha = a; }
+}
+
+// The carrier's drone hive (positions and behaviour in vfx hiveStep): small delta-wing drones with a team light
+// and a blue engine glow, a shadow on the ground in the 3D view. Drawn in screen space, then the transform is put back.
+let frameDt = 0;
+function drawHive(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  const lift = VIEW.iso ? unitH(u) : 0;
+  const h = hiveStep(u, x, y, lift, frameDt, time), z = RS.z, col = PCOL[u.owner] || '#ddd', G = glowImg();
+  const before = ctx.getTransform();
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0);
+  for (const q of h.d) {
+    const S = SCR(q.x, q.y, q.l), Pv = SCR(q.px, q.py, q.l);
+    let a = Math.atan2(S.y - Pv.y, S.x - Pv.x); if (Math.hypot(S.y - Pv.y, S.x - Pv.x) < 0.05) a = 0;
+    if (VIEW.iso) { const g = SCR(q.x, q.y, 0); ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(g.x, g.y, 5 * z, 2.5 * z, 0, 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(S.x + 7 * z, S.y + 12 * z, 4 * z, 3 * z, 0, 0, Math.PI * 2); ctx.fill(); }
+    const L = 10 * z;
+    ctx.save(); ctx.translate(S.x, S.y); ctx.rotate(a);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.8; ctx.drawImage(G, -L * 1.4, -L * 0.6, L * 1.2, L * 1.2); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.fillStyle = '#2f322e'; ctx.beginPath(); ctx.moveTo(L, 0); ctx.lineTo(-L * 0.7, -L * 0.75); ctx.lineTo(-L * 0.35, 0); ctx.lineTo(-L * 0.7, L * 0.75); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(230,230,220,0.7)'; ctx.lineWidth = Math.max(0.8, z * 0.8); ctx.stroke();
+    ctx.fillStyle = q.mode === 'fix' ? '#7dffb0' : col; ctx.beginPath(); ctx.arc(L * 0.1, 0, 2.2 * z, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    if (q.mode === 'fix') { ctx.strokeStyle = 'rgba(160,240,255,0.8)'; ctx.lineWidth = 1.2 * z; ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(S.x + (Math.random() - 0.5) * 3 * z, S.y + 7 * z); ctx.stroke(); } // welding arc down to the hull
+  }
+  ctx.setTransform(before);
 }
 
 // 3D model art: one sprite per vehicle (turret aims on its own), one small soldier per squad member
@@ -837,14 +878,6 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
         ctx.stroke();
       }
       ctx.restore();
-      // drones circling it (drawn in world space)
-      for (let k = 0; k < CARRIER.drones; k++) {
-        const a = time * 1.6 + (k * Math.PI * 2) / CARRIER.drones + u.id, R = r * 1.55 + Math.sin(time * 3 + k) * 4;
-        const dx = x + Math.cos(a) * R, dy = y + Math.sin(a) * R * 0.85;
-        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(dx + 6, dy + 10, 3, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = p.metal; ctx.beginPath(); ctx.moveTo(dx + Math.cos(a + 1.6) * 5, dy + Math.sin(a + 1.6) * 5); ctx.lineTo(dx + Math.cos(a - 0.9) * 4, dy + Math.sin(a - 0.9) * 4); ctx.lineTo(dx + Math.cos(a + 4) * 4, dy + Math.sin(a + 4) * 4); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = p.team; ctx.beginPath(); ctx.arc(dx, dy, 1.6, 0, Math.PI * 2); ctx.fill();
-      }
       return;
     }
     case 'gunship': {
@@ -956,6 +989,8 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
 // shadows fall to the lower right of the screen. Draw order = depth (x + y).
 // ======================================================================================
 let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0 };
+// world point + height -> screen point (CSS px), for effects drawn in screen space (vfx drawHigh)
+const SCR: Scr = (x, y, l) => { const p = proj(x - RS.cx, y - RS.cy); return { x: RS.w / 2 + p.x * RS.z, y: RS.h / 2 + (p.y - (VIEW.iso ? l : 0)) * RS.z }; };
 let CUR_W: World | null = null; // the world being drawn (bunker helmets)
 // world drawing on the ground plane, or lifted `lift` px straight up (top-down view: lift ignored)
 function ground(ctx: CanvasRenderingContext2D, lift = 0) {
@@ -1114,6 +1149,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
   ground(ctx, 9); drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke at gun height
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; ground(ctx, unitH(u)); drawUnit(ctx, u, p.x, p.y); }
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); drawHigh(ctx, dt, SCR, RS.z); // missiles, laser beams, drone bolts, at their real height
   ground(ctx);
 }
 
@@ -1283,6 +1319,7 @@ function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = t.owner >= 0 ? col : '#f4f1e6'; ctx.beginPath(); ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#1d1e1b'; ctx.lineWidth = 1.5; ctx.stroke();
+  mastHead(ctx, t);
   if (t.value > 1) { upright(ctx, t.x, t.y, 0); pill(ctx, t.x, t.y + 26, '×2', '#fff'); }
 }
 
@@ -1483,6 +1520,7 @@ function nightPass(ctx: CanvasRenderingContext2D, g: Game, units: Ent[], blds: E
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ground(ctx, VIEW.iso ? 9 : 0); drawFlashes(ctx, k);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHighLights(ctx, SCR, RS.z, k); ground(ctx);
   void dt;
 }
 
