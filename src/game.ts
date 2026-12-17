@@ -21,15 +21,16 @@ function savedView() {
   if (typeof location !== 'undefined') { const m = /[?&]view=(iso|top)/.exec(location.search); if (m) return m[1] === 'iso'; }
   try { return localStorage.getItem(VKEY) === 'iso'; } catch { return false; }
 }
-// Rotation. Quarter turns (default): the right stick, Z/C or a two-finger twist swings the camera 90 degrees at a time,
-// so buildings and units always sit exactly on one of their rendered angles (no stepping while it turns).
+// Rotation. Quarter turns (default): the right stick, Z/C or a two-finger twist turns the camera 90 degrees at a time,
+// as a quick cross-fade (render.ts), so buildings and units are only ever drawn at an exact rendered angle: no snapping.
 // Free turning: any angle (the 3D art then steps between its 32 rendered angles). Locked north: no turning.
 // The setting is kept per device.
 export type TurnMode = 'quarter' | 'free' | 'off';
 const RKEY = 'brinkline.turn';
 function savedTurn(): TurnMode { try { const v = localStorage.getItem(RKEY); return v === 'free' || v === 'off' ? v : 'quarter'; } catch { return 'quarter'; } }
+const VIEW_CUT = { until: 0 };
 const QUARTER = Math.PI / 2, QPUSH = 0.28; // how far a push has to "turn" before it swings a quarter
-export const VIEW = { iso: savedView(), tilt: 0.5, rot: 0, turn: savedTurn(), rotOn: savedTurn() !== 'off', goNorth: false, rotGoal: 0, rotPush: 0, turning: false };
+export const VIEW = { iso: savedView(), tilt: 0.5, rot: 0, turn: savedTurn(), rotOn: savedTurn() !== 'off', goNorth: false, rotGoal: 0, rotPush: 0, turning: false, cutReq: false };
 export function setTurn(m: TurnMode) {
   VIEW.turn = m; VIEW.rotOn = m !== 'off'; VIEW.rotPush = 0; VIEW.goNorth = false;
   if (m === 'off') VIEW.rot = 0;
@@ -43,9 +44,12 @@ export function turnView(d: number) {
   if (VIEW.turn === 'off') return;
   VIEW.goNorth = false;
   if (VIEW.turn === 'free') { VIEW.rot += d; return; }
-  if (Math.abs(VIEW.rotGoal - VIEW.rot) > 0.25) return; // still swinging: wait for it to land
+  if (performance.now() < VIEW_CUT.until) return; // one quarter per push: wait for the fade to finish
   VIEW.rotPush += d;
-  if (Math.abs(VIEW.rotPush) >= QPUSH) { VIEW.rotGoal += Math.sign(VIEW.rotPush) * QUARTER; VIEW.rotPush = 0; }
+  if (Math.abs(VIEW.rotPush) >= QPUSH) { // jump straight to the next side; render.ts cross-fades from the old picture
+    const n = ((Math.round(VIEW.rot / QUARTER) + Math.sign(VIEW.rotPush)) % 4 + 4) % 4;
+    VIEW.rot = VIEW.rotGoal = n * QUARTER; VIEW.rotPush = 0; VIEW.cutReq = true; VIEW_CUT.until = performance.now() + 380;
+  }
 }
 // called once per frame: swings the camera to its goal (quarter turns) or eases it back to north
 export function tickView(dt: number) {
