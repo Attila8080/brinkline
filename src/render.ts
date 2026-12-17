@@ -7,13 +7,13 @@ import { Game, VIEW, ISO_K, proj, liftOf, tickView } from './game';
 import { Ent, Zone, World } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
 import { Assets } from './assets';
-import { hasModel, drawModelIso, drawModelTop, infPose, MODELS } from './models';
+import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -124,9 +124,9 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   for (const b of ents) if (b.type === 'bld' && b.slots.length && b.owner === g.me && b.built) {
     for (let i = 0; i < b.slots.length; i++) if (!b.slots[i]) {
       const p = g.world.slotPos(b, i);
-      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.beginPath(); ctx.arc(p.x, p.y, 28, 0, Math.PI * 2); ctx.fill();
       ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 28, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = 'bold 20px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', p.x, p.y + 1);
     }
     if (g.selBld === b.id) {
@@ -142,6 +142,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const blds = ents.filter(e => e.type === 'bld' && vis(e));
   const pos = new Map<number, { x: number; y: number }>();
   for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
+  noteFallen(g, units, pos); stepFallen(dt);
   const WM = weatherMix(g.world);
   if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
 
@@ -157,6 +158,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   for (const b of blds) shadowBld(ctx, b);
   for (const e of ents) if (e.type === 'tower' && vis(e)) shadowTower(ctx, e);
   for (const u of units) { const p = pos.get(u.id)!; shadowUnit(ctx, u, p.x, p.y); }
+  drawFallenAllTop(ctx);
 
   for (const e of ents) if (e.type === 'tower' && vis(e)) drawTower(ctx, e);
   for (const e of ents) if (e.type === 'crate' && vis(e)) drawCrate(ctx, e);
@@ -679,8 +681,45 @@ function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number)
 
 function squad(u: Ent): number[][] {
   const r = u.radius;
-  return u.kind === 'engineer' || u.kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]];
+  return u.kind === 'engineer' || u.kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]].slice(0, Math.max(1, u.men));
 }
+
+// ---------- fallen soldiers ----------
+// Squads lose soldiers one at a time (sim: Ent.men). Each one that falls topples over where he stood and fades out;
+// when a whole squad (or a lone engineer or sniper) is killed, the last of them fall the same way.
+interface Fallen { x: number; y: number; ang: number; kind: string; owner: number; side: number; t: number }
+const FALL_T = 0.45, LIE_T = 3.5;
+let fallen: Fallen[] = [];
+const lastInf = new Map<number, { x: number; y: number; ang: number; men: number; kind: string; owner: number; frame: number }>();
+function noteFallen(g: Game, units: Ent[], pos: Map<number, { x: number; y: number }>) {
+  const drop = (id: number, x: number, y: number, ang: number, kind: string, owner: number, from: number, to: number) => {
+    const c = Math.cos(ang), s = Math.sin(ang), r = UNITS[kind].radius;
+    const all = kind === 'engineer' || kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]];
+    for (let i = to; i < from && i < all.length; i++) {
+      const [dx, dy] = all[i], fx = x + dx * c - dy * s, fy = y + dx * s + dy * c;
+      fallen.push({ x: fx, y: fy, ang, kind, owner, side: (id + i) % 2 ? 1 : -1, t: 0 });
+    }
+    if (fallen.length > 60) fallen.splice(0, fallen.length - 60);
+  };
+  for (const u of units) {
+    if (UNITS[u.kind].cls !== 'inf' || !hasModel(u.kind)) continue;
+    const p = pos.get(u.id)!, ang = Math.atan2(u.fy, u.fx), was = lastInf.get(u.id);
+    if (was && u.men < was.men && u.hp > 0) drop(u.id, p.x, p.y, ang, u.kind, u.owner, was.men, u.men);
+    lastInf.set(u.id, { x: p.x, y: p.y, ang, men: u.men, kind: u.kind, owner: u.owner, frame });
+  }
+  for (const [id, l] of lastInf) {
+    if (l.frame === frame) continue;
+    if (killedIds.has(id) && frame - l.frame < 3) drop(id, l.x, l.y, l.ang, l.kind, l.owner, l.men, 0); // killed while on screen
+    killedIds.delete(id);
+    lastInf.delete(id);
+  }
+}
+function stepFallen(dt: number) {
+  for (const f of fallen) { const was = f.t; f.t += dt; if (was < FALL_T && f.t >= FALL_T) fallDust(f.x + Math.sin(f.ang) * f.side * 8, f.y - Math.cos(f.ang) * f.side * 8); }
+  fallen = fallen.filter(f => f.t < FALL_T + LIE_T);
+}
+const fallK = (f: Fallen) => Math.min(1, f.t / FALL_T), fallA = (f: Fallen) => Math.min(1, (FALL_T + LIE_T - f.t) / 1.2);
+function drawFallenAllTop(ctx: CanvasRenderingContext2D) { for (const f of fallen) drawFallenTop(ctx, f.kind, f.owner, f.x, f.y, f.ang, fallK(f), f.side, fallA(f)); }
 
 let RW: World | null = null; // the world being drawn (for sniper camouflage)
 // a camouflaged sniper of yours is drawn faded with a small leaf over it (enemies far off don't see it at all)
@@ -941,9 +980,14 @@ function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, e
   ctx.fillStyle = 'rgba(15,12,8,0.75)'; roundRect(ctx, x0 - 1.5, y - 1.5, w + 3, h + 3, 2.5); ctx.fill();
   if (lag > f) { ctx.fillStyle = 'rgba(255,240,200,0.85)'; ctx.fillRect(x0, y, w * lag, h); }
   ctx.fillStyle = f > 0.6 ? '#62d98b' : f > 0.3 ? '#f2c94c' : '#ff5a4a'; ctx.fillRect(x0, y, w * f, h);
-  // segment ticks every 100 hp (so tougher things read as tougher)
-  const seg = e.maxHp > 1500 ? 500 : 100; ctx.fillStyle = 'rgba(15,12,8,0.6)';
-  for (let k = seg; k < e.maxHp; k += seg) ctx.fillRect(x0 + (w * k) / e.maxHp - 0.5, y, 1, h);
+  const full = e.type === 'unit' ? UNITS[e.kind].men || 1 : 1;
+  if (full > 1) { // squads: one block per soldier; a fallen soldier's block is crossed out in dark red (it can't be healed back)
+    ctx.fillStyle = 'rgba(120,20,16,0.9)'; ctx.fillRect(x0 + (w * e.men) / full, y, w * (full - e.men) / full, h);
+    ctx.fillStyle = 'rgba(15,12,8,0.9)'; for (let k = 1; k < full; k++) ctx.fillRect(x0 + (w * k) / full - 0.75, y - 1, 1.5, h + 2);
+  } else { // segment ticks every 100 hp (so tougher things read as tougher)
+    const seg = e.maxHp > 1500 ? 500 : 100; ctx.fillStyle = 'rgba(15,12,8,0.6)';
+    for (let k = seg; k < e.maxHp; k += seg) ctx.fillRect(x0 + (w * k) / e.maxHp - 0.5, y, 1, h);
+  }
   if (owner >= 0) { ctx.fillStyle = PCOL[owner]; ctx.fillRect(x0 - 1.5, y - 1.5, 2.5, h + 3); }
 }
 // rank badge under a unit: Sergeant one chevron, Major two, General a star
@@ -1032,7 +1076,7 @@ const bldH = liftOf;
 function unitH(u: Ent) {
   if (!VIEW.iso) return 0;
   const c = UNITS[u.kind].cls;
-  return c === 'air' ? 46 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' ? 12 : u.kind === 'scout' ? 7 : 9;
+  return c === 'air' ? 56 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' ? 17 : u.kind === 'scout' ? 10 : 13;
 }
 const SUN = { x: 0.85, y: 0.2 }; // shadow offset per px of height, in world units; moves with the time of day (daynight.ts)
 const ROCK_H = 26, MAST_H = 52, TREE_H = 22;
@@ -1165,6 +1209,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   } });
   for (const b of blds) items.push({ d: depth(b.x, b.y), f: () => drawBldIso(ctx, b) });
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: depth(p.x, p.y), f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
+  for (const f of fallen) items.push({ d: depth(f.x, f.y) - 1, f: () => { drawFallenIso(ctx, f.kind, f.owner, f.x, f.y, f.ang, fallK(f), f.side, fallA(f), (px, py, l) => upright(ctx, px, py, l)); ground(ctx); } });
   items.sort((a, b) => a.d - b.d);
   for (const it of items) it.f();
 

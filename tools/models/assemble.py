@@ -1,9 +1,11 @@
 import json, os
 from PIL import Image
+import sys
 meta = json.load(open('meta-game.json')); OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'art')
 def fr(k, n, px): return Image.open(f'outg/{k}/{n}.png').resize((px, px), Image.LANCZOS)
 tot = 0
 for k, m in meta.items():
+    if len(sys.argv) > 1 and k not in sys.argv[1:]: continue  # only re-assemble the keys named
     px = m['px']; sheets = {}
     if m['inf']:
         S = Image.new('RGBA', (px * 9, px * 32))

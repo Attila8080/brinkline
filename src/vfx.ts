@@ -410,6 +410,8 @@ function shooterAt(w: World, e: SimEvent): Ent | undefined {
   return undefined;
 }
 
+// units killed lately (not those that boarded an APC or were used up): render.ts lets their last soldiers fall
+export const killedIds = new Set<number>();
 export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => string) {
   if (typeof document === 'undefined') return; // headless tests: no screen, no effects
   if (!ground || ground.map !== w.map) groundFor(w.map);
@@ -495,6 +497,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
     } else if (e.t === 'boom') {
       explode(e.x, e.y, (e.x2 || 40) * 0.6, true);
     } else if (e.t === 'death') {
+      if (e.id !== undefined && e.cls === 'inf') { killedIds.add(e.id); if (killedIds.size > 200) killedIds.clear(); }
       const big = e.cls === 'bld' ? 2.2 : e.cls === 'inf' ? 0.45 : 1;
       explode(e.x, e.y, 26 * big, e.cls !== 'inf');
       if (e.cls === 'bld') for (let i = 0; i < 14; i++) add({ k: 'smoke', x: e.x + rnd(-30, 30), y: e.y + rnd(-30, 30), vx: rnd(-6, 6), vy: rnd(-14, -4), life: rnd(2.5, 4.5), size: rnd(12, 20), grow: 30, col: '55,50,45', t: -rnd(0, 0.8) });
@@ -524,8 +527,8 @@ function carrierAt(w: World, owner: number, x: number, y: number) {
 }
 // rough height of a thing above the ground in the 3D view (same numbers as liftOf in game.ts)
 function liftGuess(e: Ent) {
-  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 70 : c === 'air' ? 46 : c === 'inf' ? 6 : 10; }
-  if (e.type === 'bld') return 14;
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : 13; }
+  if (e.type === 'bld') return 20;
   return 6;
 }
 // an explosion that starts after a delay (dt < 0), e.g. when a shell lands
@@ -560,6 +563,11 @@ export function explode(x: number, y: number, r: number, crate: boolean) {
   for (let i = 0; i < Math.min(12, 3 + r / 5); i++) { const a = Math.random() * Math.PI * 2, s = rnd(80, 220); add({ k: 'debris', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.4, 0.8), size: rnd(2, 4), rot: a }); }
   add({ k: 'ring', x, y, life: 0.3, size: r * 0.5, grow: r * 4, col: 'rgba(255,240,210,1)' });
   if (crate) stamp(c => { crater(c, x, y, Math.min(46, r * 0.6)); scorch(c, x, y, r * 1.1); });
+}
+
+// a soldier hitting the sand: a small puff of dust
+export function fallDust(x: number, y: number) {
+  for (let i = 0; i < 4; i++) add({ k: 'dust', x: x + rnd(-5, 5), y: y + rnd(-5, 5), vx: rnd(-10, 10), vy: rnd(-10, 10), life: rnd(0.6, 1), size: 3, grow: 10, col: '205,170,118' });
 }
 
 // ---------- per-frame: movement dust, tread marks, damaged-building smoke ----------
@@ -686,7 +694,7 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
   c.globalAlpha = 1;
 }
 
-export function resetVfx() { parts = []; high = []; vis.clear(); stamps = 0; ground = null; }
+export function resetVfx() { killedIds.clear(); parts = []; high = []; vis.clear(); stamps = 0; ground = null; }
 
 // night lighting: flashes and fires light up the ground around them (render.ts adds these to its light map)
 export function lightParticles(cb: (x: number, y: number, r: number, a: number, hot: boolean) => void) {

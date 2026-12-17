@@ -111,6 +111,27 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
   return true;
 }
 
+// A fallen soldier: the standing frame toppled sideways about its feet (k = 0 standing .. 1 down), fading with `a`.
+export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key]; if (!m || !m.inf) return;
+  const img = frame(key, owner, 6, dirOf(ang + VIEW.rot), m.px); if (!img) return;
+  const W = m.span * m.S, up = ELEV_COS * m.S, ea = k * k; // falls slowly first, then fast
+  at(x, y, 0);
+  const g = ctx.globalAlpha; ctx.save(); ctx.globalAlpha = g * a;
+  ctx.translate(x, y); ctx.rotate(side * ea * 1.45); ctx.scale(1, 1 - ea * 0.15);
+  ctx.drawImage(img, -W / 2, -up - W / 2, W, W);
+  ctx.restore(); ctx.globalAlpha = g;
+}
+export function drawFallenTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number) {
+  const m = MODELS[key]; if (!m || !m.inf) return;
+  const img = frame(key + '_top', owner, 6, 0, m.px); if (!img) return;
+  const W = m.span * m.S, g = ctx.globalAlpha;
+  ctx.save(); ctx.globalAlpha = g * a; ctx.translate(x, y); ctx.rotate(ang);
+  ctx.translate(0, side * k * 0.6 * m.S); ctx.scale(1 - 0.15 * k, 1 + 0.5 * k); // lying flat: longer across the way he fell
+  ctx.drawImage(img, -W / 2, -W / 2, W, W);
+  ctx.restore(); ctx.globalAlpha = g;
+}
+
 function blit(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x: number, y: number, W: number, flash?: number) {
   ctx.drawImage(img, x, y, W, W);
   if (flash && flash > 0.05) { // hit flash: the same frame added on top, brightening it

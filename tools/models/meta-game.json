@@ -1,8 +1,8 @@
 {
 "tank": {
-"S": 4.3,
+"S": 6.45,
 "span": 11.44,
-"px": 79,
+"px": 118,
 "tur": true,
 "pivot": [
 -0.45,
@@ -11,9 +11,9 @@
 "inf": false
 },
 "apc": {
-"S": 4.3,
+"S": 6.45,
 "span": 9.28,
-"px": 64,
+"px": 96,
 "tur": true,
 "pivot": [
 1.55,
@@ -22,9 +22,9 @@
 "inf": false
 },
 "scout": {
-"S": 4.3,
+"S": 6.45,
 "span": 6.08,
-"px": 42,
+"px": 63,
 "tur": true,
 "pivot": [
 -0.75,
@@ -33,9 +33,9 @@
 "inf": false
 },
 "artillery": {
-"S": 4.3,
+"S": 6.45,
 "span": 14.3,
-"px": 98,
+"px": 148,
 "tur": true,
 "pivot": [
 -1.35,
@@ -44,9 +44,9 @@
 "inf": false
 },
 "warden": {
-"S": 4.3,
+"S": 6.45,
 "span": 18.25,
-"px": 126,
+"px": 188,
 "tur": true,
 "pivot": [
 0.4,
@@ -55,9 +55,9 @@
 "inf": false
 },
 "gunship": {
-"S": 4.3,
+"S": 6.45,
 "span": 12.25,
-"px": 84,
+"px": 126,
 "tur": true,
 "pivot": [
 2.15,
@@ -66,9 +66,9 @@
 "inf": false
 },
 "carrier": {
-"S": 4.3,
+"S": 6.45,
 "span": 32.74,
-"px": 225,
+"px": 320,
 "tur": true,
 "pivot": [
 8.2,
@@ -121,9 +121,9 @@
 "inf": true
 },
 "hq": {
-"S": 3.373,
+"S": 4.693,
 "span": 56.41,
-"px": 256,
+"px": 320,
 "tur": true,
 "pivot": [
 0.6,
@@ -132,9 +132,9 @@
 "inf": false
 },
 "barracks": {
-"S": 3.227,
+"S": 4.547,
 "span": 21.19,
-"px": 109,
+"px": 154,
 "tur": false,
 "pivot": [
 0,
@@ -143,9 +143,9 @@
 "inf": false
 },
 "garage": {
-"S": 2.362,
+"S": 3.865,
 "span": 29.29,
-"px": 111,
+"px": 181,
 "tur": false,
 "pivot": [
 0,
@@ -154,9 +154,9 @@
 "inf": false
 },
 "pad": {
-"S": 3.729,
+"S": 5.22,
 "span": 17.69,
-"px": 106,
+"px": 148,
 "tur": false,
 "pivot": [
 0,
@@ -165,9 +165,9 @@
 "inf": false
 },
 "airpad": {
-"S": 2.94,
+"S": 4.142,
 "span": 24.84,
-"px": 117,
+"px": 165,
 "tur": false,
 "pivot": [
 0,
@@ -176,9 +176,9 @@
 "inf": false
 },
 "turret": {
-"S": 5.28,
+"S": 7.333,
 "span": 13.81,
-"px": 117,
+"px": 162,
 "tur": true,
 "pivot": [
 0,
@@ -187,9 +187,9 @@
 "inf": false
 },
 "outpost": {
-"S": 5.134,
+"S": 7.13,
 "span": 24.85,
-"px": 204,
+"px": 284,
 "tur": true,
 "pivot": [
 0,
