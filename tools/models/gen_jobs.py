@@ -1,12 +1,13 @@
 import json, math
 M = json.load(open('measure.json'))
-R = {'scout':11,'apc':15,'rifle':12,'rocket':12,'tank':16,'gunship':15,'engineer':10,'sniper':11,'artillery':16,'warden':26,'carrier':34,
-     'hq':46,'outpost':36,'pad':20,'barracks':22,'garage':22,'airpad':22,'turret':18}
+# game radius per key (keep in step with UNITS / BLDS radius in src/data.ts): buildings are fitted to it
+R = {'scout':15,'apc':21,'rifle':12,'rocket':12,'tank':22,'gunship':21,'engineer':10,'sniper':11,'artillery':22,'warden':36,'carrier':48,
+     'hq':64,'outpost':50,'pad':28,'barracks':31,'garage':36,'airpad':31,'turret':25}
 VEH = ['tank','apc','scout','artillery','warden','gunship','carrier']
 INF = ['rifle','rocket','engineer','sniper']
 BLD = ['hq','barracks','garage','pad','airpad','turret','outpost']
 AIR = {'gunship','carrier'}
-S_VEH, S_INF = 4.3, 10.0
+S_VEH, S_INF = 6.45, 10.0  # game px per metre; infantry drawn larger than true scale so soldiers stay readable
 POSES = [('walk', i / 6) for i in range(6)] + [('idle', 0), ('aim', 0), ('fire', 0)]
 meta, jobs = {}, {}
 for k in VEH + INF + BLD:
@@ -22,7 +23,7 @@ for k in VEH + INF + BLD:
     half = max(rh, 0.5 * rh + 0.866 * max(h - 1, 0) , 0.5 * rh + 0.866) * 1.06
     span = round(2 * half, 2)
     world = span * S
-    px = int(min(256, max(40, round(world * 1.6))))
+    px = int(min(320, max(40, round(world * 1.6))))
     tur = m['turretMeshes'] > 0 and k not in INF
     meta[k] = dict(S=round(S, 3), span=span, px=px, tur=tur, pivot=[round(m['pivot'][0], 3), round(m['pivot'][2], 3)], inf=k in INF)
     J = []; base = dict(w=px * 2, h=px * 2, elev=30, az=45, span=span, noShadow=True)

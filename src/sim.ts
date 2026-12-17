@@ -43,6 +43,7 @@ export interface Ent {
   dcd: number; // carrier: ticks until its drones fire again
   laser: number; // mast: laser level (0 = none, 1-3); wrecked when the mast is neutralised
   gen: number; upGen: number; // mast: generator upgrades bought (0-2; Level = gen + 1), 1 while the upgrade in progress is the generator
+  men: number; // squads: soldiers still standing (UNITS[kind].men at full strength); the squad's health can't heal past men / full
   stillT: number; revealT: number; lx: number; ly: number; // sniper: ticks it has kept still, ticks it stays given away after a shot
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
@@ -83,7 +84,7 @@ export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towe
 export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
     | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd' | 'bunker' | 'garrison';
-  owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string;
+  owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string; id?: number;
 }
 
 // Unit vectors for slot rings (no trig in the sim).
@@ -168,11 +169,11 @@ export class World {
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
       this.players[i].hq = hq.id;
       const toCentre = map.w / 2 - s.x > 0 ? 1 : -1; // starts sit left or right of centre on every map
-      hq.rallyX = s.x + toCentre * 180; hq.rallyY = s.y;
+      hq.rallyX = s.x + toCentre * 240; hq.rallyY = s.y; // clear of the building ring (slots at 150)
       // starting army: two rifle squads and a scout
-      this.spawnUnit('rifle', i, s.x + toCentre * 140, s.y - 30);
-      this.spawnUnit('rifle', i, s.x + toCentre * 140, s.y + 30);
-      this.spawnUnit('scout', i, s.x + toCentre * 170, s.y);
+      this.spawnUnit('rifle', i, s.x + toCentre * 230, s.y - 30);
+      this.spawnUnit('rifle', i, s.x + toCentre * 230, s.y + 30);
+      this.spawnUnit('scout', i, s.x + toCentre * 265, s.y);
       this.players[i].pop = UNITS.rifle.pop * 2 + UNITS.scout.pop;
     }
     for (const t of map.towers) { const e = this.newEnt('tower', 'tower', -1, t.x, t.y, 1, 30); e.value = t.value; }
@@ -186,7 +187,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, stillT: 0, revealT: 0, lx: x, ly: y,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -197,6 +198,7 @@ export class World {
     const d = UNITS[kind];
     const p = d.cls === 'air' ? { x, y } : this.grid.nearestOpen(x, y);
     const e = this.newEnt('unit', kind, owner, p.x, p.y, d.hp, d.radius);
+    e.men = d.men || 1;
     e.fx = this.map.w / 2 > x ? 1 : -1;
     return e;
   }
@@ -222,7 +224,7 @@ export class World {
 
   slotPos(base: Ent, i: number) {
     const ring = base.kind === 'hq' ? RING6 : RING3;
-    const r = base.kind === 'hq' ? 112 : 84;
+    const r = base.kind === 'hq' ? 150 : 112; // ring sized so units and tanks still pass between the buildings
     const fy = base.y > this.map.h / 2 ? -1 : 1; // mirror the ring on the lower half so every corner gets the same layout
     return { x: base.x + ring[i][0] * r, y: base.y + ring[i][1] * r * fy };
   }
@@ -318,7 +320,7 @@ export class World {
         if (!near) return;
         pl.supply -= d.s;
         const b = this.spawnBld('outpost', cmd.player, s.x, s.y, 0, -1, false);
-        b.rallyX = s.x + (this.map.w / 2 > s.x ? 120 : -120); b.rallyY = s.y;
+        b.rallyX = s.x + (this.map.w / 2 > s.x ? 130 : -130); b.rallyY = s.y;
         s.taken = b.id;
         break;
       }
@@ -429,6 +431,17 @@ export class World {
     return n;
   }
 
+  // squads: one soldier falls each time health drops past another 1/men of the full; the dead stay dead
+  squadLoss(e: Ent) {
+    const full = e.type === 'unit' ? UNITS[e.kind].men || 1 : 1;
+    while (e.men > 1 && e.hp <= e.maxHp * (e.men - 1) / full) e.men--;
+  }
+  // most health a thing can be healed to: a squad that lost soldiers only heals up to the share the survivors carry
+  hpCap(e: Ent) {
+    const full = e.type === 'unit' ? UNITS[e.kind].men || 1 : 1;
+    return e.men < full ? e.maxHp * e.men / full : e.maxHp;
+  }
+
   // ranks: Private 0, Sergeant 1, Major 2, General 3 (bonuses in RANKS, applied in damageFrom, hurt and stepToward)
   setRank(u: Ent, rank: number) {
     const r = Math.min(3, rank);
@@ -478,11 +491,11 @@ export class World {
       this.splash(u, best.x, best.y, 60, 65, false);
     } else if (a.kind === 'heal') {
       let best: Ent | null = null, bd = 180 * 180;
-      for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && e.owner === u.owner && e.hp < e.maxHp && e.built) {
+      for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && e.owner === u.owner && e.hp < this.hpCap(e) && e.built) {
         const dd = dist2(u, e); if (dd < bd) { bd = dd; best = e; }
       }
       if (!best) return;
-      best.hp = Math.min(best.maxHp, best.hp + 160);
+      best.hp = Math.min(this.hpCap(best), best.hp + 160);
       this.events.push({ t: 'heal', owner: u.owner, x: best.x, y: best.y });
     } else {
       u.buffT = sec(a.dur);
@@ -501,6 +514,7 @@ export class World {
   damageFrom(u: Ent, t: Ent) {
     const d = UNITS[u.kind];
     let dmg = d.dmg * (1 + u.vet * RANKS.bonus);
+    if (d.men && u.men < d.men) dmg = dmg * u.men / d.men; // fewer soldiers, fewer guns
     if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
     if (u.buffT > 0 && d.ability.kind === 'aimed') dmg *= SNIPER.aimedMul;
     if (t.type === 'unit') {
@@ -521,6 +535,7 @@ export class World {
     if (t.hp <= 0) return;
     const dealt = Math.min(dmg, t.hp);
     t.hp -= dmg;
+    this.squadLoss(t);
     t.hitT = this.tick;
     if (byOwner >= 0) t.lastBy = byOwner;
     if (by && by.type === 'unit' && byOwner >= 0) {
@@ -614,12 +629,12 @@ export class World {
     }
     if (e.type === 'unit' && e.cargo.length) { // an APC goes: passengers bail out hurt, or go with it if their side is out
       const ps = e.cargo; e.cargo = [];
-      if (died && this.players[e.owner]?.alive) { this.dropOff(e, ps); for (const p of ps) p.hp = Math.max(1, p.hp - p.maxHp * APC.ejectDmg); }
+      if (died && this.players[e.owner]?.alive) { this.dropOff(e, ps); for (const p of ps) { p.hp = Math.max(1, p.hp - p.maxHp * APC.ejectDmg); this.squadLoss(p); } }
       else for (const p of ps) this.removeEnt(p, died);
     }
     if (e.type === 'unit') {
       const pl = this.players[e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
-      if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls });
+      if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls, id: e.id });
     }
     if (e.type === 'bld' && e.kind === 'bunker') for (const u of this.occupants(e)) this.leaveBunker(u, died); // thrown out (hurt if it was destroyed)
     if (e.type === 'bld') {
@@ -712,7 +727,7 @@ export class World {
     const out = this.grid.nearestOpen(cx + dx * (br + u.radius + 8), cy + dy * (br + u.radius + 8));
     u.gar = 0; u.slot = -1; u.x = out.x; u.y = out.y; u.lx = u.x; u.ly = u.y;
     u.maxHp /= BUNKER.hpMul; u.hp /= BUNKER.hpMul;
-    if (hurt && u.hp > 0) u.hp = Math.max(1, u.hp - u.maxHp * BUNKER.ejectDmg);
+    if (hurt && u.hp > 0) { u.hp = Math.max(1, u.hp - u.maxHp * BUNKER.ejectDmg); this.squadLoss(u); }
     u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.path = []; u.anchorX = u.x; u.anchorY = u.y;
   }
   emptyBunker(b: Ent) {
@@ -767,7 +782,7 @@ export class World {
     }
     b.queue = []; b.prodT = 0; b.upProg = 0; b.sellT = 0; b.breachBy = -1;
     b.owner = p; b.lastBy = -1;
-    if (b.slots.length) { b.rallyX = b.x + (this.map.w / 2 > b.x ? 160 : -160); b.rallyY = b.y; }
+    if (b.slots.length) { const r = b.kind === 'hq' ? 240 : 130; b.rallyX = b.x + (this.map.w / 2 > b.x ? r : -r); b.rallyY = b.y; }
     for (const sid of b.slots) { const s = this.get(sid); if (s && s.owner === prev) this.takeBld(s, p, true); } // a base comes with what is built on it
     if (child) return;
     const v = b.kind === 'hq' ? 1000 : BLDS[b.kind].s + BLDS[b.kind].p;
@@ -849,7 +864,7 @@ export class World {
         if (b.prodT >= this.trainTicks(b, b.queue[0])) {
           const kind = b.queue.shift()!; b.prodT = 0;
           const base = this.get(b.base) || b;
-          const u = this.spawnUnit(kind, b.owner, b.x + (base.rallyX > b.x ? 30 : -30), b.y + 10);
+          const u = this.spawnUnit(kind, b.owner, b.x + (base.rallyX > b.x ? b.radius + 8 : -b.radius - 8), b.y + 10);
           if (b.lvl >= 3) { u.vet = FACTORY.vetRank; u.kills = RULES.vetKills[FACTORY.vetRank - 1]; }
                     const spot = this.formation([u], base.rallyX, base.rallyY)[0];
           u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
@@ -887,7 +902,7 @@ export class World {
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
 
       if (d.heal && this.tick % 10 === 0) {
-        for (const o of units) if (o.owner === u.owner && o !== u && o.hp < o.maxHp && dist2(o, u) < 130 * 130) o.hp = Math.min(o.maxHp, o.hp + d.heal / 2);
+        for (const o of units) if (o.owner === u.owner && o !== u && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
         for (const o of blds) if (o.owner === u.owner && o.built && o.hp < o.maxHp && dist2(o, u) < 150 * 150) o.hp = Math.min(o.maxHp, o.hp + d.heal / 2);
       }
 
@@ -1034,8 +1049,8 @@ export class World {
   economy(towers: Ent[]) {
     const totalMast = towers.reduce((a, t) => a + t.value, 0) || 1;
     for (const e of this.ents.values()) { // rank healing: Major slow, General fast
-      if (e.type !== 'unit' || e.vet < 2 || e.hp <= 0 || e.hp >= e.maxHp) continue;
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * RANKS.heal[e.vet]);
+      if (e.type !== 'unit' || e.vet < 2 || e.hp <= 0 || e.hp >= this.hpCap(e)) continue;
+      e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * RANKS.heal[e.vet]);
     }
     for (const e of this.ents.values()) {
       if (e.type === 'unit' && e.kind === 'carrier' && e.hp > 0 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * CARRIER.heal); // drones patch it up
@@ -1375,9 +1390,9 @@ export class World {
           if ((t - z.start) % 10 === 0) {
             const share = STRIKE.repairShare / Math.max(1, (z.end - z.start) / 10);
             for (const e of this.ents.values()) {
-              if ((e.type !== 'unit' && e.type !== 'bld') || e.owner !== z.owner || e.hp <= 0 || !e.built || e.hp >= e.maxHp) continue;
+              if ((e.type !== 'unit' && e.type !== 'bld') || e.owner !== z.owner || e.hp <= 0 || !e.built || e.hp >= this.hpCap(e)) continue;
               const rr = z.r + e.radius;
-              if (dist2(e, z) <= rr * rr) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * share); if (z.n++ % 4 === 0) this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y }); }
+              if (dist2(e, z) <= rr * rr) { e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * share); if (z.n++ % 4 === 0) this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y }); }
             }
           }
           break;
@@ -1393,7 +1408,7 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar);
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men);
       for (const p of e.cargo) { mix(p.id); mix(p.hp); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }

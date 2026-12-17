@@ -69,11 +69,11 @@ export function tickView(dt: number) {
   VIEW.turning = VIEW.rot !== before;
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
-export const BLD_H: Record<string, number> = { hq: 34, outpost: 22, barracks: 26, garage: 22, pad: 12, airpad: 5, turret: 14, bunker: 11 };
+export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15 };
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
-  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 70 : c === 'air' ? 46 : c === 'inf' ? 6 : e.kind === 'warden' ? 12 : e.kind === 'scout' ? 7 : 9; }
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : e.kind === 'warden' ? 17 : e.kind === 'scout' ? 10 : 13; }
   if (e.type === 'tower') return 30;
   return 0;
 }

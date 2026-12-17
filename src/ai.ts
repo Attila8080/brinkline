@@ -175,7 +175,7 @@ export class AI {
       if (beaten) {
         this.attacking = false; this.attackAt = Math.min(this.prof.waveMax, this.attackAt + this.prof.grow);
         this.nextWave = w.tick + sec(this.prof.pause);
-        if (army.length) out.push({ t: 'move', ids: army.map(u => u.id), x: hq.x + (w.map.w / 2 > hq.x ? 160 : -160), y: hq.y }); // fall back home
+        if (army.length) out.push({ t: 'move', ids: army.map(u => u.id), x: hq.x + (w.map.w / 2 > hq.x ? 240 : -240), y: hq.y }); // fall back home (in front of the building ring)
       }
       else {
         // target: closest enemy tower, else enemy HQ
@@ -208,7 +208,7 @@ export class AI {
     const fighting = army.filter(u => enemies.some(e => dd(e, u) < 350 * 350));
     // 1. patch up an army that is hurting in a fight
     if (ready('repair') && fighting.length >= 3) {
-      const hurt = fighting.filter(u => u.hp < u.maxHp * 0.6);
+      const hurt = fighting.filter(u => u.hp < w.hpCap(u) * 0.6); // a squad that lost soldiers can only heal back to what the survivors carry
       if (hurt.length >= Math.max(3, fighting.length * 0.4)) { const c = centre(hurt); if (cast('repair', c.x, c.y)) return; }
     }
     if (ready('repair') && hq.hp < hq.maxHp * 0.5 && enemies.some(e => dd(e, hq) < 400 * 400)) { if (cast('repair', hq.x, hq.y)) return; }
