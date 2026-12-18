@@ -6,6 +6,7 @@
 // open connections and is gone the moment a player disconnects.
 
 import { CODE_ALPHABET, cleanName, validCode } from './room';
+import { verifyCreate, verifyGet, b64u } from './passkey';
 import { initFourway, view as fwView, slotOf, pidOf, rate, slotName, SLOTS, ADMIN_SLOT } from './fourway';
 
 export const FC_LEN = 6;           // friend code letters, shown as ABC-DEF
@@ -21,7 +22,7 @@ const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
 export type Status = 'menu' | 'lobby' | 'match';
-export interface Att { pid: string; st: Status; open: boolean; pair?: string; pairExp?: number; dev?: string }
+export interface Att { pid: string; st: Status; open: boolean; pair?: string; pairExp?: number; dev?: string; chal?: string }
 export interface HubConn {
   raw: unknown;                       // the underlying socket, to tell connections apart
   send(s: string): void;
@@ -61,6 +62,8 @@ export function initSchema(sql: Sql) {
   // extra signed-in devices: each has its own key (hash only); the backup code stays in players.khash
   sql('CREATE TABLE IF NOT EXISTS devices(khash TEXT PRIMARY KEY, pid TEXT NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS linkcodes(code TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+  // passkeys: credential id -> player, with the public key (JWK) and its algorithm
+  sql('CREATE TABLE IF NOT EXISTS passkeys(cid TEXT PRIMARY KEY, pid TEXT NOT NULL, jwk TEXT NOT NULL, alg INTEGER NOT NULL, created INTEGER NOT NULL)');
   initFourway(sql);
 }
 
@@ -71,7 +74,8 @@ export class Hub {
   buckets = new WeakMap<object, { tokens: number; last: number }>();
   gone = new Set<unknown>();              // sockets closing right now
   asks = new Map<string, number>();       // "asker:host" -> when they asked to join
-  fwAdmin = '';                           // friend code of the 4-way admin (Attila), from the relay's settings
+  fwAdmin = '';
+  origins: string[] = [];                 // pages allowed to use passkeys (the relay's allowed origins)                           // friend code of the 4-way admin (Attila), from the relay's settings
 
   constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) {}
 
@@ -289,6 +293,36 @@ export class Hub {
         }
         this.pushFw(me.id); break;
       }
+      case 'pkchal': { // start saving or using a passkey: a fresh challenge, kept on this connection
+        const b = new Uint8Array(32); crypto.getRandomValues(b);
+        const chal = b64u.enc(b);
+        c.setAtt({ ...a, chal });
+        c.send(JSON.stringify({ k: 'pkchal', chal, uid: b64u.enc(new TextEncoder().encode(me.id)), name: me.name, code: me.code, mine: this.sql('SELECT cid FROM passkeys WHERE pid = ?', me.id).map((r: any) => r.cid) })); break;
+      }
+      case 'pkreg': case 'pklogin': {
+        const chal = a.chal; c.setAtt({ ...a, chal: undefined }); // one use
+        if (!chal || !d.cred || typeof d.cred !== 'object') { err('Passkey: start again'); break; }
+        try {
+          if (d.k === 'pkreg') {
+            const r = await verifyCreate(d.cred, chal, this.origins);
+            if (this.sql('SELECT COUNT(*) AS n FROM passkeys WHERE pid = ?', me.id)[0].n >= 10) { err('Too many passkeys on this account'); break; }
+            this.sql('INSERT OR REPLACE INTO passkeys(cid, pid, jwk, alg, created) VALUES (?, ?, ?, ?, ?)', r.cid, me.id, r.jwk, r.alg, Math.floor(now / 864e5));
+            c.send(JSON.stringify({ k: 'pksaved' }));
+          } else {
+            const row = this.sql('SELECT pid, jwk, alg FROM passkeys WHERE cid = ?', String(d.cred.id || ''))[0];
+            if (!row) { err('That passkey is not known: it may have been made for an account that was deleted'); break; }
+            await verifyGet(d.cred, row, chal, this.origins);
+            if (row.pid === me.id) { c.send(JSON.stringify({ k: 'pkin', same: true })); break; }
+            // sign this browser in to the passkey's account, the same way as a sign-in code
+            this.sql('DELETE FROM linkcodes WHERE exp < ?', now);
+            let link = randomLetters(FC_LEN);
+            while (this.sql('SELECT code FROM linkcodes WHERE code = ?', link).length) link = randomLetters(FC_LEN);
+            this.sql('INSERT INTO linkcodes(code, pid, exp) VALUES (?, ?, ?)', link, row.pid, now + 60e3);
+            c.send(JSON.stringify({ k: 'pkin', link, name: this.player(row.pid)?.name || '' }));
+          }
+        } catch (e) { err('Passkey check failed: ' + String((e as Error).message || e).slice(0, 60)); }
+        break;
+      }
       case 'fwcancel': { // take back my own waiting claim
         this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
         for (const ad of this.fwAdmins()) this.pushFw(ad);
@@ -333,6 +367,7 @@ export class Hub {
         this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
         this.sql('DELETE FROM devices WHERE pid = ?', me.id);
         this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
+        this.sql('DELETE FROM passkeys WHERE pid = ?', me.id);
         this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', me.id);
         this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
         this.sql('DELETE FROM players WHERE id = ?', me.id);

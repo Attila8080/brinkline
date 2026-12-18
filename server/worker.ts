@@ -112,6 +112,7 @@ export class FriendsDO {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.hub = new Hub(sql, () => ctx.getWebSockets().map((ws: any) => this.wrap(ws)));
     this.hub.fwAdmin = String(env.FOURWAY_ADMIN || '').toUpperCase().replace(/[^A-Z]/g, '');
+    this.hub.origins = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   }
   wrap(ws: any): HubConn {
     return {

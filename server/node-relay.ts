@@ -28,6 +28,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
   const hubConns = new Map<any, HubConn>();
   const hub = new Hub(sql, () => [...hubConns.values()], opts.now);
   hub.fwAdmin = opts.fwAdmin ?? process.env.FOURWAY_ADMIN ?? '';
+  hub.origins = ['http://localhost:*', 'http://127.0.0.1:*'];
   fws.on('connection', ws => {
     let att: Att | null = null;
     const c: HubConn = { raw: ws, send: s => ws.send(s), close: (code, r) => ws.close(code, r), att: () => att, setAtt: a => { att = a; } };

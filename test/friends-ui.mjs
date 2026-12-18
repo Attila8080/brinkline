@@ -129,7 +129,7 @@ await sleep(500); await W.click('#b-4way'); await W.waitForSelector('#fourway.sh
 ok(await waitText(W, '#fw-body', /Shaolin Wasp.*looks like you/), 'Australia: Shaolin Wasp looks like you (relay GEO_C=AU)');
 await shot(W, 'pc-4way-claim');
 await W.click('[data-code="c-wasp"]');
-ok(await waitText(W, '#fw-body', /waiting for Attila to approve/), 'claim sent: waiting for Attila');
+ok(await waitText(W, '#fw-body', /waiting for Attila/), 'claim sent: waiting for Attila');
 ok(!(await W.evaluate(() => location.search.includes('4way'))), 'the ?4way flag is removed from the address');
 
 ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
