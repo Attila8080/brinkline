@@ -50,7 +50,8 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
       if (!room || room.closed) { Room.refuse(sock, 'No room with that code'); return; }
     }
     const r = room;
-    const id = r.join(sock, name, creating, hub.redeem(url.searchParams.get('t')));
+    const v = hub.redeem(url.searchParams.get('t'));
+    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '');
     if (id < 0) return;
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });

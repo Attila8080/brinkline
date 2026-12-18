@@ -61,7 +61,7 @@ ok(/Attila invites you/.test(await B.textContent('#in-title')), 'B gets the invi
 await shot(B, 'phone-invite');
 await B.tap('#b-in-yes');
 await B.waitForSelector('#lobby.show');
-ok(await waitText(A, '#lb-seats', /Bea ✓ friend/), 'A sees Bea in the room with the friend tick');
+ok(await waitText(A, '#lb-seats', /Bea [A-Z]{3}-[A-Z]{3} ✓ friend/), 'A sees Bea in the room with her friend code and the friend tick');
 await A.click('#b-iv-back').catch(() => {});
 await A.waitForSelector('#lobby.show');
 await shot(A, 'pc-lobby-tick');
@@ -84,6 +84,21 @@ await B.tap('#b-leave'); await B.waitForSelector('#online.show');
 await B.tap('#b-fr-me'); await B.waitForSelector('#me.show');
 await B.tap('#b-me-show');
 ok(/^[A-Z]{5} [A-Z]{5} [A-Z]{5} [A-Z]{5}$/.test(await B.textContent('#me-key')), 'backup code shows as 4 groups of 5');
+// sign in on another device: B makes a code, a fresh browser types it and becomes Bea
+await B.tap('#b-me-link');
+ok(await waitText(B, '#me-link', /Sign-in code: [A-Z]{3}-[A-Z]{3}/), 'B shows a sign-in code with a countdown');
+await shot(B, 'phone-signin-code');
+const linkCode = (await B.textContent('#me-link')).match(/([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
+const N = await page('N', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+await N.goto(withQ('')); await N.click('#b-press'); await N.evaluate(() => document.querySelector('#b-online').click());
+await N.fill('#on-name', 'Someone'); await N.press('#on-name', 'Enter'); await N.waitForSelector('#online.show');
+await sleep(500);
+await N.click('#b-fr-me'); await N.waitForSelector('#me.show');
+await N.click('#b-me-uselink'); await N.waitForSelector('#join.show');
+await N.keyboard.type(linkCode); await N.click('#b-join-go');
+ok(await waitText(N, '#me-note', /Signed in as Bea/), 'the new device is signed in as Bea');
+ok(await waitText(N, '#me-code', new RegExp(await B.textContent('#me-code'))), 'with Bea\'s friend code');
+await shot(N, 'pc-signed-in');
 await shot(B, 'phone-backup');
 
 ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));

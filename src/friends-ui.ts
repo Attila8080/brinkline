@@ -43,7 +43,9 @@ export class FriendsUi {
     $('#b-me-show').addEventListener('click', () => { this.showKey = !this.showKey; this.renderMe(); });
     $('#b-me-restore').addEventListener('click', () => on.openPicker('restore'));
     $('#b-me-code').addEventListener('click', () => this.fc.newCode());
-    $('#b-me-key').addEventListener('click', () => { if (this.confirm('key')) { this.fc.newBackup(); this.showKey = false; } this.renderMe(); });
+    $('#b-me-key').addEventListener('click', () => { if (this.confirm('key')) { this.fc.signOutOthers(); this.showKey = false; } this.renderMe(); });
+    $('#b-me-link').addEventListener('click', () => { this.fc.linkCode(); this.renderMe(); });
+    $('#b-me-uselink').addEventListener('click', () => on.openPicker('link'));
     $('#b-me-forget').addEventListener('click', () => { if (this.confirm('forget')) this.fc.forget(); this.renderMe(); });
     $('#b-me-back').addEventListener('click', () => on.host.show('#online'));
     // a shared link like ...?friend=ABCDEF sends that player a friend request once we are connected
@@ -66,6 +68,7 @@ export class FriendsUi {
 
   // what friends see about us, and invites that waited for the end of a match
   tick() {
+    if (this.fc.link) this.renderLink();
     const o = this.on, inMatch = !!o.match, inRoom = !!o.client && !!o.lobby && !inMatch;
     const open = inRoom && o.isHost && o.lobby!.slots.some(s => s.s === 'open');
     this.fc.setStatus(inMatch ? 'match' : inRoom ? 'lobby' : 'menu', open);
@@ -206,9 +209,15 @@ export class FriendsUi {
     $('#me-code').textContent = me ? fmtFc(me.code) : '…';
     $('#me-key').textContent = this.showKey ? fmtKey(this.fc.key()) : 'hidden';
     $('#b-me-show').textContent = this.showKey ? 'Hide backup code' : 'Show backup code';
-    $('#b-me-key').textContent = this.armed === 'key' ? 'Press again: the old backup code stops working' : 'New backup code';
+    $('#b-me-key').textContent = this.armed === 'key' ? 'Press again: other devices and the old backup code stop working' : 'Sign out other devices';
+    this.renderLink();
     $('#b-me-forget').textContent = this.armed === 'forget' ? 'Press again: delete my code and friends list' : 'Forget me';
     this.on.host.refocus();
+  }
+
+  renderLink() {
+    const l = this.fc.link, left = l ? Math.ceil((l.exp - Date.now()) / 1000) : 0;
+    $('#me-link').textContent = l && left > 0 ? `Sign-in code: ${fmtFc(l.code)} · type it on the other device within ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
   }
 
   share() {

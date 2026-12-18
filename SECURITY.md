@@ -46,6 +46,10 @@ Reviewed 2026-12-09 for v0.3.
 ## Known limits
 - Lockstep games give every browser the full game state, so a modified browser could reveal the whole map.
   This is true of most RTS games; the fix later is reports, replays and accounts that can be banned.
-- Names are not verified until accounts exist (friend codes from the friends hub already show a verified tick).
+- Accounts (December 2026): every player has a Brinkline account (name, friend code, friends) keyed by a secret
+  kept in their browser; the server stores only a hash. Another device signs in with a one-use 6-letter code
+  (5 minutes) from a signed-in device; "Sign out other devices" cancels every other device's key and the old
+  backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
+  else is marked "(guest)". Names are not unique, so the friend code is what tells two players apart.
 - The connection limits live in each Cloudflare server's memory, so a determined attacker with many addresses
   can still spend the daily allowance.

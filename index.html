@@ -417,12 +417,15 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <h2>Your friend code <span id="me-code" class="bigcode"></span></h2>
   <p class="sub">Friends add you with this code. It is safe to share.</p>
   <p class="sub">Backup code: <b id="me-key">hidden</b></p>
-  <p class="fine">The backup code is your key. Enter it on another device, or after clearing your browser, to keep your friend code and friends. Anyone who has it can play as you, so keep it private.</p>
+  <p class="fine">This is your Brinkline account: your name, friend code and friends. To use it on another device, press Sign in on another device here and type the code there. The backup code also works, even after clearing your browser. Anyone who has it can play as you, so keep it private.</p>
+  <p class="sub" id="me-link"></p>
   <div class="mbs">
+    <button class="mb" id="b-me-link">Sign in on another device</button>
+    <button class="mb" id="b-me-uselink">Sign in with a code</button>
     <button class="mb" id="b-me-show">Show backup code</button>
     <button class="mb" id="b-me-restore">Use a backup code</button>
     <button class="mb" id="b-me-code">New friend code</button>
-    <button class="mb" id="b-me-key">New backup code</button>
+    <button class="mb" id="b-me-key">Sign out other devices</button>
     <button class="mb" id="b-me-forget">Forget me</button>
     <button class="mb" id="b-me-back">Back</button>
   </div>

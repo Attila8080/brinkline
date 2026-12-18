@@ -32,11 +32,12 @@ export default {
     if (url.pathname === '/friends') return hubStub(env).fetch(new Request('https://hub/friends', { headers: req.headers }));
 
     if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) return refuseSocket('A new version of the game is out: please reload the page');
-    const name = url.searchParams.get('name') || '';
     // a friends-hub ticket proves the player's friend code (shown as a tick to their friends)
     const t = url.searchParams.get('t');
-    let fc = '';
-    if (t) { try { fc = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).text(); } catch { fc = ''; } }
+    let fc = '', name = url.searchParams.get('name') || '';
+    if (t) {
+      try { const v = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json() as any; if (v && typeof v.fc === 'string') { fc = v.fc; name = String(v.name || name); } } catch { fc = ''; }
+    }
     if (url.searchParams.get('create') === '1') {
       if (!creates.allow(ip)) return refuseSocket('Too many new rooms: wait a minute');
       for (let i = 0; i < 8; i++) {
@@ -116,7 +117,7 @@ export class FriendsDO {
   }
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === '/ticket') return new Response(this.hub.redeem(url.searchParams.get('t')));
+    if (url.pathname === '/ticket') return Response.json(this.hub.redeem(url.searchParams.get('t')));
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];
     this.ctx.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client } as any);

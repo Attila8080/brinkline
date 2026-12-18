@@ -30,10 +30,10 @@ export class OnlineUi {
   armedKick = -1; armedAt = 0;
   welcomed = false;
   friends: FriendsUi | null = null;
-  pick: 'room' | 'friend' | 'restore' = 'room'; // what the letter picker is for
+  pick: 'room' | 'friend' | 'restore' | 'link' = 'room'; // what the letter picker is for
   pickBack = '#online';
 
-  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' ? FC_LEN : KEY_LEN; }
+  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' || this.pick === 'link' ? FC_LEN : KEY_LEN; }
 
   constructor(public host: UiHost) {
     const url = relayUrl(location.search);
@@ -94,11 +94,11 @@ export class OnlineUi {
   // one letter picker for room codes (5), friend codes (6) and backup codes (20)
   openPicker(kind: OnlineUi['pick'], code = '') {
     this.pick = kind;
-    this.pickBack = kind === 'restore' ? '#me' : '#online';
+    this.pickBack = kind === 'restore' || kind === 'link' ? '#me' : '#online';
     this.code = cleanCode(code).slice(0, this.pickLen);
-    $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : 'Use a backup code';
-    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
-    $('#b-join-go').textContent = kind === 'room' ? 'Join' : kind === 'friend' ? 'Send request' : 'Restore';
+    $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : kind === 'link' ? 'Sign in with a code' : 'Use a backup code';
+    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
+    $('#b-join-go').textContent = kind === 'room' ? 'Join' : kind === 'friend' ? 'Send request' : kind === 'link' ? 'Sign in' : 'Restore';
     const boxes = $('#code-boxes'); boxes.innerHTML = ''; boxes.classList.toggle('long', this.pickLen > 6);
     for (let i = 0; i < this.pickLen; i++) boxes.appendChild(document.createElement('i'));
     this.renderCode(); $('#join-err').textContent = '';
@@ -117,6 +117,7 @@ export class OnlineUi {
       if (f.fc.add(this.code)) { f.note(`Friend request sent to ${fmtFc(this.code)}`); this.host.show('#online'); }
       else $('#join-err').textContent = 'Not connected to the friends list right now: try again in a moment';
     } else if (this.pick === 'restore' && f) { f.fc.restore(this.code); f.note('Restoring…'); this.host.show('#me'); }
+    else if (this.pick === 'link' && f) { f.fc.useLink(this.code); f.note('Signing in…'); this.host.show('#me'); }
   }
   // B / Escape on the online screens; true when handled here
   back(): boolean {
@@ -267,7 +268,8 @@ export class OnlineUi {
       const hint = document.createElement('em');
       if (s.s === 'human') {
         const friend = s.peer !== c.you && !!this.friends?.fc.isFriend(c.peerFc.get(s.peer));
-        label.textContent = s.name + (s.peer === c.you ? ' (you)' : '') + (friend ? ' ✓ friend' : '') + (s.peer === c.host ? ' · host' : '');
+        const fc = c.peerFc.get(s.peer); // set only when the friends hub vouched for this player
+        label.textContent = s.name + (fc ? ` ${fmtFc(fc)}` : ' (guest)') + (s.peer === c.you ? ' (you)' : '') + (friend ? ' ✓ friend' : '') + (s.peer === c.host ? ' · host' : '');
         hint.textContent = this.isHost && s.peer !== c.you ? (this.armedKick === i ? 'press again to remove' : 'remove?') : '';
       } else if (s.s === 'ai') { label.textContent = `AI (${s.level})`; hint.textContent = this.isHost ? 'change' : ''; }
       else if (s.s === 'open') { label.textContent = 'Open seat'; hint.textContent = this.isHost ? 'add AI' : 'waiting for a friend'; }

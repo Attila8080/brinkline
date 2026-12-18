@@ -52,7 +52,7 @@ export class FriendsClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring }));
+      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring, link: this.linking || undefined }));
       this.pinger = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000);
     };
     ws.onmessage = ev => { if (ev.data === 'pong') return; let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; } if (m && typeof m === 'object') this.handle(m); };
@@ -74,6 +74,7 @@ export class FriendsClient {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onNote('Restored: welcome back'); }
+        if (this.linking) { this.linking = null; this.prevKey = null; this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
       case 'st': { const f = this.friends.find(x => x.code === m.code); if (f) { f.st = m.st; f.open = !!m.open; } break; }
@@ -87,18 +88,25 @@ export class FriendsClient {
       case 'sent': this.onNote(`Sent to ${m.name}`); break;
       case 'err':
         this.lastErr = m.msg;
-        if (m.restore && this.restoring) { // unknown backup code: go back to our own key
-          this.restoring = null;
+        if ((m.restore && this.restoring) || (m.link && this.linking)) { // unknown code: go back to our own key
+          this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
         }
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
-      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote('New backup code made: the old one no longer works'); } break;
+      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
+      case 'linkcode': this.link = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
+      case 'linked': break;
+      case 'signedout': // another device signed this one out: start again as a new, empty player
+        this.store.del(KEY); this.me = null; this.friends = []; this.link = null;
+        this.onNote('You were signed out from another device'); break;
       case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onNote('Your friend code and friends list were deleted'); break;
     }
     this.onChange();
   }
   pendingKey: string | null = null;
+  linking: string | null = null;                         // sign-in code being used on this device
+  link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
 
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
   setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
@@ -115,6 +123,15 @@ export class FriendsClient {
   newCode() { this.send({ k: 'newcode' }); }
   newBackup() { const k = newKey(); this.pendingKey = k; this.send({ k: 'rekey', key: k }); }
   forget() { this.send({ k: 'forget' }); }
+  // sign in on another device: ask for a short code to type there
+  linkCode() { this.send({ k: 'linkcode' }); }
+  // sign this device in with a code from a signed-in device: a fresh key joins that player
+  useLink(code: string) {
+    if (code.length !== FC_LEN) return;
+    this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
+    this.me = null; this.friends = []; this.restart();
+  }
+  signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;
     this.prevKey = this.store.get(KEY); this.restoring = key; this.store.set(KEY, key);

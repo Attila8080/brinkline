@@ -12,6 +12,8 @@ export const KEY_LEN = 20;         // secret key letters (about 86 bits), also t
 export const HUB_MAX_MSG = 2048;
 export const INVITE_MS = 2 * 60 * 1000;
 export const TICKET_MS = 60 * 1000;
+export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts 5 minutes
+const LINK_PER_HOUR = 6;
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
 const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
 
@@ -54,6 +56,9 @@ export function initSchema(sql: Sql) {
   sql('CREATE TABLE IF NOT EXISTS links(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b))');
   sql('CREATE INDEX IF NOT EXISTS links_b ON links(b)');
   sql('CREATE TABLE IF NOT EXISTS tickets(t TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+  // extra signed-in devices: each has its own key (hash only); the backup code stays in players.khash
+  sql('CREATE TABLE IF NOT EXISTS devices(khash TEXT PRIMARY KEY, pid TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS linkcodes(code TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
 }
 
 interface Player { id: string; code: string; name: string }
@@ -214,10 +219,28 @@ export class Hub {
         this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
         c.send(JSON.stringify({ k: 'rekeyed' })); break;
       }
+      case 'linkcode': { // sign in on another device: a short one-use code, typed there within 5 minutes
+        if (this.limited('link:' + me.id, LINK_PER_HOUR, 3600e3)) { err('Too many sign-in codes: try again later'); break; }
+        this.sql('DELETE FROM linkcodes WHERE exp < ? OR pid = ?', now, me.id);
+        let code = randomLetters(FC_LEN);
+        while (this.sql('SELECT code FROM linkcodes WHERE code = ?', code).length) code = randomLetters(FC_LEN);
+        this.sql('INSERT INTO linkcodes(code, pid, exp) VALUES (?, ?, ?)', code, me.id, now + LINK_MS);
+        c.send(JSON.stringify({ k: 'linkcode', code, exp: now + LINK_MS })); break;
+      }
+      case 'signout': { // sign out every other device: their keys stop working, and this device gets a new key
+        if (!validKey(d.key)) break;
+        this.sql('DELETE FROM devices WHERE pid = ?', me.id);
+        this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
+        this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
+        for (const x of this.connsOf(me.id)) if (x.raw !== c.raw) { try { x.send(JSON.stringify({ k: 'signedout' })); } catch { /* gone */ } this.drop(x, 'Signed out from another device'); }
+        c.send(JSON.stringify({ k: 'rekeyed', signout: true })); break;
+      }
       case 'forget': {
         const others = this.related(me.id);
         this.sql('DELETE FROM links WHERE a = ? OR b = ?', me.id, me.id);
         this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
+        this.sql('DELETE FROM devices WHERE pid = ?', me.id);
+        this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
         this.sql('DELETE FROM players WHERE id = ?', me.id);
         for (const x of this.connsOf(me.id)) { x.setAtt(null); try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } this.drop(x, 'Forgotten'); }
         for (const o of others) this.pushList(o);
@@ -231,7 +254,19 @@ export class Hub {
     if (!validKey(d.key)) { this.drop(c, 'Bad key'); return; }
     const khash = await hashKey(d.key);
     let p = this.sql('SELECT id, code, name FROM players WHERE khash = ?', khash)[0] as Player | undefined;
+    if (!p) { const dv = this.sql('SELECT pid FROM devices WHERE khash = ?', khash)[0]; if (dv) p = this.player(dv.pid) || undefined; }
     const name = cleanName(d.name);
+    if (!p && typeof d.link === 'string') { // signing in with a code from another device: this new key joins that player
+      const now = this.now(), code = cleanFc(d.link);
+      const r = validFc(code) ? this.sql('SELECT pid, exp FROM linkcodes WHERE code = ?', code)[0] : null;
+      if (r) this.sql('DELETE FROM linkcodes WHERE code = ?', code);
+      const owner = r && r.exp >= now ? this.player(r.pid) : null;
+      if (!owner) { c.send(JSON.stringify({ k: 'err', msg: 'That sign-in code is wrong or has run out: make a new one', link: true })); this.drop(c, 'Unknown sign-in code'); return; }
+      this.sql('INSERT OR REPLACE INTO devices(khash, pid) VALUES (?, ?)', khash, owner.id);
+      p = owner;
+      c.send(JSON.stringify({ k: 'linked' }));
+      d.restore = true; // keep the account's name
+    }
     if (!p) {
       if (d.restore) { c.send(JSON.stringify({ k: 'err', msg: 'That backup code is not known', restore: true })); this.drop(c, 'Unknown backup code'); return; }
       p = { id: randomHex(12), code: this.newCode(), name };
@@ -266,12 +301,14 @@ export class Hub {
     this.pushList(a); this.pushList(b);
   }
 
-  // the relay swaps a one-use ticket for the player's friend code (the tick beside friends' names)
-  redeem(t: string | null): string {
-    if (!t || !/^[0-9a-f]{32}$/.test(t)) return '';
+  // the relay swaps a one-use ticket for the player's friend code and account name: in rooms the player
+  // then appears under that name with their code, and anyone without a ticket is marked as a guest
+  redeem(t: string | null): { fc: string; name: string } | null {
+    if (!t || !/^[0-9a-f]{32}$/.test(t)) return null;
     const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
     this.sql('DELETE FROM tickets WHERE t = ?', t);
-    if (!r || r.exp < this.now()) return '';
-    return this.player(r.pid)?.code || '';
+    if (!r || r.exp < this.now()) return null;
+    const p = this.player(r.pid);
+    return p ? { fc: p.code, name: p.name } : null;
   }
 }
