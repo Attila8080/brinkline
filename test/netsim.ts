@@ -48,17 +48,15 @@ async function runMatch(title: string, opts: { humans: number; ais: ('easy' | 'n
   for (const b of bots.slice(1)) seatPeer(lobby, { id: b.client.you, name: 'x' });
   for (const lvl of opts.ais) { const i = lobby.slots.findIndex(s => s.s === 'open'); lobby.slots[i] = { s: 'ai', level: lvl }; }
   applyPreset(lobby, opts.mode);
-  const cfg = buildMatch(lobby, 1234 + opts.humans * 7 + opts.ais.length, 5);
-  host.client.lock();
+  const cfg = buildMatch(lobby, 0, 5);
   host.client.send({ k: 'start', cfg });
-  // everyone starts on the start message (host immediately, others when it arrives)
+  // everyone, the host too, starts on the start message the relay sends back (with the relay's seed)
   const begin = (b: Bot, c: typeof cfg) => {
     b.match = new OnlineMatch(b.client, c, () => [0, 'ai']);
     b.brain = new AI(b.match.game.me, 'hard', 99 + b.match.game.me);
     for (const e of b.queue.splice(0)) b.match.handle(e);
   };
-  begin(host, cfg);
-  for (const b of bots.slice(1)) {
+  for (const b of bots) {
     const st = b.queue.findIndex(e => e.k === 'msg' && e.d.k === 'start');
     if (st >= 0) { const e = b.queue.splice(st, 1)[0] as any; begin(b, e.d.cfg); }
     else { await new Promise<void>(r => { const iv = setInterval(() => { const i = b.queue.findIndex(e => e.k === 'msg' && e.d.k === 'start'); if (i >= 0) { clearInterval(iv); const e = b.queue.splice(i, 1)[0] as any; begin(b, e.d.cfg); r(); } }, 5); }); }
@@ -72,6 +70,7 @@ async function runMatch(title: string, opts: { humans: number; ais: ('easy' | 'n
     const g = b.match!.game; let brainTick = -1;
     while (g.world.tick < opts.ticks && !g.over) {
       if (b.quitAt !== undefined && g.world.tick >= b.quitAt) { b.client.close(); b.done = true; return; }
+      if (b.match!.lost) { b.done = true; return; } // removed by the relay (out of sync)
       if (b.corruptAt !== undefined && g.world.tick === b.corruptAt) { g.world.players[g.me].supply += 1; b.corruptAt = undefined; }
       // the "human": the AI decides, orders go through game.issue -> network
       const steps = 1 + Math.floor(Math.random() * 3);
@@ -102,7 +101,44 @@ async function runMatch(title: string, opts: { humans: number; ais: ('easy' | 'n
   console.log(`  desync reports: ${desyncs.map(d => (d ? `tick ${d.tick} vs player ${d.player}` : 'none')).join(' | ')}`);
   for (const b of bots) b.client.close();
   await sleep(100);
-  return { same, desyncs, takeovers, dropTicks };
+  const seeds = bots.map(b => b.match!.cfg.seed);
+  console.log(`  seeds ${seeds.join('/')}  removed by relay: ${bots.map(b => b.match!.lost).join('/')}`);
+  return { same, desyncs, takeovers, dropTicks, seeds, lost: bots.map(b => b.match!.lost), live: live.length };
+}
+
+// Relay rules: old clients, bad or foreign start messages, messages the game never sends.
+async function relayChecks(): Promise<[string, boolean][]> {
+  const out: [string, boolean][] = [];
+  const raw = (q: string) => new Promise<{ ws: WebSocket; got: any[] }>(res => {
+    const ws = new WebSocket(`ws://localhost:${PORT}/ws?${q}`); const got: any[] = [];
+    ws.onmessage = ev => { const m = JSON.parse(String(ev.data)); got.push(m); if (m.k === 'welcome' || m.k === 'error') res({ ws, got }); };
+  });
+  const old = await raw('create=1&name=Old');
+  out.push(['old game version asked to reload', old.got[0].k === 'error' && /reload/.test(old.got[0].msg)]);
+  const h = await raw('create=1&name=H&v=2'), code = h.got[0].code, hid = h.got[0].you;
+  const g = await raw(`code=${code}&name=G&v=2`), gid = g.got[0].you;
+  await sleep(50);
+  const mk = (ai: string) => ({ delay: 5, mode: 'ffa', map: 'random', players: [{ pid: 0, name: 'H', peer: hid, team: 0, color: 0 }, { pid: 1, name: 'G', peer: gid, team: 1, color: 1 }, { pid: 2, name: 'AI', ai, team: 2, color: 2 }] });
+  g.ws.send(JSON.stringify({ k: 'start', cfg: mk('easy') }));      // a guest cannot start
+  g.ws.send(JSON.stringify({ k: 'lobby', l: { slots: [] } }));      // or speak for the lobby
+  g.ws.send(JSON.stringify({ k: 'chat', text: 'spam' }));           // unknown kinds go nowhere
+  h.ws.send(JSON.stringify({ k: 'start', cfg: mk('godmode') }));   // bad AI level refused
+  await sleep(100);
+  out.push(['guest start/lobby/unknown messages dropped', !h.got.some(m => m.k === 'm')]);
+  out.push(['bad start refused with a reason', h.got.some(m => m.k === 'nostart') && !g.got.some(m => m.k === 'm')]);
+  const evil = mk('hard'); (evil as any).seed = 42; (evil as any).extra = 'x'; evil.players[0].name = '<b>Hi</b>';
+  h.ws.send(JSON.stringify({ k: 'start', cfg: evil }));
+  await sleep(100);
+  const st = g.got.find(m => m.k === 'm' && m.d.k === 'start'), mine = h.got.find(m => m.k === 'm' && m.d.k === 'start');
+  out.push(['start: relay seed, unknown fields dropped, names cleaned, host gets it too', !!st && !!mine && st.d.cfg.seed !== 42 && st.d.cfg.seed === mine.d.cfg.seed && !('extra' in st.d.cfg) && st.d.cfg.players[0].name === 'bHib']);
+  const n = g.got.length;
+  h.ws.send(JSON.stringify({ k: 'lobby', l: { slots: [] } }));     // after the start only frames pass
+  h.ws.send(JSON.stringify({ k: 'f', t: 5, c: new Array(51).fill({ t: 'stop', ids: [] }) })); // too many orders
+  h.ws.send(JSON.stringify({ k: 'f', t: 5, c: [] }));
+  await sleep(100);
+  out.push(['after start: only valid frames pass', g.got.length === n + 1 && g.got[n].d.k === 'f']);
+  h.ws.close(); g.ws.close(); await sleep(50);
+  return out;
 }
 
 const relay = await startRelay(PORT, { msgRate: 100000 }); // tests run faster than real time
@@ -112,6 +148,7 @@ try {
   if (process.env.ONLY_DROP) { r = await runMatch('3 humans + 1 AI, one quits', { humans: 3, ais: ['easy'], mode: 'ffa', ticks: 1700, quit: { who: 2, at: 1500 } }); console.log(r.dropTicks); process.exit(0); }
   r = await runMatch('1v1 humans', { humans: 2, ais: [], mode: 'ffa', ticks: 3600 });
   results.push(['1v1 identical', r.same && r.desyncs.every(d => !d)]);
+  results.push(['relay picked one seed for everyone', r.seeds[0] !== 0 && r.seeds.every(x => x === r.seeds[0])]);
   r = await runMatch('4 humans FFA', { humans: 4, ais: [], mode: 'ffa', ticks: 4800, latency: [10, 120] });
   results.push(['4p FFA identical', r.same && r.desyncs.every(d => !d)]);
   r = await runMatch('2 humans + 2 AI, 2v2', { humans: 2, ais: ['normal', 'hard'], mode: '2v2', ticks: 6000 });
@@ -120,8 +157,11 @@ try {
   results.push(['drop: survivors identical', r.same && r.desyncs.every(d => !d)]);
   if (process.env.ONLY_DROP) { console.log(results); process.exit(0); }
   results.push(['drop: AI took over same tick everywhere', new Set(r.dropTicks).size === 1 && r.takeovers.every(t => t.split(',').length === 2)]);
-  r = await runMatch('desync detection', { humans: 3, ais: [], mode: 'ffa', ticks: 800, corrupt: { who: 1, at: 300 } });
-  results.push(['desync caught', r.desyncs.every(d => !!d)]);
+  r = await runMatch('desync: majority vote', { humans: 3, ais: [], mode: 'ffa', ticks: 800, corrupt: { who: 1, at: 300 } });
+  results.push(['desync: odd one out removed, AI took over', r.lost.join() === 'false,true,false' && r.live === 2 && r.same && new Set(r.dropTicks).size === 1 && r.takeovers.every(t => t === '1')]);
+  r = await runMatch('desync: 1v1, no majority', { humans: 2, ais: [], mode: 'ffa', ticks: 800, corrupt: { who: 1, at: 300 } });
+  results.push(['desync 1v1: caught, nobody removed', r.desyncs.every(d => !!d) && r.lost.every(x => !x)]);
+  for (const [k, v] of await relayChecks()) results.push([k, v]);
 } finally { relay.close(); }
 console.log('\n' + results.map(([k, v]) => `${v ? 'PASS' : 'FAIL'}  ${k}`).join('\n'));
 process.exit(results.every(([, v]) => v) ? 0 : 1);

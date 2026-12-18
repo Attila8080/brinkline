@@ -193,6 +193,10 @@ export class OnlineUi {
         if (e.d.k === 'lobby' && e.d.l && Array.isArray(e.d.l.slots)) { this.lobby = e.d.l; this.renderLobby(); }
         if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg);
         break;
+      case 'nostart':
+        this.renderLobby();
+        $('#lb-note').textContent = 'Could not start: ' + e.msg;
+        break;
       case 'error': {
         const was = this.welcomed;
         this.client = null; this.lobby = null;
@@ -294,11 +298,11 @@ export class OnlineUi {
   start() {
     const l = this.lobby, c = this.client;
     if (!l || !c || !this.isHost || canStart(l)) return;
-    const seed = (Math.floor(Math.random() * 0x7fffffff) | 1) >>> 0;
-    const cfg = buildMatch(l, seed, ONLINE_DELAY);
-    c.lock();
+    // the relay checks the settings, picks the random seed and starts the match on every screen, ours too
+    const cfg = { ...buildMatch(l, 0, ONLINE_DELAY), map: typeof l.map === 'string' ? l.map : 'random' };
     c.send({ k: 'start', cfg });
-    this.begin(cfg);
+    $<HTMLButtonElement>('#b-start').disabled = true;
+    $('#lb-note').textContent = 'Starting…';
   }
 
   begin(cfg: MatchCfg) {

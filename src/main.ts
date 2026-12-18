@@ -280,7 +280,7 @@ function hud() {
   if (match) {
     const s = g.session;
     if (g.netLost) net = 'Connection lost. The match cannot continue: open the menu to leave.';
-    else if (s.desync) net = `Out of sync with ${g.nameOf(s.desync.player)} at ${Math.floor(s.desync.tick / TICK_HZ)}s. Please report this match.`;
+    else if (s.desync && !s.dropAt.has(s.desync.player)) net = `Out of sync with ${g.nameOf(s.desync.player)} at ${Math.floor(s.desync.tick / TICK_HZ)}s. Please report this match.`;
     else if (stallFor > 0.6 && s.stalledOn.length) net = `Waiting for ${s.stalledOn.map(p => g.nameOf(p)).join(', ')}…`;
   }
   setText($('#netbar'), net); $('#netbar').classList.toggle('show', !!net);

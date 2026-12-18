@@ -10,6 +10,7 @@ import { World, Command, Cmd } from './sim';
 import { RULES, UNITS, BLDS, POWERS } from './data';
 
 export const HASH_EVERY = 20; // ticks (1 s)
+export const MAX_FRAME_CMDS = 50; // orders per frame; keep in sync with server/room.ts
 
 // Orders from other players are checked for shape before they reach the simulation, so a broken or
 // tampered client cannot crash everyone else's game. (Whether an order is allowed is checked by the sim.)
@@ -87,8 +88,11 @@ export class Session {
     const t = this.world.tick + o.delay;
     if (this.sentUpTo >= t) return;
     if (this.dropAt.has(o.me)) return;
-    const f: Frame = { k: 'f', t, c: JSON.parse(JSON.stringify(this.outbox)) };
-    this.outbox = [];
+    // Send (and run ourselves) exactly what the other screens will accept: orders that pass the same checks,
+    // at most MAX_FRAME_CMDS a frame (any extra wait for the next frame). Otherwise our own game could differ.
+    const ok = this.outbox.filter(validCommand);
+    const f: Frame = { k: 'f', t, c: JSON.parse(JSON.stringify(ok.slice(0, MAX_FRAME_CMDS))) };
+    this.outbox = ok.slice(MAX_FRAME_CMDS);
     if (this.hashToSend) { f.h = this.hashToSend; this.hashToSend = null; if (o.meta) f.m = o.meta(); }
     this.sentUpTo = t;
     this.receive(o.me, f);
@@ -100,7 +104,7 @@ export class Session {
     if (this.dropAt.has(player)) return;
     if (player !== this.online.me) {
       if (f.t < this.world.tick || this.frames.get(f.t)?.has(player)) return; // too late or a repeat: ignore
-      f = { ...f, c: f.c.filter(validCommand).slice(0, 50) };
+      f = { ...f, c: f.c.filter(validCommand).slice(0, MAX_FRAME_CMDS) };
     }
     let m = this.frames.get(f.t); if (!m) { m = new Map(); this.frames.set(f.t, m); }
     m.set(player, f.c);

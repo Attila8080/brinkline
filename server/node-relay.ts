@@ -3,7 +3,7 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { DatabaseSync } from 'node:sqlite';
-import { Room, ConnLimiter, randomCode, validCode } from './room';
+import { Room, ConnLimiter, randomCode, validCode, PROTOCOL } from './room';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number } = {}) {
@@ -36,6 +36,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     const url = new URL(req.url || '/', 'http://x');
     const sock = { send: (s: string) => ws.send(s), close: (c?: number, r?: string) => ws.close(c, r) };
     if (!limiter.allow(req.socket.remoteAddress || '?')) { Room.refuse(sock, 'Slow down'); return; }
+    if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) { Room.refuse(sock, 'A new version of the game is out: please reload the page'); return; }
     const name = url.searchParams.get('name');
     let room: Room | undefined;
     const creating = url.searchParams.get('create') === '1';

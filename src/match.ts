@@ -2,7 +2,7 @@
 // No DOM here, so Node tests use exactly this path.
 
 import { Game, Setup } from './game';
-import { RelayClient, MatchCfg, NetEvent, speedOf } from './net';
+import { RelayClient, MatchCfg, NetEvent, speedOf, resolveMap } from './net';
 import { Frame } from './lockstep';
 import { winOf, teamsLabel, weatherOf } from './data';
 
@@ -24,6 +24,7 @@ export class OnlineMatch {
   lost = false; // our own connection dropped
   onLost: () => void = () => {};
   constructor(public client: RelayClient, public cfg: MatchCfg, meta: () => [number, string]) {
+    this.cfg = cfg = resolveMap(cfg); // a 'random' map is rolled from the relay's seed, the same on every screen
     this.game = new Game(setupFromCfg(cfg, client.you));
     for (const p of cfg.players) if (p.peer !== undefined) this.pidOfPeer.set(p.peer, p.pid);
     this.game.session.goOnline({

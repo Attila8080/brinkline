@@ -10,6 +10,8 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
+export const PROTOCOL = 2;          // clients older than this are asked to reload (the relay now starts matches itself)
+export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -25,6 +27,43 @@ export function cleanName(s: string | null) {
   return n || 'Player';
 }
 
+const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
+const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
+const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+
+// The host proposes a match (seats, teams, map, rules). The relay checks it, removes anything unknown
+// and picks the random seed itself, so no player can choose a seed or map roll that favours them.
+// Returns the cleaned config, or a reason it was refused.
+export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: any } | { why: string } {
+  if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.players)) return { why: 'Bad match settings' };
+  const ps = cfg.players as any[];
+  if (ps.length < 2 || ps.length > MAX_PEERS) return { why: 'A match needs 2 to 4 players' };
+  const seen = new Set<number>(), players: any[] = [];
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    if (!p || typeof p !== 'object' || p.pid !== i || !int(p.team, 0, 3)) return { why: 'Bad seat ' + (i + 1) };
+    const color = p.color === undefined ? p.team : p.color;
+    if (!int(color, 0, 3)) return { why: 'Bad colour for seat ' + (i + 1) };
+    if (p.peer !== undefined) {
+      if (!peerIds.includes(p.peer) || seen.has(p.peer)) return { why: 'Seat ' + (i + 1) + ' is not a player in this room' };
+      seen.add(p.peer);
+      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color });
+    } else {
+      if (!AI_LEVELS.includes(p.ai)) return { why: 'Bad AI level for seat ' + (i + 1) };
+      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color });
+    }
+  }
+  if (!seen.has(host)) return { why: 'The host must play' };
+  if (new Set(players.map(p => p.team)).size < 2) return { why: 'At least two sides are needed' };
+  if (!int(cfg.delay, 2, 12)) return { why: 'Bad input delay' };
+  const b = new Uint32Array(1); crypto.getRandomValues(b);
+  return { cfg: {
+    seed: (b[0] | 1) >>> 0, players, delay: cfg.delay,
+    mode: str(cfg.mode, 12) ?? 'custom', speed: str(cfg.speed, 12), map: str(cfg.map, 40) ?? 'random',
+    win: str(cfg.win, 12), weather: str(cfg.weather, 12),
+  } };
+}
+
 interface PeerConn { id: number; name: string; fc: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
@@ -35,6 +74,8 @@ export class Room {
   created = Date.now();
   lastActive = Date.now();
   closed = false;
+  // out-of-sync vote: tick -> peer -> world checksum (frames carry one every second)
+  hashes = new Map<number, Map<number, number>>();
 
   constructor(public code: string, public rate = MSG_RATE, public burst = MSG_BURST) {}
 
@@ -73,11 +114,60 @@ export class Room {
     let d: any; try { d = JSON.parse(raw); } catch { return; }
     if (!d || typeof d !== 'object' || Array.isArray(d)) return;
     this.lastActive = now;
-    if (d.k === 'kick') { if (id === this.host && !this.locked && d.id !== id && this.peers.has(d.id)) this.kick(d.id, 'Removed by the host'); return; }
-    if (d.k === 'lock') { if (id === this.host && !this.locked) { this.locked = true; for (const q of this.peers.values()) q.heard = now; } return; }
     if (d.k === 'ping') { this.sendTo(p, { k: 'pong', t: d.t }); return; }
-    p.heard = now; // pings do not count: only game messages show a player is still playing
+    // Only the messages the game really sends are passed on; anything else is dropped.
+    if (!this.locked) {
+      if (id === this.host) {
+        if (d.k === 'kick') { if (d.id !== id && this.peers.has(d.id)) this.kick(d.id, 'Removed by the host'); return; }
+        if (d.k === 'start') { this.start(d.cfg); return; }
+        if (d.k !== 'lobby') return;
+      } else if (d.k !== 'col') return; // a guest may only ask for a colour; the host decides
+      this.broadcast({ k: 'm', f: id, d }, id);
+      return;
+    }
+    if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
+    p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
+    if (Array.isArray(d.h) && Number.isInteger(d.h[0]) && typeof d.h[1] === 'number') this.vote(id, d.h[0], d.h[1]);
+  }
+
+  // The host's start: checked, seeded and sent to everyone (the host too), and the room locks.
+  start(raw: unknown) {
+    const r = checkStart(raw, [...this.peers.keys()], this.host);
+    const host = this.peers.get(this.host);
+    if ('why' in r) { if (host) this.sendTo(host, { k: 'nostart', msg: r.why }); return; }
+    const seated = new Set(r.cfg.players.map((p: any) => p.peer));
+    for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
+    this.locked = true;
+    const now = Date.now();
+    for (const q of this.peers.values()) q.heard = now;
+    this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg } });
+  }
+
+  // Out-of-sync vote. Once every player still in the match has reported their checksum for a tick:
+  // if one side is a clear majority, the players who disagree are removed (an AI takes over their side
+  // on every screen, at the same tick). With no majority (1v1, or 2 against 2) nobody can tell who is
+  // right, so the match goes on and every screen shows the out-of-sync warning.
+  vote(id: number, tick: number, hash: number) {
+    let m = this.hashes.get(tick);
+    if (!m) {
+      m = new Map(); this.hashes.set(tick, m);
+      while (this.hashes.size > 40) this.hashes.delete(Math.min(...this.hashes.keys())); // bounded memory
+    }
+    m.set(id, hash);
+    this.tally(tick);
+  }
+  tally(tick: number) {
+    const m = this.hashes.get(tick); if (!m) return;
+    const ids = [...this.peers.keys()];
+    if (!ids.every(i => m.has(i))) return;
+    this.hashes.delete(tick);
+    const count = new Map<number, number>();
+    for (const i of ids) count.set(m.get(i)!, (count.get(m.get(i)!) || 0) + 1);
+    if (count.size < 2) return; // all agree
+    const [best, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (n * 2 <= ids.length) return; // no majority
+    for (const i of ids) if (m.get(i) !== best) this.kick(i, 'Your game went out of sync with the others: an AI took over your side');
   }
 
   kick(id: number, why: string) {
@@ -88,6 +178,7 @@ export class Room {
 
   leave(id: number) {
     if (!this.peers.delete(id)) return;
+    for (const t of [...this.hashes.keys()]) this.tally(t); // a tick may now be complete without them
     this.broadcast({ k: 'gone', id });
     if (id === this.host && !this.locked) this.close('The host left'); // lobby without a host is useless
     else if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1;

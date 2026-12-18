@@ -3,7 +3,7 @@
 // One more Durable Object, the friends hub, keeps friend codes and friend links (SQLite) and who is online.
 // Deploys from GitHub Actions (see .github/workflows/pages.yml); no secrets live in this repository.
 
-import { Room, ConnLimiter, randomCode, validCode } from './room';
+import { Room, ConnLimiter, randomCode, validCode, PROTOCOL } from './room';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 declare const WebSocketPair: any;
@@ -11,6 +11,7 @@ declare const WebSocketRequestResponsePair: any;
 interface Env { ROOMS: any; FRIENDS: any; ALLOWED_ORIGINS?: string }
 
 const limiter = new ConnLimiter(20);
+const creates = new ConnLimiter(6); // new rooms per address per minute (on top of the connection limit)
 
 function originOk(req: Request, env: Env) {
   const o = req.headers.get('Origin');
@@ -30,12 +31,14 @@ export default {
     if (!limiter.allow(ip)) return new Response('Slow down', { status: 429 });
     if (url.pathname === '/friends') return hubStub(env).fetch(new Request('https://hub/friends', { headers: req.headers }));
 
+    if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) return refuseSocket('A new version of the game is out: please reload the page');
     const name = url.searchParams.get('name') || '';
     // a friends-hub ticket proves the player's friend code (shown as a tick to their friends)
     const t = url.searchParams.get('t');
     let fc = '';
     if (t) { try { fc = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).text(); } catch { fc = ''; } }
     if (url.searchParams.get('create') === '1') {
+      if (!creates.allow(ip)) return refuseSocket('Too many new rooms: wait a minute');
       for (let i = 0; i < 8; i++) {
         const code = randomCode();
         const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc));
