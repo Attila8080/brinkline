@@ -173,6 +173,7 @@ export class Game {
   prevPos = new Map<number, { x: number; y: number }>();
   lastHp = new Map<number, number>(); // voices: which of my units just got hit
   paused = false; over = false;
+  onOver: () => void = () => {}; // the match was decided (online: report the result for 4-way rankings)
   overviewPrev: { x: number; y: number; zoom: number } | null = null;
   level: string;
   onChange: () => void = () => {};
@@ -248,7 +249,7 @@ export class Game {
     if (this.pendingOutpost && this.world.tick % 5 === 0) this.checkPendingOutpost();
     if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
     if (!this.pl.alive && !this.eliminated && this.world.winTeam < 0) { this.eliminated = true; this.sel.clear(); this.selBld = 0; this.radial = null; sfx('lose'); }
-    if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); }
+    if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); this.onOver(); }
     if (this.world.tick % 4 === 0) this.onChange();
     return true;
   }

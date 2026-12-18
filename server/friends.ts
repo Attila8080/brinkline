@@ -6,18 +6,22 @@
 // open connections and is gone the moment a player disconnects.
 
 import { CODE_ALPHABET, cleanName, validCode } from './room';
+import { initFourway, view as fwView, slotOf, pidOf, rate, slotName, SLOTS, ADMIN_SLOT } from './fourway';
 
 export const FC_LEN = 6;           // friend code letters, shown as ABC-DEF
 export const KEY_LEN = 20;         // secret key letters (about 86 bits), also the backup code
 export const HUB_MAX_MSG = 2048;
 export const INVITE_MS = 2 * 60 * 1000;
 export const TICKET_MS = 60 * 1000;
+export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts 5 minutes
+const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
+const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
 const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
 export type Status = 'menu' | 'lobby' | 'match';
-export interface Att { pid: string; st: Status; open: boolean }
+export interface Att { pid: string; st: Status; open: boolean; pair?: string; pairExp?: number; dev?: string }
 export interface HubConn {
   raw: unknown;                       // the underlying socket, to tell connections apart
   send(s: string): void;
@@ -54,6 +58,10 @@ export function initSchema(sql: Sql) {
   sql('CREATE TABLE IF NOT EXISTS links(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b))');
   sql('CREATE INDEX IF NOT EXISTS links_b ON links(b)');
   sql('CREATE TABLE IF NOT EXISTS tickets(t TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+  // extra signed-in devices: each has its own key (hash only); the backup code stays in players.khash
+  sql('CREATE TABLE IF NOT EXISTS devices(khash TEXT PRIMARY KEY, pid TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS linkcodes(code TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+  initFourway(sql);
 }
 
 interface Player { id: string; code: string; name: string }
@@ -63,6 +71,7 @@ export class Hub {
   buckets = new WeakMap<object, { tokens: number; last: number }>();
   gone = new Set<unknown>();              // sockets closing right now
   asks = new Map<string, number>();       // "asker:host" -> when they asked to join
+  fwAdmin = '';                           // friend code of the 4-way admin (Attila), from the relay's settings
 
   constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) {}
 
@@ -121,6 +130,32 @@ export class Hub {
     h.push(now); this.hits.set(key, h); return false;
   }
 
+  // ---------- 4-way ----------
+  isFwAdmin(p: Player) { return slotOf(this.sql, p.id) === ADMIN_SLOT || (!!this.fwAdmin && p.code === this.fwAdmin); }
+  fwAdmins(): string[] { const a = pidOf(this.sql, ADMIN_SLOT), b = this.fwAdmin ? this.byCode(this.fwAdmin)?.id : undefined; return [...new Set([a, b].filter(Boolean) as string[])]; }
+  // a 4-way profile also becomes the account's name, on every device
+  fwAssign(slot: string, pid: string) {
+    this.sql('UPDATE fw SET pid = ? WHERE slot = ?', pid, slot);
+    this.sql('DELETE FROM fwreq WHERE pid = ? OR slot = ?', pid, slot);
+    const p = this.player(pid); if (!p) return;
+    this.sql('UPDATE players SET name = ? WHERE id = ?', slotName(slot), pid);
+    this.sendTo(pid, { k: 'me', code: p.code, name: slotName(slot) });
+    for (const o of this.related(pid)) this.pushList(o);
+  }
+  pushFw(pid: string) {
+    const p = this.player(pid); if (!p || !this.connsOf(pid).length) return;
+    this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), id => this.player(id)));
+  }
+  // a finished match, reported by the room: account friend codes of every human, and of the winners
+  result(r: { players?: unknown; winners?: unknown }) {
+    const ids = (v: unknown) => (Array.isArray(v) ? v.filter(validFc).map(c => this.byCode(c)?.id).filter(Boolean) as string[] : []);
+    const players = ids(r.players), winners = ids(r.winners);
+    if (players.length !== (Array.isArray(r.players) ? r.players.length : -1)) return null; // a guest or unknown player: not rated
+    const out = rate(this.sql, this.now(), players, winners);
+    if (out) for (const p of players) { this.sendTo(p, { k: 'fwres', d: out.map(x => ({ ...x, name: slotName(x.slot) })) }); this.pushFw(p); }
+    return out;
+  }
+
   // ---------- messages ----------
   async message(c: HubConn, raw: unknown) {
     const now = this.now();
@@ -143,7 +178,7 @@ export class Hub {
         this.pushStatus(me.id); break;
       }
       case 'name': {
-        const n = cleanName(d.name); if (n === me.name) break;
+        const n = cleanName(d.name); if (n === me.name || slotOf(this.sql, me.id)) break; // 4-way members keep their profile name
         this.sql('UPDATE players SET name = ? WHERE id = ?', n, me.id);
         c.send(JSON.stringify({ k: 'me', code: me.code, name: n }));
         for (const o of this.related(me.id)) this.pushList(o);
@@ -214,10 +249,86 @@ export class Hub {
         this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
         c.send(JSON.stringify({ k: 'rekeyed' })); break;
       }
+      case 'pair': { // a new device (e.g. an Xbox) shows a QR code; a signed-in phone scans it and approves
+        if (this.limited('pair:' + me.id, PAIR_PER_HOUR, 3600e3)) { err('Too many QR codes: try again later'); break; }
+        const live = new Set(this.live().map(x => x.att()?.pair).filter(Boolean));
+        let code = randomLetters(FC_LEN); while (live.has(code)) code = randomLetters(FC_LEN);
+        c.setAtt({ ...a, pair: code, pairExp: now + LINK_MS, dev: DEVICES.includes(d.dev) ? d.dev : 'device' });
+        c.send(JSON.stringify({ k: 'pair', code, exp: now + LINK_MS })); break;
+      }
+      case 'pairinfo': case 'approve': { // the phone that scanned: look up the waiting device, then sign it in as me
+        const code = cleanFc(d.code);
+        const x = validFc(code) ? this.live().find(y => { const t = y.att(); return t?.pair === code && (t.pairExp || 0) >= now; }) : undefined;
+        if (!x) { err('That QR code has run out: make a new one on the other device'); break; }
+        const xa = x.att()!;
+        if (d.k === 'pairinfo') { c.send(JSON.stringify({ k: 'pairinfo', code, dev: xa.dev || 'device', same: xa.pid === me.id })); break; }
+        if (xa.pid === me.id) { err('That device is already signed in as you'); break; }
+        if (this.limited('approve:' + me.id, APPROVE_PER_HOUR, 3600e3)) { err('Too many sign-ins: try again later'); break; }
+        this.sql('DELETE FROM linkcodes WHERE exp < ?', now);
+        let link = randomLetters(FC_LEN);
+        while (this.sql('SELECT code FROM linkcodes WHERE code = ?', link).length) link = randomLetters(FC_LEN);
+        this.sql('INSERT INTO linkcodes(code, pid, exp) VALUES (?, ?, ?)', link, me.id, now + 60e3);
+        x.setAtt({ ...xa, pair: undefined, pairExp: undefined });
+        x.send(JSON.stringify({ k: 'paired', link, name: me.name }));
+        c.send(JSON.stringify({ k: 'approved', dev: xa.dev || 'device' })); break;
+      }
+      case 'fw': c.send(JSON.stringify(fwView(this.sql, me.id, this.isFwAdmin(me), id => this.player(id)))); break;
+      case 'fwclaim': { // ask for one of the four profiles; the admin approves (the admin's own is checked by code)
+        const slot = SLOTS.find(x => x.id === d.slot)?.id; if (!slot) break;
+        if (slotOf(this.sql, me.id)) { err('You already have a 4-way profile'); break; }
+        if (pidOf(this.sql, slot)) { err('That profile is taken'); break; }
+        if (slot === ADMIN_SLOT) {
+          if (!this.fwAdmin || me.code !== this.fwAdmin) { err('Only Attila can take this profile'); break; }
+          this.fwAssign(slot, me.id);
+        } else {
+          if (this.limited('fwclaim:' + me.id, 5, 3600e3)) { err('Too many requests: try again later'); break; }
+          this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
+          this.sql('INSERT OR REPLACE INTO fwreq(slot, pid, at) VALUES (?, ?, ?)', slot, me.id, now);
+          for (const ad of this.fwAdmins()) { this.pushFw(ad); this.sendTo(ad, { k: 'fwask', name: me.name, slot: slotName(slot) }); }
+        }
+        this.pushFw(me.id); break;
+      }
+      case 'fwok': case 'fwfree': { // admin only: approve or refuse a claim, or free a profile (lost account)
+        if (!this.isFwAdmin(me)) break;
+        const slot = SLOTS.find(x => x.id === d.slot)?.id; if (!slot) break;
+        if (d.k === 'fwfree') {
+          const was = pidOf(this.sql, slot);
+          if (was === me.id) { err('You cannot free your own profile'); break; }
+          this.sql('UPDATE fw SET pid = NULL WHERE slot = ?', slot);
+          if (was) this.pushFw(was);
+        } else {
+          const o = this.byCode(cleanFc(d.code)); if (!o) break;
+          if (d.yes && !pidOf(this.sql, slot) && !slotOf(this.sql, o.id) && this.sql('SELECT 1 FROM fwreq WHERE slot = ? AND pid = ?', slot, o.id).length) {
+            this.fwAssign(slot, o.id);
+          } else this.sql('DELETE FROM fwreq WHERE slot = ? AND pid = ?', slot, o.id);
+          this.pushFw(o.id);
+        }
+        this.pushFw(me.id); break;
+      }
+      case 'linkcode': { // sign in on another device: a short one-use code, typed there within 5 minutes
+        if (this.limited('link:' + me.id, LINK_PER_HOUR, 3600e3)) { err('Too many sign-in codes: try again later'); break; }
+        this.sql('DELETE FROM linkcodes WHERE exp < ? OR pid = ?', now, me.id);
+        let code = randomLetters(FC_LEN);
+        while (this.sql('SELECT code FROM linkcodes WHERE code = ?', code).length) code = randomLetters(FC_LEN);
+        this.sql('INSERT INTO linkcodes(code, pid, exp) VALUES (?, ?, ?)', code, me.id, now + LINK_MS);
+        c.send(JSON.stringify({ k: 'linkcode', code, exp: now + LINK_MS })); break;
+      }
+      case 'signout': { // sign out every other device: their keys stop working, and this device gets a new key
+        if (!validKey(d.key)) break;
+        this.sql('DELETE FROM devices WHERE pid = ?', me.id);
+        this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
+        this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
+        for (const x of this.connsOf(me.id)) if (x.raw !== c.raw) { try { x.send(JSON.stringify({ k: 'signedout' })); } catch { /* gone */ } this.drop(x, 'Signed out from another device'); }
+        c.send(JSON.stringify({ k: 'rekeyed', signout: true })); break;
+      }
       case 'forget': {
         const others = this.related(me.id);
         this.sql('DELETE FROM links WHERE a = ? OR b = ?', me.id, me.id);
         this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
+        this.sql('DELETE FROM devices WHERE pid = ?', me.id);
+        this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
+        this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', me.id);
+        this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
         this.sql('DELETE FROM players WHERE id = ?', me.id);
         for (const x of this.connsOf(me.id)) { x.setAtt(null); try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } this.drop(x, 'Forgotten'); }
         for (const o of others) this.pushList(o);
@@ -231,12 +342,24 @@ export class Hub {
     if (!validKey(d.key)) { this.drop(c, 'Bad key'); return; }
     const khash = await hashKey(d.key);
     let p = this.sql('SELECT id, code, name FROM players WHERE khash = ?', khash)[0] as Player | undefined;
+    if (!p) { const dv = this.sql('SELECT pid FROM devices WHERE khash = ?', khash)[0]; if (dv) p = this.player(dv.pid) || undefined; }
     const name = cleanName(d.name);
+    if (!p && typeof d.link === 'string') { // signing in with a code from another device: this new key joins that player
+      const now = this.now(), code = cleanFc(d.link);
+      const r = validFc(code) ? this.sql('SELECT pid, exp FROM linkcodes WHERE code = ?', code)[0] : null;
+      if (r) this.sql('DELETE FROM linkcodes WHERE code = ?', code);
+      const owner = r && r.exp >= now ? this.player(r.pid) : null;
+      if (!owner) { c.send(JSON.stringify({ k: 'err', msg: 'That sign-in code is wrong or has run out: make a new one', link: true })); this.drop(c, 'Unknown sign-in code'); return; }
+      this.sql('INSERT OR REPLACE INTO devices(khash, pid) VALUES (?, ?)', khash, owner.id);
+      p = owner;
+      c.send(JSON.stringify({ k: 'linked' }));
+      d.restore = true; // keep the account's name
+    }
     if (!p) {
       if (d.restore) { c.send(JSON.stringify({ k: 'err', msg: 'That backup code is not known', restore: true })); this.drop(c, 'Unknown backup code'); return; }
       p = { id: randomHex(12), code: this.newCode(), name };
       this.sql('INSERT INTO players(id, khash, code, name, created) VALUES (?, ?, ?, ?, ?)', p.id, khash, p.code, p.name, Math.floor(this.now() / 864e5));
-    } else if (name !== p.name && !d.restore) { this.sql('UPDATE players SET name = ? WHERE id = ?', name, p.id); p.name = name; }
+    } else if (name !== p.name && !d.restore && !slotOf(this.sql, p.id)) { this.sql('UPDATE players SET name = ? WHERE id = ?', name, p.id); p.name = name; }
     const st: Status = STATUSES.includes(d.st) ? d.st : 'menu';
     c.setAtt({ pid: p.id, st, open: st === 'lobby' && !!d.open });
     c.send(JSON.stringify({ k: 'me', code: p.code, name: p.name }));
@@ -266,12 +389,15 @@ export class Hub {
     this.pushList(a); this.pushList(b);
   }
 
-  // the relay swaps a one-use ticket for the player's friend code (the tick beside friends' names)
-  redeem(t: string | null): string {
-    if (!t || !/^[0-9a-f]{32}$/.test(t)) return '';
+  // the relay swaps a one-use ticket for the player's friend code and account name: in rooms the player
+  // then appears under that name with their code, and anyone without a ticket is marked as a guest
+  redeem(t: string | null): { fc: string; name: string } | null {
+    if (!t || !/^[0-9a-f]{32}$/.test(t)) return null;
     const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
     this.sql('DELETE FROM tickets WHERE t = ?', t);
-    if (!r || r.exp < this.now()) return '';
-    return this.player(r.pid)?.code || '';
+    if (!r || r.exp < this.now()) return null;
+    const p = this.player(r.pid); if (!p) return null;
+    const slot = slotOf(this.sql, p.id); // 4-way members always appear under their profile name
+    return { fc: p.code, name: slot ? slotName(slot) : p.name };
   }
 }

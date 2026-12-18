@@ -2,7 +2,7 @@
 // No DOM here, so Node tests use exactly this path.
 
 import { Game, Setup } from './game';
-import { RelayClient, MatchCfg, NetEvent, speedOf } from './net';
+import { RelayClient, MatchCfg, NetEvent, speedOf, resolveMap } from './net';
 import { Frame } from './lockstep';
 import { winOf, teamsLabel, weatherOf } from './data';
 
@@ -24,6 +24,7 @@ export class OnlineMatch {
   lost = false; // our own connection dropped
   onLost: () => void = () => {};
   constructor(public client: RelayClient, public cfg: MatchCfg, meta: () => [number, string]) {
+    this.cfg = cfg = resolveMap(cfg); // a 'random' map is rolled from the relay's seed, the same on every screen
     this.game = new Game(setupFromCfg(cfg, client.you));
     for (const p of cfg.players) if (p.peer !== undefined) this.pidOfPeer.set(p.peer, p.pid);
     this.game.session.goOnline({
@@ -33,6 +34,11 @@ export class OnlineMatch {
       send: f => client.send(f),
       meta,
     });
+    // the match was decided: tell the relay which people won (it only rates 4-way members)
+    this.game.onOver = () => {
+      const wt = this.game.world.winTeam;
+      client.send({ k: 'res', w: cfg.players.filter(p => p.peer !== undefined && p.team === wt).map(p => p.peer) });
+    };
     // humans who already left between the start message and now
     for (const [peer, pid] of this.pidOfPeer) if (peer !== client.you && !client.peers.has(peer)) this.game.playerLeft(pid);
   }

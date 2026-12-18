@@ -61,7 +61,7 @@ ok(/Attila invites you/.test(await B.textContent('#in-title')), 'B gets the invi
 await shot(B, 'phone-invite');
 await B.tap('#b-in-yes');
 await B.waitForSelector('#lobby.show');
-ok(await waitText(A, '#lb-seats', /Bea ✓ friend/), 'A sees Bea in the room with the friend tick');
+ok(await waitText(A, '#lb-seats', /Bea [A-Z]{3}-[A-Z]{3} ✓ friend/), 'A sees Bea in the room with her friend code and the friend tick');
 await A.click('#b-iv-back').catch(() => {});
 await A.waitForSelector('#lobby.show');
 await shot(A, 'pc-lobby-tick');
@@ -84,7 +84,53 @@ await B.tap('#b-leave'); await B.waitForSelector('#online.show');
 await B.tap('#b-fr-me'); await B.waitForSelector('#me.show');
 await B.tap('#b-me-show');
 ok(/^[A-Z]{5} [A-Z]{5} [A-Z]{5} [A-Z]{5}$/.test(await B.textContent('#me-key')), 'backup code shows as 4 groups of 5');
+// sign in on another device: B makes a code, a fresh browser types it and becomes Bea
+await B.tap('#b-me-link');
+ok(await waitText(B, '#me-link', /Sign-in code: [A-Z]{3}-[A-Z]{3}/), 'B shows a sign-in code with a countdown');
+await shot(B, 'phone-signin-code');
+const linkCode = (await B.textContent('#me-link')).match(/([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
+const N = await page('N', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+await N.goto(withQ('')); await N.click('#b-press'); await N.evaluate(() => document.querySelector('#b-online').click());
+await N.fill('#on-name', 'Someone'); await N.press('#on-name', 'Enter'); await N.waitForSelector('#online.show');
+await sleep(500);
+await N.click('#b-fr-me'); await N.waitForSelector('#me.show');
+await N.click('#b-me-uselink'); await N.waitForSelector('#join.show');
+await N.keyboard.type(linkCode); await N.click('#b-join-go');
+ok(await waitText(N, '#me-note', /Signed in as Bea/), 'the new device is signed in as Bea');
+ok(await waitText(N, '#me-code', new RegExp(await B.textContent('#me-code'))), 'with Bea\'s friend code');
+await shot(N, 'pc-signed-in');
+// sign in with a phone: an "Xbox" shows a QR code, B (signed in as Bea) opens the scanned link and approves
+const X = await page('X', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' });
+await X.goto(withQ('')); await X.click('#b-press'); await X.evaluate(() => document.querySelector('#b-online').click());
+await X.fill('#on-name', 'Couch'); await X.press('#on-name', 'Enter'); await X.waitForSelector('#online.show');
+await sleep(500);
+await X.click('#b-fr-me'); await X.waitForSelector('#me.show');
+await X.click('#b-me-pair');
+ok(await waitText(X, '#me-qr-text', /approve this Xbox\. Code [A-Z]{3}-[A-Z]{3}/), 'the Xbox shows a QR code and its code');
+ok(await X.isVisible('#me-qr .qr svg'), 'QR code is drawn');
+await shot(X, 'xbox-qr');
+const pcode = (await X.textContent('#me-qr-text')).match(/Code ([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
+await B.goto(withQ('pair=' + pcode));
+await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
+ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
+await shot(B, 'phone-approve');
+await B.tap('#b-pq-yes');
+ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#me-code'))), 'the Xbox is now signed in as Bea');
+await shot(X, 'xbox-signed-in');
 await shot(B, 'phone-backup');
+
+// hidden 4-way area: no button normally; ?4way shows it; location hint; a claim waits for Attila
+ok(!(await A.isVisible('#b-4way')), 'no 4-way button for ordinary players');
+const W = await page('W', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+await W.goto(withQ('4way')); await W.click('#b-press'); await W.evaluate(() => document.querySelector('#b-online').click());
+await W.fill('#on-name', 'Wasp'); await W.press('#on-name', 'Enter'); await W.waitForSelector('#online.show');
+ok(await W.isVisible('#b-4way'), 'opening the game once with ?4way shows the 4-way button');
+await sleep(500); await W.click('#b-4way'); await W.waitForSelector('#fourway.show');
+ok(await waitText(W, '#fw-body', /Shaolin Wasp.*looks like you/), 'Australia: Shaolin Wasp looks like you (relay GEO_C=AU)');
+await shot(W, 'pc-4way-claim');
+await W.click('[data-code="c-wasp"]');
+ok(await waitText(W, '#fw-body', /waiting for Attila to approve/), 'claim sent: waiting for Attila');
+ok(!(await W.evaluate(() => location.search.includes('4way'))), 'the ?4way flag is removed from the address');
 
 ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
 await browser.close();

@@ -30,7 +30,26 @@ Reviewed 2026-12-09 for v0.3.
 - Worst case: someone uses up the free plan's daily allowance, and online play stops until midnight UTC.
   The free plan has no card attached, so there is never a bill.
 
-## Known limits (fine for friends, not for strangers)
+## Anti-cheat (added December 2026)
+- The relay starts every match itself: it checks the host's settings (seats, teams, AI levels, input delay),
+  drops anything unknown, cleans names and picks the random seed, so nobody can choose a seed or map roll.
+- Players who are not seated when the match starts are removed. After the start, only game frames pass
+  (at most 50 orders each); before it, only the host may change the lobby and guests may only ask for a colour.
+- Out-of-sync vote: every second each player reports a checksum of the game. When a clear majority agrees,
+  anyone who disagrees is removed and an AI takes over their side on every screen at the same tick.
+  With no majority (1v1, or 2 against 2) the match goes on and everyone sees the out-of-sync warning.
+- A player who stops sending while the others play is removed after 20 seconds (an AI takes over).
+- Each address may open at most 6 new rooms a minute. Out-of-date game pages are asked to reload.
+- The game only sends and runs orders the other screens will accept, so honest players never fall out of sync
+  because of an order the others rejected.
+
+## Known limits
 - Lockstep games give every browser the full game state, so a modified browser could reveal the whole map.
-- A player with a modified game can make their own screen disagree with everyone else's; the game shows
-  an "Out of sync" warning when that happens.
+  This is true of most RTS games; the fix later is reports, replays and accounts that can be banned.
+- Accounts (December 2026): every player has a Brinkline account (name, friend code, friends) keyed by a secret
+  kept in their browser; the server stores only a hash. Another device signs in with a one-use 6-letter code
+  (5 minutes) from a signed-in device; "Sign out other devices" cancels every other device's key and the old
+  backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
+  else is marked "(guest)". Names are not unique, so the friend code is what tells two players apart.
+- The connection limits live in each Cloudflare server's memory, so a determined attacker with many addresses
+  can still spend the daily allowance.

@@ -11,6 +11,7 @@ export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
 export const CODE_LEN = 5;
 export const MAX_PLAYERS = 4;
 export const NAME_MAX = 16;
+export const PROTOCOL = 2; // keep in sync with server/room.ts: the relay starts matches and picks the seed
 
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
@@ -73,7 +74,14 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team });
     else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team });
   });
-  return { seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: pickMap(mapsFor(players.length).some(m => m.id === l.map) ? l.map : 'random', players.length, seed) };
+  return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: mapsFor(players.length).some(m => m.id === l.map) ? l.map : 'random' });
+}
+// The host asks for a map (or 'random'); the relay picks the seed, and every screen rolls the same
+// random map from it. A map that does not fit the player count also becomes a random one.
+export function resolveMap(cfg: MatchCfg): MatchCfg {
+  const n = cfg.players.length;
+  const want = typeof cfg.map === 'string' && mapsFor(n).some(m => m.id === cfg.map) ? cfg.map : 'random';
+  return { ...cfg, map: pickMap(want, n, cfg.seed) };
 }
 
 export type NetEvent =
@@ -81,6 +89,7 @@ export type NetEvent =
   | { k: 'peer'; id: number; name: string; fc?: string }
   | { k: 'gone'; id: number }
   | { k: 'error'; msg: string }
+  | { k: 'nostart'; msg: string }
   | { k: 'closed' }
   | { k: 'msg'; from: number; d: any };
 
@@ -99,6 +108,7 @@ export class RelayClient {
     if (params.create) u.searchParams.set('create', '1');
     if (params.code) u.searchParams.set('code', params.code);
     u.searchParams.set('name', cleanName(params.name) || 'Player');
+    u.searchParams.set('v', String(PROTOCOL));
     if (params.t) u.searchParams.set('t', params.t);
     const ws = new WebSocket(u.toString());
     this.ws = ws;
@@ -113,6 +123,7 @@ export class RelayClient {
         case 'peer': this.peers.set(m.id, m.name); if (typeof m.fc === 'string') this.peerFc.set(m.id, m.fc); this.onEvent(m); break;
         case 'gone': this.peers.delete(m.id); this.peerFc.delete(m.id); this.onEvent(m); break;
         case 'error': this.onEvent(m); break;
+        case 'nostart': this.onEvent({ k: 'nostart', msg: String(m.msg || '').slice(0, 100) }); break;
         case 'm': this.onEvent({ k: 'msg', from: m.f, d: m.d }); break;
       }
     };
@@ -122,7 +133,6 @@ export class RelayClient {
 
   send(d: any) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(d)); }
   kick(peer: number) { this.send({ k: 'kick', id: peer }); }
-  lock() { this.send({ k: 'lock' }); }
   close() { this.closedByMe = true; try { this.ws?.close(); } catch { /* ignore */ } this.ws = null; }
   get isHost() { return this.you === this.host; }
 }

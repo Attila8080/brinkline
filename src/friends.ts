@@ -10,6 +10,8 @@ export const FC_LEN = 6, KEY_LEN = 20;
 export type Status = 'menu' | 'lobby' | 'match';
 export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
+export interface FwSlot { id: string; name: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
+export interface FwView { member: string | null; admin: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
 const KEY = 'brinkline.key';
@@ -40,6 +42,7 @@ export class FriendsClient {
   onChange: () => void = () => {};
   onIncoming: (i: Incoming) => void = () => {};
   onNote: (text: string) => void = () => {};
+  onSignedIn: (name: string) => void = () => {}; // this device became an existing player: use that player's name here too
 
   constructor(public url: string, public store: KeyStore, public name: () => string) {}
 
@@ -52,7 +55,7 @@ export class FriendsClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring }));
+      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring, link: this.linking || undefined }));
       this.pinger = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000);
     };
     ws.onmessage = ev => { if (ev.data === 'pong') return; let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; } if (m && typeof m === 'object') this.handle(m); };
@@ -73,8 +76,18 @@ export class FriendsClient {
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
-        if (this.restoring) { this.restoring = null; this.prevKey = null; this.onNote('Restored: welcome back'); }
+        this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
+        if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
+        if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
+      case 'fw': {
+        this.fw = m as FwView;
+        const mine = this.fw.slots?.find(s => s.me); // a 4-way player's name is always their profile name, on every device
+        if (mine) this.onSignedIn(mine.name);
+        break;
+      }
+      case 'fwres': { const me = (m.d as any[])?.find(x => x.slot === this.fw?.member); if (me) this.onNote(`4-way ranking: ${me.delta >= 0 ? '+' : ''}${me.delta}`); break; }
+      case 'fwask': this.onNote(`${m.name} asks to be ${m.slot} in 4-way`); break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
       case 'st': { const f = this.friends.find(x => x.code === m.code); if (f) { f.st = m.st; f.open = !!m.open; } break; }
       case 'req': this.onNote(`${m.name} wants to be friends`); break;
@@ -87,18 +100,32 @@ export class FriendsClient {
       case 'sent': this.onNote(`Sent to ${m.name}`); break;
       case 'err':
         this.lastErr = m.msg;
-        if (m.restore && this.restoring) { // unknown backup code: go back to our own key
-          this.restoring = null;
+        if ((m.restore && this.restoring) || (m.link && this.linking)) { // unknown code: go back to our own key
+          this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
         }
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
-      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote('New backup code made: the old one no longer works'); } break;
+      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
+      case 'linkcode': this.link = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
+      case 'linked': break;
+      case 'pair': this.pair = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
+      case 'paired': this.pair = null; this.useLink(String(m.link)); this.onNote(`Approved on your phone: signing in as ${m.name}…`); break;
+      case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
+      case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
+      case 'signedout': // another device signed this one out: start again as a new, empty player
+        this.store.del(KEY); this.me = null; this.friends = []; this.link = null;
+        this.onNote('You were signed out from another device'); break;
       case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onNote('Your friend code and friends list were deleted'); break;
     }
     this.onChange();
   }
   pendingKey: string | null = null;
+  linking: string | null = null;                         // sign-in code being used on this device
+  link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
+  pair: { code: string; exp: number } | null = null;
+  fw: FwView | null = null;     // QR code this device shows, for a signed-in phone to approve
+  onPairInfo: (p: { code: string; dev: string; same: boolean }) => void = () => {};
 
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
   setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
@@ -115,6 +142,22 @@ export class FriendsClient {
   newCode() { this.send({ k: 'newcode' }); }
   newBackup() { const k = newKey(); this.pendingKey = k; this.send({ k: 'rekey', key: k }); }
   forget() { this.send({ k: 'forget' }); }
+  // sign in on another device: ask for a short code to type there
+  linkCode() { this.send({ k: 'linkcode' }); }
+  // sign this device in with a code from a signed-in device: a fresh key joins that player
+  useLink(code: string) {
+    if (code.length !== FC_LEN) return;
+    this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
+    this.me = null; this.friends = []; this.restart();
+  }
+  // this device (e.g. an Xbox) asks to be signed in from a phone: the hub gives a code to show as a QR code
+  pairStart(dev: string) { this.send({ k: 'pair', dev }); }
+  pairInfo(code: string) { return this.send({ k: 'pairinfo', code }); }
+  approve(code: string) { this.send({ k: 'approve', code }); }
+  fwClaim(slot: string) { this.send({ k: 'fwclaim', slot }); }
+  fwAnswer(slot: string, code: string, yes: boolean) { this.send({ k: 'fwok', slot, code, yes }); }
+  fwFree(slot: string) { this.send({ k: 'fwfree', slot }); }
+  signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;
     this.prevKey = this.store.get(KEY); this.restoring = key; this.store.set(KEY, key);

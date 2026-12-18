@@ -3,13 +3,16 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { DatabaseSync } from 'node:sqlite';
-import { Room, ConnLimiter, randomCode, validCode } from './room';
+import { Room, ConnLimiter, randomCode, validCode, PROTOCOL } from './room';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
-export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number } = {}) {
+export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number; fwAdmin?: string; geo?: { c: string; p: string } } = {}) {
   const rooms = new Map<string, Room>();
   const limiter = new ConnLimiter(opts.limitPerMinute ?? 1000);
-  const http = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Brinkline relay is running.\n'); });
+  const http = createServer((req, res) => {
+    if ((req.url || '').startsWith('/geo')) { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(opts.geo || { c: process.env.GEO_C || '', p: process.env.GEO_P || '' })); return; }
+    res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Brinkline relay is running.\n');
+  });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const fws = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 });
   http.on('upgrade', (req, sock, head) => {
@@ -24,6 +27,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
   initSchema(sql);
   const hubConns = new Map<any, HubConn>();
   const hub = new Hub(sql, () => [...hubConns.values()], opts.now);
+  hub.fwAdmin = opts.fwAdmin ?? process.env.FOURWAY_ADMIN ?? '';
   fws.on('connection', ws => {
     let att: Att | null = null;
     const c: HubConn = { raw: ws, send: s => ws.send(s), close: (code, r) => ws.close(code, r), att: () => att, setAtt: a => { att = a; } };
@@ -36,6 +40,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     const url = new URL(req.url || '/', 'http://x');
     const sock = { send: (s: string) => ws.send(s), close: (c?: number, r?: string) => ws.close(c, r) };
     if (!limiter.allow(req.socket.remoteAddress || '?')) { Room.refuse(sock, 'Slow down'); return; }
+    if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) { Room.refuse(sock, 'A new version of the game is out: please reload the page'); return; }
     const name = url.searchParams.get('name');
     let room: Room | undefined;
     const creating = url.searchParams.get('create') === '1';
@@ -49,7 +54,9 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
       if (!room || room.closed) { Room.refuse(sock, 'No room with that code'); return; }
     }
     const r = room;
-    const id = r.join(sock, name, creating, hub.redeem(url.searchParams.get('t')));
+    r.onResult = res => hub.result(res);
+    const v = hub.redeem(url.searchParams.get('t'));
+    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '');
     if (id < 0) return;
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });
