@@ -51,5 +51,8 @@ Reviewed 2026-12-09 for v0.3.
   (5 minutes) from a signed-in device; "Sign out other devices" cancels every other device's key and the old
   backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
   else is marked "(guest)". Names are not unique, so the friend code is what tells two players apart.
+- Passkeys: a player can save their account as a passkey (Face ID, fingerprint, Windows Hello; synced by iCloud
+  Keychain, Google Password Manager or similar). The server keeps only the public key; signing in checks a fresh
+  one-use challenge, the website and the signature. The game also asks the browser to keep its data.
 - The connection limits live in each Cloudflare server's memory, so a determined attacker with many addresses
   can still spend the daily allowance.

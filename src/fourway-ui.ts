@@ -3,7 +3,7 @@
 // Location gives a hint about who you are (never the answer): the admin approves every claim.
 
 import type { FriendsUi } from './friends-ui';
-import type { FwView } from './friends';
+import { hasPasskeys, type FwView } from './friends';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const FLAG = 'brinkline.4way';
@@ -100,6 +100,11 @@ export class FourwayUi {
         const act = s.asked ? () => { if (this.confirm(k)) fc.fwCancel(); this.render(); } : can ? () => fc.fwClaim(s.id) : null;
         l.appendChild(this.btn(s.name, sub, act, 'c-' + s.id));
       }
+    }
+    if (hasPasskeys()) { // the way back to your profile on a new or cleared browser
+      const k = list();
+      if (v.member && fc.pk && !fc.pk.mine.length) k.appendChild(this.btn('Save a passkey now', 'so you never lose this profile: Face ID or fingerprint', () => fc.passkeySave(), 'pk-save'));
+      if (!v.member) k.appendChild(this.btn('Sign in with passkey', 'already set up on another browser? Face ID or fingerprint', () => fc.passkeySignIn(), 'pk-in'));
     }
     if (v.admin) {
       head('Admin');

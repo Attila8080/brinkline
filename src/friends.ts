@@ -23,6 +23,15 @@ export function newKey() {
   while (out.length < KEY_LEN) { const b = new Uint8Array(32); crypto.getRandomValues(b); for (const x of b) if (x < 240 && out.length < KEY_LEN) out.push(CODE_ALPHABET[x % 20]); }
   return out.join('');
 }
+export const hasPasskeys = () => typeof window !== 'undefined' && !!(window as any).PublicKeyCredential && !!navigator.credentials && window.isSecureContext;
+const b64u = (b: ArrayBuffer) => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (s: string) => { const t = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); const b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
+function passkeyErr(e: unknown, what: 'save' | 'in') {
+  const n = (e as any)?.name || '';
+  if (n === 'NotAllowedError' || /cancel/i.test(String((e as any)?.message))) return what === 'save' ? 'Passkey not saved (cancelled)' : 'No passkey chosen. If you never saved one on this phone or its account, use the QR or a sign-in code';
+  if (n === 'InvalidStateError') return 'This device already has a passkey for your account';
+  return 'Passkeys did not work here: ' + (n || String(e)).slice(0, 60);
+}
 export const fmtKey = (k: string) => k.replace(/(.{5})(?=.)/g, '$1 ');
 
 export class FriendsClient {
@@ -50,6 +59,7 @@ export class FriendsClient {
 
   start() {
     if (!this.url || this.ws) return;
+    try { (navigator as any).storage?.persist?.(); } catch { /* ask the browser to keep our data; it may say no */ }
     this.stopped = false;
     const ws = new WebSocket(this.url.replace(/\/+$/, '') + '/friends');
     this.ws = ws;
@@ -78,6 +88,7 @@ export class FriendsClient {
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
         this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
+        this.passkeyPrep();
         if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
       case 'fw': {
@@ -109,6 +120,9 @@ export class FriendsClient {
       case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
       case 'linkcode': this.link = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
       case 'linked': break;
+      case 'pkchal': this.pk = { chal: String(m.chal), uid: String(m.uid), name: String(m.name), code: String(m.code), mine: Array.isArray(m.mine) ? m.mine.map(String) : [] }; break;
+      case 'pksaved': this.onNote('Passkey saved: on a new or cleared browser, press Sign in with passkey'); this.passkeyPrep(); break;
+      case 'pkin': if (m.same) { this.onNote('This browser is already signed in to that account'); this.passkeyPrep(); } else { this.useLink(String(m.link)); this.onNote(`Passkey accepted: signing in as ${m.name}…`); } break;
       case 'pair': this.pair = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
       case 'paired': this.pair = null; this.useLink(String(m.link)); this.onNote(`Approved on your phone: signing in as ${m.name}…`); break;
       case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
@@ -124,7 +138,9 @@ export class FriendsClient {
   linking: string | null = null;                         // sign-in code being used on this device
   link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
   pair: { code: string; exp: number } | null = null;
-  fw: FwView | null = null;     // QR code this device shows, for a signed-in phone to approve
+  fw: FwView | null = null;
+  pk: { chal: string; uid: string; name: string; code: string; mine: string[] } | null = null; // a fresh passkey challenge, fetched ahead
+     // QR code this device shows, for a signed-in phone to approve
   onPairInfo: (p: { code: string; dev: string; same: boolean }) => void = () => {};
 
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
@@ -154,6 +170,37 @@ export class FriendsClient {
   pairStart(dev: string) { this.send({ k: 'pair', dev }); }
   pairInfo(code: string) { return this.send({ k: 'pairinfo', code }); }
   approve(code: string) { this.send({ k: 'approve', code }); }
+  // Passkeys. Browsers only open the Face ID / fingerprint prompt straight from a tap, so the challenge
+  // is fetched ahead of time and the tap calls the browser at once.
+  passkeyPrep() { this.pk = null; this.send({ k: 'pkchal' }); }
+  async passkeySave() {
+    const pk = this.pk; if (!pk || !hasPasskeys()) { this.onNote('Passkeys are not available here yet: try again in a moment'); this.passkeyPrep(); return; }
+    this.pk = null;
+    try {
+      const c = await navigator.credentials.create({ publicKey: {
+        rp: { id: location.hostname, name: 'Brinkline' },
+        user: { id: unb64u(pk.uid), name: `${pk.name} (${fmtFc(pk.code)})`, displayName: pk.name },
+        challenge: unb64u(pk.chal),
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+        excludeCredentials: pk.mine.map(id => ({ type: 'public-key' as const, id: unb64u(id) })),
+        attestation: 'none', timeout: 120000,
+      } }) as PublicKeyCredential | null;
+      if (!c) throw new Error('cancelled');
+      const r = c.response as AuthenticatorAttestationResponse;
+      this.send({ k: 'pkreg', cred: { id: c.id, clientDataJSON: b64u(r.clientDataJSON), attestationObject: b64u(r.attestationObject) } });
+    } catch (e) { this.onNote(passkeyErr(e, 'save')); this.passkeyPrep(); }
+  }
+  async passkeySignIn() {
+    const pk = this.pk; if (!pk || !hasPasskeys()) { this.onNote('Passkeys are not available here yet: try again in a moment'); this.passkeyPrep(); return; }
+    this.pk = null;
+    try {
+      const c = await navigator.credentials.get({ publicKey: { challenge: unb64u(pk.chal), rpId: location.hostname, userVerification: 'preferred', timeout: 120000 } }) as PublicKeyCredential | null;
+      if (!c) throw new Error('cancelled');
+      const r = c.response as AuthenticatorAssertionResponse;
+      this.send({ k: 'pklogin', cred: { id: c.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) } });
+    } catch (e) { this.onNote(passkeyErr(e, 'in')); this.passkeyPrep(); }
+  }
   fwClaim(slot: string) { this.send({ k: 'fwclaim', slot }); }
   fwAnswer(slot: string, code: string, yes: boolean) { this.send({ k: 'fwok', slot, code, yes }); }
   fwFree(slot: string) { this.send({ k: 'fwfree', slot }); }

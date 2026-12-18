@@ -4,7 +4,7 @@
 
 import qrcode from 'qrcode-generator';
 import { FourwayUi } from './fourway-ui';
-import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc } from './friends';
+import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc, hasPasskeys } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
 import type { OnlineUi } from './online-ui';
@@ -67,6 +67,9 @@ export class FriendsUi {
     $('#b-me-key').addEventListener('click', () => { if (this.confirm('key')) { this.fc.signOutOthers(); this.showKey = false; } this.renderMe(); });
     $('#b-me-link').addEventListener('click', () => { this.fc.linkCode(); this.renderMe(); });
     $('#b-me-uselink').addEventListener('click', () => on.openPicker('link'));
+    $('#b-me-pk').addEventListener('click', () => this.fc.passkeySave());
+    $('#b-me-pkin').addEventListener('click', () => this.fc.passkeySignIn());
+    if (!hasPasskeys()) { $('#b-me-pk').hidden = true; $('#b-me-pkin').hidden = true; }
     $('#b-me-pair').addEventListener('click', () => { this.fc.pairStart(deviceLabel()); this.renderMe(); });
     $('#b-pq-yes').addEventListener('click', () => { if (this.pairAsk) this.fc.approve(this.pairAsk.code); this.pairAsk = null; on.host.show('#online'); });
     $('#b-pq-no').addEventListener('click', () => { this.pairAsk = null; on.host.show('#online'); });
