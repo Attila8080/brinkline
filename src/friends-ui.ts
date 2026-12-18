@@ -2,6 +2,7 @@
 // incoming invites and join requests, and the backup and privacy screen.
 // Works with a controller (menus are plain buttons), touch and keyboard + mouse.
 
+import qrcode from 'qrcode-generator';
 import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
@@ -15,7 +16,20 @@ const store = {
   del: (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 // screens where an invite may pop up; never in a match
-const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite'];
+const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq'];
+
+export function deviceLabel() {
+  const ua = navigator.userAgent;
+  return /Xbox/i.test(ua) ? 'Xbox' : /iPhone|Android.*Mobile/i.test(ua) ? 'Phone' : /iPad|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'Tablet' : /Macintosh/.test(ua) ? 'Mac' : 'PC';
+}
+// a QR code as an SVG string: dark squares on white, with the quiet margin scanners need
+export function qrSvg(text: string) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), m = 4, size = n + m * 2;
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + m} ${y + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
 
 export class FriendsUi {
   fc: FriendsClient;
@@ -24,12 +38,16 @@ export class FriendsUi {
   armed = ''; armedAt = 0;
   showKey = false;
   pendingAdd = '';
+  pendingPair = '';
+  pairAsk: { code: string; dev: string } | null = null;
+  qrFor = '';
   invited = new Set<string>();
 
   constructor(public on: OnlineUi, url: string) {
     this.fc = new FriendsClient(url, store, () => on.savedName());
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
+    this.fc.onSignedIn = n => on.saveName(n);
     this.fc.onIncoming = i => this.incoming(i);
     $('#fr-box').hidden = false;
     $('#b-invite').hidden = false;
@@ -46,10 +64,23 @@ export class FriendsUi {
     $('#b-me-key').addEventListener('click', () => { if (this.confirm('key')) { this.fc.signOutOthers(); this.showKey = false; } this.renderMe(); });
     $('#b-me-link').addEventListener('click', () => { this.fc.linkCode(); this.renderMe(); });
     $('#b-me-uselink').addEventListener('click', () => on.openPicker('link'));
+    $('#b-me-pair').addEventListener('click', () => { this.fc.pairStart(deviceLabel()); this.renderMe(); });
+    $('#b-pq-yes').addEventListener('click', () => { if (this.pairAsk) this.fc.approve(this.pairAsk.code); this.pairAsk = null; on.host.show('#online'); });
+    $('#b-pq-no').addEventListener('click', () => { this.pairAsk = null; on.host.show('#online'); });
+    this.fc.onPairInfo = p => {
+      if (p.same) { this.note('That device is already signed in as you'); return; }
+      this.pairAsk = p;
+      $('#pq-title').textContent = `Sign in your ${p.dev} as ${this.fc.me?.name || 'you'}?`;
+      $('#pq-text').textContent = `Code ${fmtFc(p.code)}. Only say yes if the ${p.dev} in front of you shows this code. It will get your name, friend code and friends.`;
+      on.host.show('#pairq');
+    };
     $('#b-me-forget').addEventListener('click', () => { if (this.confirm('forget')) this.fc.forget(); this.renderMe(); });
     $('#b-me-back').addEventListener('click', () => on.host.show('#online'));
     // a shared link like ...?friend=ABCDEF sends that player a friend request once we are connected
     const q = new URLSearchParams(location.search), f = cleanFc(q.get('friend') || '');
+    // a scanned QR code like ...?pair=ABCDEF: once connected, ask whether to sign that device in as us
+    const pc = cleanFc(q.get('pair') || '');
+    if (validFc(pc)) { this.pendingPair = pc; q.delete('pair'); try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch { /* ignore */ } }
     if (validFc(f)) {
       this.pendingAdd = f;
       q.delete('friend'); try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch { /* ignore */ }
@@ -68,7 +99,7 @@ export class FriendsUi {
 
   // what friends see about us, and invites that waited for the end of a match
   tick() {
-    if (this.fc.link) this.renderLink();
+    if (this.fc.link || this.fc.pair) this.renderLink();
     const o = this.on, inMatch = !!o.match, inRoom = !!o.client && !!o.lobby && !inMatch;
     const open = inRoom && o.isHost && o.lobby!.slots.some(s => s.s === 'open');
     this.fc.setStatus(inMatch ? 'match' : inRoom ? 'lobby' : 'menu', open);
@@ -78,6 +109,7 @@ export class FriendsUi {
   }
 
   render() {
+    if (this.pendingPair && this.fc.connected && this.fc.me) { this.fc.pairInfo(this.pendingPair); this.pendingPair = ''; }
     if (this.pendingAdd && this.fc.connected && this.fc.me) {
       if (this.pendingAdd !== this.fc.me.code) { this.fc.add(this.pendingAdd); this.note(`Friend request sent to ${fmtFc(this.pendingAdd)}`); }
       this.pendingAdd = '';
@@ -216,8 +248,15 @@ export class FriendsUi {
   }
 
   renderLink() {
-    const l = this.fc.link, left = l ? Math.ceil((l.exp - Date.now()) / 1000) : 0;
-    $('#me-link').textContent = l && left > 0 ? `Sign-in code: ${fmtFc(l.code)} · type it on the other device within ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+    const mmss = (ms: number) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+    const now = Date.now(), l = this.fc.link, p = this.fc.pair;
+    $('#me-link').textContent = l && l.exp > now ? `Sign-in code: ${fmtFc(l.code)} · type it on the other device within ${mmss(l.exp - now)}` : '';
+    const box = $('#me-qr');
+    if (p && p.exp > now) {
+      if (this.qrFor !== p.code) { this.qrFor = p.code; box.querySelector('.qr')!.innerHTML = qrSvg(location.origin + location.pathname + '?pair=' + p.code); }
+      $('#me-qr-text').textContent = `Scan this with the camera of a phone where you play Brinkline. The phone asks you to approve this ${deviceLabel()}. Code ${fmtFc(p.code)}, valid for ${mmss(p.exp - now)}.`;
+      box.hidden = false;
+    } else { box.hidden = true; this.qrFor = ''; }
   }
 
   share() {

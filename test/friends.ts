@@ -139,6 +139,30 @@ const A4 = new P(nk, 'x', true);
 ok((await A4.wait(m => m.k === 'me'))?.code === A.code, 'the new backup code works');
 A4.ws.close();
 
+
+console.log('sign in with a phone (QR)');
+const XB = new P(key(), 'Xbox player'); await XB.wait(m => m.k === 'me');
+XB.send({ k: 'pair', dev: 'Xbox' });
+const pr = await XB.wait(m => m.k === 'pair');
+ok(pr && /^[ACDEFGHJKMNPQRTUVWXY]{6}$/.test(pr.code), `the Xbox gets a code for its QR (${pr?.code})`);
+A4.got = [];
+const A5 = new P(nk, 'x', true); await A5.wait(m => m.k === 'me');
+A5.send({ k: 'pairinfo', code: pr.code });
+const info = await A5.wait(m => m.k === 'pairinfo');
+ok(info?.dev === 'Xbox' && !info.same, 'the phone that scanned it sees "Xbox"');
+A5.send({ k: 'approve', code: pr.code });
+const paired = await XB.wait(m => m.k === 'paired');
+ok(paired?.link && typeof paired.name === 'string' && await A5.wait(m => m.k === 'approved'), 'approve: the Xbox gets a sign-in code for that account');
+const XB2 = new WebSocket(URL0 + '/friends'); const xg: any[] = []; XB2.on('message', d => { const x = String(d); if (x !== 'pong') xg.push(JSON.parse(x)); });
+await new Promise(r => XB2.on('open', r)); XB2.send(JSON.stringify({ k: 'hello', key: key(), name: 'Xbox player', st: 'menu', link: paired.link }));
+await sleep(150);
+ok(xg.find(m => m.k === 'me')?.code === A.code, 'and is signed in as that account');
+A5.send({ k: 'approve', code: pr.code });
+ok((await A5.wait(m => m.k === 'err'))?.msg.includes('run out'), 'the same QR code cannot be approved twice');
+A5.send({ k: 'approve', code: 'QQQQQQ' });
+ok(await A5.wait(m => m.k === 'err'), 'an unknown QR code is refused');
+XB.ws.close(); XB2.close(); A5.ws.close();
+
 console.log('restore, new code, forget');
 const A2 = new P(nk, 'ignored', true);
 ok((await A2.wait(m => m.k === 'me'))?.code === A.code, 'backup code restores the same friend code on another device');

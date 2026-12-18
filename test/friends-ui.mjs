@@ -99,6 +99,24 @@ await N.keyboard.type(linkCode); await N.click('#b-join-go');
 ok(await waitText(N, '#me-note', /Signed in as Bea/), 'the new device is signed in as Bea');
 ok(await waitText(N, '#me-code', new RegExp(await B.textContent('#me-code'))), 'with Bea\'s friend code');
 await shot(N, 'pc-signed-in');
+// sign in with a phone: an "Xbox" shows a QR code, B (signed in as Bea) opens the scanned link and approves
+const X = await page('X', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' });
+await X.goto(withQ('')); await X.click('#b-press'); await X.evaluate(() => document.querySelector('#b-online').click());
+await X.fill('#on-name', 'Couch'); await X.press('#on-name', 'Enter'); await X.waitForSelector('#online.show');
+await sleep(500);
+await X.click('#b-fr-me'); await X.waitForSelector('#me.show');
+await X.click('#b-me-pair');
+ok(await waitText(X, '#me-qr-text', /approve this Xbox\. Code [A-Z]{3}-[A-Z]{3}/), 'the Xbox shows a QR code and its code');
+ok(await X.isVisible('#me-qr .qr svg'), 'QR code is drawn');
+await shot(X, 'xbox-qr');
+const pcode = (await X.textContent('#me-qr-text')).match(/Code ([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
+await B.goto(withQ('pair=' + pcode));
+await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
+ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
+await shot(B, 'phone-approve');
+await B.tap('#b-pq-yes');
+ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#me-code'))), 'the Xbox is now signed in as Bea');
+await shot(X, 'xbox-signed-in');
 await shot(B, 'phone-backup');
 
 ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));

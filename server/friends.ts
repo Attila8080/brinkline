@@ -13,13 +13,14 @@ export const HUB_MAX_MSG = 2048;
 export const INVITE_MS = 2 * 60 * 1000;
 export const TICKET_MS = 60 * 1000;
 export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts 5 minutes
-const LINK_PER_HOUR = 6;
+const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
+const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
 const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
 export type Status = 'menu' | 'lobby' | 'match';
-export interface Att { pid: string; st: Status; open: boolean }
+export interface Att { pid: string; st: Status; open: boolean; pair?: string; pairExp?: number; dev?: string }
 export interface HubConn {
   raw: unknown;                       // the underlying socket, to tell connections apart
   send(s: string): void;
@@ -218,6 +219,29 @@ export class Hub {
         if (!validKey(d.key)) break;
         this.sql('UPDATE players SET khash = ? WHERE id = ?', await hashKey(d.key), me.id);
         c.send(JSON.stringify({ k: 'rekeyed' })); break;
+      }
+      case 'pair': { // a new device (e.g. an Xbox) shows a QR code; a signed-in phone scans it and approves
+        if (this.limited('pair:' + me.id, PAIR_PER_HOUR, 3600e3)) { err('Too many QR codes: try again later'); break; }
+        const live = new Set(this.live().map(x => x.att()?.pair).filter(Boolean));
+        let code = randomLetters(FC_LEN); while (live.has(code)) code = randomLetters(FC_LEN);
+        c.setAtt({ ...a, pair: code, pairExp: now + LINK_MS, dev: DEVICES.includes(d.dev) ? d.dev : 'device' });
+        c.send(JSON.stringify({ k: 'pair', code, exp: now + LINK_MS })); break;
+      }
+      case 'pairinfo': case 'approve': { // the phone that scanned: look up the waiting device, then sign it in as me
+        const code = cleanFc(d.code);
+        const x = validFc(code) ? this.live().find(y => { const t = y.att(); return t?.pair === code && (t.pairExp || 0) >= now; }) : undefined;
+        if (!x) { err('That QR code has run out: make a new one on the other device'); break; }
+        const xa = x.att()!;
+        if (d.k === 'pairinfo') { c.send(JSON.stringify({ k: 'pairinfo', code, dev: xa.dev || 'device', same: xa.pid === me.id })); break; }
+        if (xa.pid === me.id) { err('That device is already signed in as you'); break; }
+        if (this.limited('approve:' + me.id, APPROVE_PER_HOUR, 3600e3)) { err('Too many sign-ins: try again later'); break; }
+        this.sql('DELETE FROM linkcodes WHERE exp < ?', now);
+        let link = randomLetters(FC_LEN);
+        while (this.sql('SELECT code FROM linkcodes WHERE code = ?', link).length) link = randomLetters(FC_LEN);
+        this.sql('INSERT INTO linkcodes(code, pid, exp) VALUES (?, ?, ?)', link, me.id, now + 60e3);
+        x.setAtt({ ...xa, pair: undefined, pairExp: undefined });
+        x.send(JSON.stringify({ k: 'paired', link, name: me.name }));
+        c.send(JSON.stringify({ k: 'approved', dev: xa.dev || 'device' })); break;
       }
       case 'linkcode': { // sign in on another device: a short one-use code, typed there within 5 minutes
         if (this.limited('link:' + me.id, LINK_PER_HOUR, 3600e3)) { err('Too many sign-in codes: try again later'); break; }

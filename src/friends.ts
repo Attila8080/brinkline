@@ -40,6 +40,7 @@ export class FriendsClient {
   onChange: () => void = () => {};
   onIncoming: (i: Incoming) => void = () => {};
   onNote: (text: string) => void = () => {};
+  onSignedIn: (name: string) => void = () => {}; // this device became an existing player: use that player's name here too
 
   constructor(public url: string, public store: KeyStore, public name: () => string) {}
 
@@ -73,8 +74,8 @@ export class FriendsClient {
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
-        if (this.restoring) { this.restoring = null; this.prevKey = null; this.onNote('Restored: welcome back'); }
-        if (this.linking) { this.linking = null; this.prevKey = null; this.onNote(`Signed in as ${this.me.name}: welcome back`); }
+        if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
+        if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
       case 'st': { const f = this.friends.find(x => x.code === m.code); if (f) { f.st = m.st; f.open = !!m.open; } break; }
@@ -97,6 +98,10 @@ export class FriendsClient {
       case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
       case 'linkcode': this.link = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
       case 'linked': break;
+      case 'pair': this.pair = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
+      case 'paired': this.pair = null; this.useLink(String(m.link)); this.onNote(`Approved on your phone: signing in as ${m.name}…`); break;
+      case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
+      case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
       case 'signedout': // another device signed this one out: start again as a new, empty player
         this.store.del(KEY); this.me = null; this.friends = []; this.link = null;
         this.onNote('You were signed out from another device'); break;
@@ -107,6 +112,8 @@ export class FriendsClient {
   pendingKey: string | null = null;
   linking: string | null = null;                         // sign-in code being used on this device
   link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
+  pair: { code: string; exp: number } | null = null;     // QR code this device shows, for a signed-in phone to approve
+  onPairInfo: (p: { code: string; dev: string; same: boolean }) => void = () => {};
 
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
   setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
@@ -131,6 +138,10 @@ export class FriendsClient {
     this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
     this.me = null; this.friends = []; this.restart();
   }
+  // this device (e.g. an Xbox) asks to be signed in from a phone: the hub gives a code to show as a QR code
+  pairStart(dev: string) { this.send({ k: 'pair', dev }); }
+  pairInfo(code: string) { return this.send({ k: 'pairinfo', code }); }
+  approve(code: string) { this.send({ k: 'approve', code }); }
   signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;

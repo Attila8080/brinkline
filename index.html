@@ -162,6 +162,7 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .letters .mb{padding:0;min-height:46px;font-size:20px}
 @media(max-width:600px){.letters{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .bigcode{color:var(--amber);letter-spacing:.12em}
+#me-qr{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:8px 0}#me-qr[hidden]{display:none}#me-qr .qr{width:min(220px,40vh);aspect-ratio:1;flex:none}#me-qr .qr svg{width:100%;height:100%;display:block;border-radius:6px}#me-qr p{flex:1;min-width:200px;margin:0}
 .seats{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;margin:4px 0 14px;max-width:520px}
 .colbtn{min-width:96px;display:flex;align-items:center;gap:6px;justify-content:flex-start}
 .colbtn .dot{width:14px;height:14px;border-radius:50%;display:inline-block;flex:none}
@@ -413,13 +414,21 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="mbs"><button class="mb primary" id="b-in-yes" data-autofocus></button><button class="mb" id="b-in-no"></button></div>
 </div></div>
 
+<div class="overlay" id="pairq"><div class="panel">
+  <h2 id="pq-title"></h2>
+  <p class="sub" id="pq-text"></p>
+  <div class="mbs"><button class="mb primary" id="b-pq-yes">Yes, sign it in</button><button class="mb" id="b-pq-no" data-autofocus>No</button></div>
+</div></div>
+
 <div class="overlay" id="me"><div class="panel scrollable">
   <h2>Your friend code <span id="me-code" class="bigcode"></span></h2>
   <p class="sub">Friends add you with this code. It is safe to share.</p>
   <p class="sub">Backup code: <b id="me-key">hidden</b></p>
   <p class="fine">This is your Brinkline account: your name, friend code and friends. To use it on another device, press Sign in on another device here and type the code there. The backup code also works, even after clearing your browser. Anyone who has it can play as you, so keep it private.</p>
   <p class="sub" id="me-link"></p>
+  <div id="me-qr" hidden><div class="qr"></div><p class="sub" id="me-qr-text"></p></div>
   <div class="mbs">
+    <button class="mb" id="b-me-pair">Sign in with your phone (QR)</button>
     <button class="mb" id="b-me-link">Sign in on another device</button>
     <button class="mb" id="b-me-uselink">Sign in with a code</button>
     <button class="mb" id="b-me-show">Show backup code</button>

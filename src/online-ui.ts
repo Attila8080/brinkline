@@ -123,7 +123,7 @@ export class OnlineUi {
   back(): boolean {
     const cur = this.host.current();
     if (cur === '#join') { this.host.show(this.pickBack); return true; }
-    if (cur === '#friend' || cur === '#me') { this.host.show('#online'); return true; }
+    if (cur === '#friend' || cur === '#me' || cur === '#pairq') { this.host.show('#online'); return true; }
     if (cur === '#invite') { this.host.show('#lobby'); return true; }
     if (cur === '#incoming') { this.friends?.answer(false); return true; }
     return false;
