@@ -96,7 +96,7 @@ export class FriendsUi {
   confirm(what: string) { const now = performance.now(); if (this.armed === what && now - this.armedAt < 4000) { this.armed = ''; return true; } this.armed = what; this.armedAt = now; return false; }
 
   note(t: string) {
-    for (const id of ['#fr-note', '#iv-note', '#me-note']) $(id).textContent = t;
+    for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note']) $(id).textContent = t;
     if (!this.on.host.current()) this.on.host.toast(t);
   }
 

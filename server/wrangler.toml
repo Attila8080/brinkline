@@ -9,7 +9,7 @@ workers_dev = true
 # Web pages allowed to open game connections. Add more, separated by commas.
 ALLOWED_ORIGINS = "https://attila8080.github.io,http://localhost:*"
 # Friend code (6 letters) of the 4-way admin account (Attila8080). Not a secret: only that account can use it.
-FOURWAY_ADMIN = "TVRNQG"
+FOURWAY_ADMIN = "KXJRJH"
 
 [[durable_objects.bindings]]
 name = "ROOMS"
