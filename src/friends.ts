@@ -11,7 +11,7 @@ export type Status = 'menu' | 'lobby' | 'match';
 export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
 export interface FwSlot { id: string; name: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
-export interface FwView { member: string | null; admin: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
+export interface FwView { member: string | null; admin: boolean; canAdmin?: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
 const KEY = 'brinkline.key';

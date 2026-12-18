@@ -144,7 +144,7 @@ export class Hub {
   }
   pushFw(pid: string) {
     const p = this.player(pid); if (!p || !this.connsOf(pid).length) return;
-    this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), id => this.player(id)));
+    this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), !!this.fwAdmin && p.code === this.fwAdmin, id => this.player(id)));
   }
   // a finished match, reported by the room: account friend codes of every human, and of the winners
   result(r: { players?: unknown; winners?: unknown }) {
@@ -272,13 +272,14 @@ export class Hub {
         x.send(JSON.stringify({ k: 'paired', link, name: me.name }));
         c.send(JSON.stringify({ k: 'approved', dev: xa.dev || 'device' })); break;
       }
-      case 'fw': c.send(JSON.stringify(fwView(this.sql, me.id, this.isFwAdmin(me), id => this.player(id)))); break;
+      case 'fw': c.send(JSON.stringify(fwView(this.sql, me.id, this.isFwAdmin(me), !!this.fwAdmin && me.code === this.fwAdmin, id => this.player(id)))); break;
       case 'fwclaim': { // ask for one of the four profiles; the admin approves (the admin's own is checked by code)
         const slot = SLOTS.find(x => x.id === d.slot)?.id; if (!slot) break;
         if (slotOf(this.sql, me.id)) { err('You already have a 4-way profile'); break; }
+        if (slot !== ADMIN_SLOT && this.fwAdmin && me.code === this.fwAdmin) { err('Your profile is Attila8080'); break; }
         if (pidOf(this.sql, slot)) { err('That profile is taken'); break; }
         if (slot === ADMIN_SLOT) {
-          if (!this.fwAdmin || me.code !== this.fwAdmin) { err('Only Attila can take this profile'); break; }
+          if (!this.fwAdmin || me.code !== this.fwAdmin) { err(`Only Attila's own account can take Attila8080. This device is signed in as ${me.code.slice(0, 3)}-${me.code.slice(3)}: sign it in to Attila's account first (Backup and privacy)`); break; }
           this.fwAssign(slot, me.id);
         } else {
           if (this.limited('fwclaim:' + me.id, 5, 3600e3)) { err('Too many requests: try again later'); break; }

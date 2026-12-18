@@ -71,6 +71,8 @@ export class FourwayUi {
     const head = (t: string) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
     const list = () => { const d = document.createElement('div'); d.className = 'frlist'; box.appendChild(d); return d; };
     if (!v) { $('#fw-sub').textContent = fc.connected ? 'Loading…' : 'Connecting to the friends list…'; this.f.restoreFocus(box, focused); return; }
+    const me = fc.me ? `This device: ${fc.me.name} · friend code ${fc.me.code.slice(0, 3)}-${fc.me.code.slice(3)}` : '';
+    $('#fw-me').textContent = me;
     if (v.member) {
       $('#fw-sub').textContent = 'Online matches where every person is one of the four are ranked. AI seats are fine.';
       head('Ranking');
@@ -89,9 +91,12 @@ export class FourwayUi {
       $('#fw-sub').textContent = 'Which one are you? Attila approves each player once. After that the profile is locked to your account on every device you sign in to.';
       const l = list();
       for (const s of v.slots) {
+        // Attila8080 belongs to one account only; that account can take nothing else
+        const adminSlot = s.id === 'attila', mine = !!v.canAdmin;
         const hint = this.hint[0] === s.id ? ' · looks like you' : this.hint.includes(s.id) ? ' · maybe you' : '';
-        const sub = s.taken ? 'taken' : s.asked ? 'waiting for Attila to approve' : 'claim' + hint;
-        l.appendChild(this.btn(s.name, sub, s.taken || s.asked ? null : () => fc.fwClaim(s.id), 'c-' + s.id));
+        const sub = s.taken ? 'taken' : s.asked ? 'waiting for Attila to approve' : adminSlot ? (mine ? 'claim: this is your account' : "Attila's account only") : mine ? 'not yours' : 'claim' + hint;
+        const can = !s.taken && !s.asked && (adminSlot ? mine : !mine);
+        l.appendChild(this.btn(s.name, sub, can ? () => fc.fwClaim(s.id) : null, 'c-' + s.id));
       }
     }
     if (v.admin) {
