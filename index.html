@@ -349,6 +349,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <div class="mbs">
     <button class="mb primary" id="b-create">Create room</button>
     <button class="mb" id="b-join">Join with code</button>
+    <button class="mb" id="b-4way" hidden>4-way</button>
     <button class="mb" id="b-on-back">Back</button>
   </div>
   <div class="grp frbox" id="fr-box" hidden>
@@ -412,6 +413,14 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <h2 id="in-title"></h2>
   <p class="sub" id="in-text"></p>
   <div class="mbs"><button class="mb primary" id="b-in-yes" data-autofocus></button><button class="mb" id="b-in-no"></button></div>
+</div></div>
+
+<div class="overlay" id="fourway"><div class="panel scrollable">
+  <h2>4-way</h2>
+  <p class="sub" id="fw-sub"></p>
+  <div id="fw-body"></div>
+  <div class="mbs"><button class="mb" id="b-fw-back">Back</button></div>
+  <p class="fine">Only the four original players can use this area. Your location only suggests a profile and is never stored.</p>
 </div></div>
 
 <div class="overlay" id="pairq"><div class="panel">

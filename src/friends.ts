@@ -10,6 +10,8 @@ export const FC_LEN = 6, KEY_LEN = 20;
 export type Status = 'menu' | 'lobby' | 'match';
 export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
+export interface FwSlot { id: string; name: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
+export interface FwView { member: string | null; admin: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
 const KEY = 'brinkline.key';
@@ -74,9 +76,18 @@ export class FriendsClient {
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
+        this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
         if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
+      case 'fw': {
+        this.fw = m as FwView;
+        const mine = this.fw.slots?.find(s => s.me); // a 4-way player's name is always their profile name, on every device
+        if (mine) this.onSignedIn(mine.name);
+        break;
+      }
+      case 'fwres': { const me = (m.d as any[])?.find(x => x.slot === this.fw?.member); if (me) this.onNote(`4-way ranking: ${me.delta >= 0 ? '+' : ''}${me.delta}`); break; }
+      case 'fwask': this.onNote(`${m.name} asks to be ${m.slot} in 4-way`); break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
       case 'st': { const f = this.friends.find(x => x.code === m.code); if (f) { f.st = m.st; f.open = !!m.open; } break; }
       case 'req': this.onNote(`${m.name} wants to be friends`); break;
@@ -112,7 +123,8 @@ export class FriendsClient {
   pendingKey: string | null = null;
   linking: string | null = null;                         // sign-in code being used on this device
   link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
-  pair: { code: string; exp: number } | null = null;     // QR code this device shows, for a signed-in phone to approve
+  pair: { code: string; exp: number } | null = null;
+  fw: FwView | null = null;     // QR code this device shows, for a signed-in phone to approve
   onPairInfo: (p: { code: string; dev: string; same: boolean }) => void = () => {};
 
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
@@ -142,6 +154,9 @@ export class FriendsClient {
   pairStart(dev: string) { this.send({ k: 'pair', dev }); }
   pairInfo(code: string) { return this.send({ k: 'pairinfo', code }); }
   approve(code: string) { this.send({ k: 'approve', code }); }
+  fwClaim(slot: string) { this.send({ k: 'fwclaim', slot }); }
+  fwAnswer(slot: string, code: string, yes: boolean) { this.send({ k: 'fwok', slot, code, yes }); }
+  fwFree(slot: string) { this.send({ k: 'fwfree', slot }); }
   signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;

@@ -8,7 +8,7 @@ import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 declare const WebSocketPair: any;
 declare const WebSocketRequestResponsePair: any;
-interface Env { ROOMS: any; FRIENDS: any; ALLOWED_ORIGINS?: string }
+interface Env { ROOMS: any; FRIENDS: any; ALLOWED_ORIGINS?: string; FOURWAY_ADMIN?: string }
 
 const limiter = new ConnLimiter(20);
 const creates = new ConnLimiter(6); // new rooms per address per minute (on top of the connection limit)
@@ -24,6 +24,12 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/') return new Response('Brinkline relay is running.\n', { headers: { 'content-type': 'text/plain' } });
+    if (url.pathname === '/geo') { // country (and postcode area) for the 4-way profile hint: read, never stored
+      const o = req.headers.get('Origin') || '', cf: any = (req as any).cf || {};
+      const h: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+      if (originOk(req, env)) h['access-control-allow-origin'] = o;
+      return new Response(JSON.stringify({ c: cf.country || '', p: String(cf.postalCode || '').toUpperCase().slice(0, 4) }), { headers: h });
+    }
     if (url.pathname !== '/ws' && url.pathname !== '/friends') return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (!originOk(req, env)) return new Response('Forbidden', { status: 403 });
@@ -83,6 +89,7 @@ export class RoomDO {
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];
     server.accept();
     const room = this.room;
+    if (room && !room.closed) room.onResult = r => { this.state.waitUntil?.(hubStub(this.env).fetch('https://hub/result', { method: 'POST', body: JSON.stringify(r) }).catch(() => {})); };
     if (!room || room.closed) { Room.refuse(server, 'No room with that code'); return new Response(null, { status: 101, webSocket: client } as any); }
     const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '');
     if (id >= 0) {
@@ -104,6 +111,7 @@ export class FriendsDO {
     initSchema(sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.hub = new Hub(sql, () => ctx.getWebSockets().map((ws: any) => this.wrap(ws)));
+    this.hub.fwAdmin = String(env.FOURWAY_ADMIN || '').toUpperCase().replace(/[^A-Z]/g, '');
   }
   wrap(ws: any): HubConn {
     return {
@@ -118,6 +126,7 @@ export class FriendsDO {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/ticket') return Response.json(this.hub.redeem(url.searchParams.get('t')));
+    if (url.pathname === '/result') { try { this.hub.result(await req.json()); } catch { /* ignore */ } return new Response('ok'); }
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];
     this.ctx.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client } as any);

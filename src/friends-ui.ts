@@ -3,6 +3,7 @@
 // Works with a controller (menus are plain buttons), touch and keyboard + mouse.
 
 import qrcode from 'qrcode-generator';
+import { FourwayUi } from './fourway-ui';
 import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
@@ -16,7 +17,7 @@ const store = {
   del: (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 // screens where an invite may pop up; never in a match
-const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq'];
+const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq', '#fourway'];
 
 export function deviceLabel() {
   const ua = navigator.userAgent;
@@ -39,12 +40,14 @@ export class FriendsUi {
   showKey = false;
   pendingAdd = '';
   pendingPair = '';
+  fw: FourwayUi;
   pairAsk: { code: string; dev: string } | null = null;
   qrFor = '';
   invited = new Set<string>();
 
   constructor(public on: OnlineUi, url: string) {
     this.fc = new FriendsClient(url, store, () => on.savedName());
+    this.fw = new FourwayUi(this, url);
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
     this.fc.onSignedIn = n => on.saveName(n);
@@ -109,6 +112,7 @@ export class FriendsUi {
   }
 
   render() {
+    this.fw.sync();
     if (this.pendingPair && this.fc.connected && this.fc.me) { this.fc.pairInfo(this.pendingPair); this.pendingPair = ''; }
     if (this.pendingAdd && this.fc.connected && this.fc.me) {
       if (this.pendingAdd !== this.fc.me.code) { this.fc.add(this.pendingAdd); this.note(`Friend request sent to ${fmtFc(this.pendingAdd)}`); }

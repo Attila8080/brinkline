@@ -76,6 +76,11 @@ export class Room {
   closed = false;
   // out-of-sync vote: tick -> peer -> world checksum (frames carry one every second)
   hashes = new Map<number, Map<number, number>>();
+  // match result for 4-way rankings: who played (peer -> friend code, '' for guests) and each player's report
+  starters = new Map<number, string>();
+  results = new Map<number, string>();
+  reported = false;
+  onResult: (r: { players: string[]; winners: string[] }) => void = () => {};
 
   constructor(public code: string, public rate = MSG_RATE, public burst = MSG_BURST) {}
 
@@ -125,6 +130,7 @@ export class Room {
       this.broadcast({ k: 'm', f: id, d }, id);
       return;
     }
+    if (d.k === 'res') { this.result(id, d.w); return; }
     if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
     p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
@@ -139,9 +145,34 @@ export class Room {
     const seated = new Set(r.cfg.players.map((p: any) => p.peer));
     for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
     this.locked = true;
+    for (const q of this.peers.values()) if (seated.has(q.id)) this.starters.set(q.id, q.fc);
     const now = Date.now();
     for (const q of this.peers.values()) q.heard = now;
     this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg } });
+  }
+
+  // End of match: each player's game reports which humans won. Once everyone still here has reported and
+  // a clear majority agrees, the result goes to the friends hub (rated only if every human has an account
+  // there and they are all 4-way members). Reports are never passed on to other players.
+  result(id: number, w: unknown) {
+    if (this.reported || !this.starters.has(id) || this.results.has(id) || !Array.isArray(w) || w.length > MAX_PEERS) return;
+    const win = [...new Set(w.filter(x => this.starters.has(x)))].sort((a, b) => a - b);
+    this.results.set(id, win.join(','));
+    this.settle();
+  }
+  settle() {
+    if (this.reported || !this.results.size) return;
+    const here = [...this.peers.keys()].filter(i => this.starters.has(i));
+    if (!here.every(i => this.results.has(i))) return;
+    const count = new Map<string, number>();
+    for (const v of this.results.values()) count.set(v, (count.get(v) || 0) + 1);
+    const [best, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (n * 2 <= this.results.size) return;
+    this.reported = true;
+    const fcs = [...this.starters.values()];
+    if (fcs.some(f => !f) || fcs.length < 2) return; // a guest played: nothing to rate
+    const winners = best ? best.split(',').map(Number).map(i => this.starters.get(i)!) : [];
+    this.onResult({ players: fcs, winners });
   }
 
   // Out-of-sync vote. Once every player still in the match has reported their checksum for a tick:
@@ -179,6 +210,7 @@ export class Room {
   leave(id: number) {
     if (!this.peers.delete(id)) return;
     for (const t of [...this.hashes.keys()]) this.tally(t); // a tick may now be complete without them
+    this.settle();
     this.broadcast({ k: 'gone', id });
     if (id === this.host && !this.locked) this.close('The host left'); // lobby without a host is useless
     else if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1;

@@ -119,6 +119,19 @@ ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#me-code'))), '
 await shot(X, 'xbox-signed-in');
 await shot(B, 'phone-backup');
 
+// hidden 4-way area: no button normally; ?4way shows it; location hint; a claim waits for Attila
+ok(!(await A.isVisible('#b-4way')), 'no 4-way button for ordinary players');
+const W = await page('W', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+await W.goto(withQ('4way')); await W.click('#b-press'); await W.evaluate(() => document.querySelector('#b-online').click());
+await W.fill('#on-name', 'Wasp'); await W.press('#on-name', 'Enter'); await W.waitForSelector('#online.show');
+ok(await W.isVisible('#b-4way'), 'opening the game once with ?4way shows the 4-way button');
+await sleep(500); await W.click('#b-4way'); await W.waitForSelector('#fourway.show');
+ok(await waitText(W, '#fw-body', /Shaolin Wasp.*looks like you/), 'Australia: Shaolin Wasp looks like you (relay GEO_C=AU)');
+await shot(W, 'pc-4way-claim');
+await W.click('[data-code="c-wasp"]');
+ok(await waitText(W, '#fw-body', /waiting for Attila to approve/), 'claim sent: waiting for Attila');
+ok(!(await W.evaluate(() => location.search.includes('4way'))), 'the ?4way flag is removed from the address');
+
 ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
 await browser.close();
 console.log(fails ? `${fails} FAILED` : 'all friends UI checks passed');

@@ -34,6 +34,11 @@ export class OnlineMatch {
       send: f => client.send(f),
       meta,
     });
+    // the match was decided: tell the relay which people won (it only rates 4-way members)
+    this.game.onOver = () => {
+      const wt = this.game.world.winTeam;
+      client.send({ k: 'res', w: cfg.players.filter(p => p.peer !== undefined && p.team === wt).map(p => p.peer) });
+    };
     // humans who already left between the start message and now
     for (const [peer, pid] of this.pidOfPeer) if (peer !== client.you && !client.peers.has(peer)) this.game.playerLeft(pid);
   }

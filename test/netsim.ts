@@ -71,7 +71,7 @@ async function runMatch(title: string, opts: { humans: number; ais: ('easy' | 'n
     while (g.world.tick < opts.ticks && !g.over) {
       if (b.quitAt !== undefined && g.world.tick >= b.quitAt) { b.client.close(); b.done = true; return; }
       if (b.match!.lost) { b.done = true; return; } // removed by the relay (out of sync)
-      if (b.corruptAt !== undefined && g.world.tick === b.corruptAt) { g.world.players[g.me].supply += 1; b.corruptAt = undefined; }
+      if (b.corruptAt !== undefined && g.world.tick >= b.corruptAt) { g.world.players[g.me].supply += 1; b.corruptAt = undefined; }
       // the "human": the AI decides, orders go through game.issue -> network
       const steps = 1 + Math.floor(Math.random() * 3);
       for (let k = 0; k < steps && g.world.tick < opts.ticks; k++) {
