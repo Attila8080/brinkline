@@ -157,6 +157,7 @@ export class FriendsClient {
   fwClaim(slot: string) { this.send({ k: 'fwclaim', slot }); }
   fwAnswer(slot: string, code: string, yes: boolean) { this.send({ k: 'fwok', slot, code, yes }); }
   fwFree(slot: string) { this.send({ k: 'fwfree', slot }); }
+  fwCancel() { this.send({ k: 'fwcancel' }); }
   signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;

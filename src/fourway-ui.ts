@@ -94,9 +94,11 @@ export class FourwayUi {
         // Attila8080 belongs to one account only; that account can take nothing else
         const adminSlot = s.id === 'attila', mine = !!v.canAdmin;
         const hint = this.hint[0] === s.id ? ' · looks like you' : this.hint.includes(s.id) ? ' · maybe you' : '';
-        const sub = s.taken ? 'taken' : s.asked ? 'waiting for Attila to approve' : adminSlot ? (mine ? 'claim: this is your account' : "Attila's account only") : mine ? 'not yours' : 'claim' + hint;
+        const k = 'cancel-' + s.id;
+        const sub = s.taken ? 'taken' : s.asked ? (this.armed === k ? 'press again to cancel' : 'waiting for Attila · press to cancel') : adminSlot ? (mine ? 'claim: this is your account' : "Attila's account only") : mine ? 'not yours' : 'claim' + hint;
         const can = !s.taken && !s.asked && (adminSlot ? mine : !mine);
-        l.appendChild(this.btn(s.name, sub, can ? () => fc.fwClaim(s.id) : null, 'c-' + s.id));
+        const act = s.asked ? () => { if (this.confirm(k)) fc.fwCancel(); this.render(); } : can ? () => fc.fwClaim(s.id) : null;
+        l.appendChild(this.btn(s.name, sub, act, 'c-' + s.id));
       }
     }
     if (v.admin) {

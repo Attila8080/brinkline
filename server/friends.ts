@@ -289,6 +289,11 @@ export class Hub {
         }
         this.pushFw(me.id); break;
       }
+      case 'fwcancel': { // take back my own waiting claim
+        this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
+        for (const ad of this.fwAdmins()) this.pushFw(ad);
+        this.pushFw(me.id); break;
+      }
       case 'fwok': case 'fwfree': { // admin only: approve or refuse a claim, or free a profile (lost account)
         if (!this.isFwAdmin(me)) break;
         const slot = SLOTS.find(x => x.id === d.slot)?.id; if (!slot) break;

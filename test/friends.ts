@@ -180,6 +180,10 @@ ok((await B.wait(m => m.k === 'fw'))?.slots.find((x: any) => x.id === 'dufus').a
 ok(await A.wait(m => m.k === 'fwask' && m.slot === 'Superdufus'), 'Attila is told');
 const av = await A.wait(m => m.k === 'fw' && m.reqs?.length);
 ok(av?.reqs[0].code === B.code, 'and sees the claim with her friend code');
+C.got = []; C.send({ k: 'fwclaim', slot: 'wasp' });
+ok((await C.wait(m => m.k === 'fw'))?.slots.find((x: any) => x.id === 'wasp').asked, 'a claim by mistake is waiting');
+C.send({ k: 'fwcancel' });
+ok(!(await C.wait(m => m.k === 'fw'))?.slots.find((x: any) => x.id === 'wasp').asked, 'and can be cancelled by the player');
 C.send({ k: 'fwok', slot: 'dufus', code: B.code, yes: true }); await sleep(80);
 ok(!(await B.wait(m => m.k === 'fw' && m.member === 'dufus', 200)), 'a non-admin cannot approve');
 A.send({ k: 'fwok', slot: 'dufus', code: B.code, yes: true });
