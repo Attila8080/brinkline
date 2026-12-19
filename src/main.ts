@@ -49,7 +49,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway'];
+const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway'];
 function show(id: string | null) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();

@@ -51,6 +51,9 @@ export class OnlineUi {
     $('#b-online').addEventListener('click', () => this.open());
     $('#b-on-back').addEventListener('click', () => host.show('#start'));
     $('#b-create').addEventListener('click', () => this.connect({ create: true }));
+    $('#b-quick').addEventListener('click', () => this.connect({ quick: true }));
+    $('#b-qm-cancel').addEventListener('click', () => { this.leave(); host.show('#online'); });
+    $('#b-qm-ai').addEventListener('click', () => { this.client?.send({ k: 'qgo' }); $<HTMLButtonElement>('#b-qm-ai').disabled = true; });
     $('#b-join').addEventListener('click', () => this.openJoin(''));
     $('#b-del').addEventListener('click', () => { this.code = this.code.slice(0, -1); this.renderCode(); });
     $('#b-join-go').addEventListener('click', () => this.joinCode());
@@ -76,7 +79,7 @@ export class OnlineUi {
     $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#online'));
     if (!url) {
       $('#on-status').textContent = 'Online play is not switched on yet: the game server has not been set up. Playing against the AI works as normal.';
-      for (const id of ['#b-create', '#b-join']) $<HTMLButtonElement>(id).disabled = true;
+      for (const id of ['#b-quick', '#b-create', '#b-join']) $<HTMLButtonElement>(id).disabled = true;
     }
     // a shared link like ...?room=ABCDE opens the join screen with the code filled in
     const room = cleanCode(new URLSearchParams(location.search).get('room') || '');
@@ -125,6 +128,7 @@ export class OnlineUi {
     if (cur === '#join') { this.host.show(this.pickBack); return true; }
     if (cur === '#friend' || cur === '#me' || cur === '#pairq' || cur === '#fourway') { this.host.show('#online'); return true; }
     if (cur === '#invite') { this.host.show('#lobby'); return true; }
+    if (cur === '#quick') { this.leave(); this.host.show('#online'); return true; }
     if (cur === '#incoming') { this.friends?.answer(false); return true; }
     return false;
   }
@@ -144,14 +148,14 @@ export class OnlineUi {
     return false;
   }
 
-  async connect(p: { create?: boolean; code?: string }) {
+  async connect(p: { create?: boolean; code?: string; quick?: boolean }) {
     const url = relayUrl(location.search); if (!url) return;
     this.leave();
     const name = this.saveName($<HTMLInputElement>('#on-name').value);
     const c = new RelayClient(url);
     this.client = c; this.welcomed = false;
     c.onEvent = e => { if (this.client === c) this.onNet(e); };
-    this.message('Connecting', p.create ? 'Making a room…' : `Looking for room ${p.code}…`, false);
+    this.message('Connecting', p.quick ? 'Finding a game…' : p.create ? 'Making a room…' : `Looking for room ${p.code}…`, false);
     // a one-use ticket from the friends hub lets friends in the room see a verified tick beside our name
     const t = this.friends ? await this.friends.fc.ticket() : '';
     if (this.client !== c) return;
@@ -160,6 +164,30 @@ export class OnlineUi {
 
   leave() {
     this.client?.close(); this.client = null; this.lobby = null; this.match = null;
+    this.stopQuickTimer();
+  }
+
+  // Quick Match lobby: the relay seats people, counts down and starts; we only show it
+  qNames: string[] = []; qMax = 4; qDue = 0; qSince = 0; qTimer: any = null;
+  stopQuickTimer() { if (this.qTimer) { clearInterval(this.qTimer); this.qTimer = null; } }
+  renderQuick() {
+    const c = this.client; if (!c) return;
+    const box = $('#qm-seats'); box.innerHTML = '';
+    for (let i = 0; i < this.qMax; i++) {
+      const d = document.createElement('div'), n = this.qNames[i];
+      const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = n ? TEAM_COLORS[i] : 'transparent';
+      d.append(dot, document.createTextNode(n ? n + (i === this.qNames.indexOf(c.peers.get(c.you) || '\u0000') ? ' (you)' : '') : 'Searching…'));
+      if (!n) d.className = 'empty';
+      box.appendChild(d);
+    }
+    const left = this.qDue ? Math.max(0, Math.ceil((this.qDue - performance.now()) / 1000)) : -1;
+    const alone = this.qNames.length < 2, waited = (performance.now() - this.qSince) / 1000;
+    $('#qm-status').textContent = !alone
+      ? (left > 0 ? `${this.qNames.length} of ${this.qMax} players found. Starting in ${left} s.` : 'Starting…')
+      : waited > 45 ? 'Nobody else is looking right now. Keep waiting, or play the AI now.' : 'Looking for players…';
+    const ai = $<HTMLButtonElement>('#b-qm-ai');
+    const showAi = alone && waited > 20;
+    if (ai.hidden === showAi) { ai.hidden = !showAi; this.host.refocus(); }
   }
 
   message(title: string, text: string, ok = true) {
@@ -174,6 +202,13 @@ export class OnlineUi {
     switch (e.k) {
       case 'welcome':
         this.welcomed = true;
+        if (c.quick) {
+          this.qNames = [c.peers.get(c.you) || 'You']; this.qDue = 0; this.qSince = performance.now();
+          $<HTMLButtonElement>('#b-qm-ai').hidden = true; $<HTMLButtonElement>('#b-qm-ai').disabled = false;
+          this.host.show('#quick'); this.renderQuick();
+          this.stopQuickTimer(); this.qTimer = setInterval(() => { if (this.client === c && !this.match) this.renderQuick(); else this.stopQuickTimer(); }, 250);
+          break;
+        }
         if (c.isHost) { this.lobby = emptyLobby({ id: c.you, name: c.peers.get(c.you) || 'Host' }); this.pushLobby(); }
         this.host.show('#lobby'); this.renderLobby();
         break;
@@ -187,7 +222,13 @@ export class OnlineUi {
         if (this.isHost && this.lobby) { unseatPeer(this.lobby, e.id); this.pushLobby(); }
         else this.renderLobby();
         break;
+      case 'q':
+        this.qNames = e.names; this.qMax = e.max; this.qDue = e.left >= 0 ? performance.now() + e.left : 0;
+        this.renderQuick();
+        break;
       case 'msg':
+        // in a Quick Match only the relay can start the match (players cannot send a start)
+        if (c.quick) { if (e.d && e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg); break; }
         // a player picked their colour: the host checks it is their own seat and updates the lobby
         if (this.isHost && this.lobby && e.d && e.d.k === 'col') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setColor(i, e.d.c); break; }
         if (e.from !== c.host) break; // only the host speaks for the lobby
@@ -309,6 +350,7 @@ export class OnlineUi {
 
   begin(cfg: MatchCfg) {
     const c = this.client!;
+    this.stopQuickTimer();
     if (!cfg.players.some(p => p.peer === c.you)) { this.leave(); this.message('Match started without you', 'All seats were taken.'); return; }
     const m = new OnlineMatch(c, cfg, () => { const g = this.match?.game; return g ? [g.selections, g.mainDevice()] : [0, 'unknown']; });
     this.match = m;

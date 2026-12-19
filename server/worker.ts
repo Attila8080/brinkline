@@ -3,12 +3,13 @@
 // One more Durable Object, the friends hub, keeps friend codes and friend links (SQLite) and who is online.
 // Deploys from GitHub Actions (see .github/workflows/pages.yml); no secrets live in this repository.
 
-import { Room, ConnLimiter, randomCode, validCode, PROTOCOL } from './room';
+import { Room, ConnLimiter, randomCode, validCode, PROTOCOL, MAX_PEERS } from './room';
+import { Matchmaker } from './quick';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 declare const WebSocketPair: any;
 declare const WebSocketRequestResponsePair: any;
-interface Env { ROOMS: any; FRIENDS: any; ALLOWED_ORIGINS?: string; FOURWAY_ADMIN?: string }
+interface Env { ROOMS: any; FRIENDS: any; MATCH: any; ALLOWED_ORIGINS?: string; FOURWAY_ADMIN?: string }
 
 const limiter = new ConnLimiter(20);
 const creates = new ConnLimiter(6); // new rooms per address per minute (on top of the connection limit)
@@ -44,6 +45,21 @@ export default {
     if (t) {
       try { const v = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json() as any; if (v && typeof v.fc === 'string') { fc = v.fc; name = String(v.name || name); } } catch { fc = ''; }
     }
+    if (url.searchParams.get('quick') === '1') {
+      // Quick Match: the matchmaker names the fullest open public room (or a new code); a room that has
+      // filled or started in the meantime answers 409 and we ask again without it
+      if (!creates.allow(ip)) return refuseSocket('Too many tries: wait a minute');
+      const skip: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        let pk: any;
+        try { pk = await (await mmStub(env).fetch('https://mm/pick?skip=' + skip.join(','))).json(); } catch { break; }
+        if (!pk || !validCode(pk.code)) break;
+        const res = await roomStub(env, pk.code).fetch(innerReq(req, pk.code, name, !!pk.create, fc, true));
+        if (res.status !== 409) return res;
+        skip.push(pk.code);
+      }
+      return refuseSocket('Quick Match is busy: try again in a moment');
+    }
     if (url.searchParams.get('create') === '1') {
       if (!creates.allow(ip)) return refuseSocket('Too many new rooms: wait a minute');
       for (let i = 0; i < 8; i++) {
@@ -61,9 +77,11 @@ export default {
 
 function roomStub(env: Env, code: string) { return env.ROOMS.get(env.ROOMS.idFromName(code)); }
 function hubStub(env: Env) { return env.FRIENDS.get(env.FRIENDS.idFromName('hub')); }
-function innerReq(req: Request, code: string, name: string, create: boolean, fc: string) {
+function mmStub(env: Env) { return env.MATCH.get(env.MATCH.idFromName('mm')); }
+function innerReq(req: Request, code: string, name: string, create: boolean, fc: string, quick = false) {
   const u = new URL('https://room/ws');
   u.searchParams.set('code', code); u.searchParams.set('name', name); if (create) u.searchParams.set('create', '1');
+  if (quick) u.searchParams.set('quick', '1');
   if (fc) u.searchParams.set('fc', fc);
   return new Request(u.toString(), { headers: req.headers });
 }
@@ -81,10 +99,17 @@ export class RoomDO {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const code = url.searchParams.get('code') || '';
-    const creating = url.searchParams.get('create') === '1';
+    const creating = url.searchParams.get('create') === '1', quick = url.searchParams.get('quick') === '1';
     if (creating) {
       if (this.room && !this.room.closed && !this.room.empty) return new Response('taken', { status: 409 });
       this.room = new Room(code);
+      if (quick) {
+        const r = this.room; r.quick = true;
+        r.onSeats = free => { this.state.waitUntil?.(mmStub(this.env).fetch(`https://mm/report?code=${code}&free=${free}`, { method: 'POST' }).catch(() => {})); };
+      }
+    } else if (quick) {
+      const r = this.room; // the matchmaker's idea of this room is out of date: tell the worker to ask again
+      if (!r || r.closed || !r.quick || r.locked || r.peers.size >= MAX_PEERS) { r?.seats(0); return new Response('full', { status: 409 }); }
     }
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];
     server.accept();
@@ -96,7 +121,7 @@ export class RoomDO {
       server.addEventListener('message', (ev: any) => room.message(id, ev.data));
       server.addEventListener('close', () => room.leave(id));
       server.addEventListener('error', () => room.leave(id));
-      if (!this.timer) this.timer = setInterval(() => { if (this.room?.expired()) { clearInterval(this.timer); this.timer = null; } }, 5000);
+      if (!this.timer) this.timer = setInterval(() => { if (this.room?.expired()) { clearInterval(this.timer); this.timer = null; } }, 1000); // 1 s: quick rooms count down
     }
     return new Response(null, { status: 101, webSocket: client } as any);
   }
@@ -135,4 +160,21 @@ export class FriendsDO {
   async webSocketMessage(ws: any, msg: string | ArrayBuffer) { await this.hub.message(this.wrap(ws), msg); }
   async webSocketClose(ws: any) { this.hub.closed(this.wrap(ws)); try { ws.close(1000); } catch { /* already closed */ } }
   async webSocketError(ws: any) { this.hub.closed(this.wrap(ws)); }
+}
+
+// The Quick Match matchmaker: one per relay. Holds only which public rooms have free seats, in memory.
+// Rooms remind it every 15 s, so if Cloudflare restarts it, it is back up to date within seconds.
+export class MatchDO {
+  mm = new Matchmaker();
+  constructor(public state: any, public env: Env) {}
+  async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === '/pick') return Response.json(this.mm.pick((url.searchParams.get('skip') || '').split(',').filter(validCode)));
+    if (url.pathname === '/report') {
+      const code = url.searchParams.get('code') || '', free = Number(url.searchParams.get('free'));
+      if (validCode(code) && Number.isInteger(free) && free >= 0 && free <= MAX_PEERS) this.mm.report(code, free);
+      return new Response('ok');
+    }
+    return new Response('Not found', { status: 404 });
+  }
 }

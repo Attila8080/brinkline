@@ -16,7 +16,8 @@
     "friendstest": "esbuild test/friends.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.friends.mjs --log-level=warning && node --no-warnings test/.friends.mjs",
     "voices": "esbuild tools/voice-placeholders.ts --bundle --platform=node --outfile=/tmp/voice-placeholders.js --log-level=warning && node /tmp/voice-placeholders.js",
     "voicetest": "node build.mjs && node test/voice.mjs",
-    "passkeytest": "esbuild test/passkey.ts --bundle --platform=node --format=esm --outfile=/tmp/passkey.mjs --log-level=warning && node /tmp/passkey.mjs"
+    "passkeytest": "esbuild test/passkey.ts --bundle --platform=node --format=esm --outfile=/tmp/passkey.mjs --log-level=warning && node /tmp/passkey.mjs",
+    "quicktest": "esbuild test/quick.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.quick.mjs --log-level=warning && node --no-warnings test/.quick.mjs"
   },
   "author": "",
   "devDependencies": {
