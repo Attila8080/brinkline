@@ -568,6 +568,22 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.ellipse(x + sx * (r - 2), y + sy * (r - 2), 4.5, 3.2, sx * sy * 0.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       break;
     }
+    case 'gen': {
+      // power generator: slab, round turbine hall with a team band, a glowing core that pulses, two stacks, cable drums
+      slab(ctx, x, y, r, p);
+      const glow = 0.55 + 0.45 * Math.sin(time * 4 + b.id);
+      ctx.fillStyle = p.roof; ctx.beginPath(); ctx.arc(x - r * 0.12, y + r * 0.05, r * 0.62, 0, Math.PI * 2); ctx.fill(); mat(ctx, 'metal', p);
+      ctx.strokeStyle = p.team; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(x - r * 0.12, y + r * 0.05, r * 0.52, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x - r * 0.12, y + r * 0.05, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+      genCore(ctx, x - r * 0.12, y + r * 0.05, r * 0.3, glow);
+      for (const [sx, sy] of [[0.62, -0.62], [0.62, -0.18]]) { // exhaust stacks
+        ctx.fillStyle = p.metal; ctx.beginPath(); ctx.arc(x + sx * r, y + sy * r, r * 0.17, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1d1e1b'; ctx.beginPath(); ctx.arc(x + sx * r, y + sy * r, r * 0.1, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#e8c440'; ctx.fillRect(x + r * 0.45, y + r * 0.45, r * 0.4, r * 0.4); // warning plate
+      ctx.fillStyle = '#2a2a26'; ctx.beginPath(); ctx.moveTo(x + r * 0.65, y + r * 0.5); ctx.lineTo(x + r * 0.55, y + r * 0.68); ctx.lineTo(x + r * 0.67, y + r * 0.66); ctx.lineTo(x + r * 0.6, y + r * 0.82); ctx.lineTo(x + r * 0.76, y + r * 0.6); ctx.lineTo(x + r * 0.65, y + r * 0.62); ctx.closePath(); ctx.fill();
+      break;
+    }
     case 'pad': {
       slab(ctx, x, y, r * 1.05, p);
       const s = r * 0.42;
@@ -610,6 +626,18 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       }
       break;
     }
+  }
+}
+// the power generator's core: a hot yellow-white disc with a soft halo and a few crackling arcs (k = 0..1 pulse)
+function genCore(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, k: number) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 1.6);
+  g.addColorStop(0, '#fffbe0'); g.addColorStop(0.35, `rgba(255,225,74,${0.75 + 0.25 * k})`); g.addColorStop(1, 'rgba(255,200,40,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(190,230,255,${0.4 + 0.6 * k})`; ctx.lineWidth = 1.2;
+  for (let i = 0; i < 3; i++) {
+    const a = time * 2.3 + i * 2.1; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5);
+    ctx.lineTo(x + Math.cos(a + 0.35) * r * 0.95, y + Math.sin(a + 0.35) * r * 0.95); ctx.lineTo(x + Math.cos(a + 0.1) * r * 1.3, y + Math.sin(a + 0.1) * r * 1.3); ctx.stroke();
   }
 }
 function slab(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, p: Pal) {
@@ -1325,6 +1353,17 @@ function bldParts(b: Ent, p: Pal, ctx?: CanvasRenderingContext2D): Part[] {
       box(x + r * 0.75, y - r * 0.75, r * 0.42, r * 0.42, H, 14, conc, p.roof, 'concrete', c => { // control hut
         c.fillStyle = p.glass; c.fillRect(x + r * 0.58, y - r * 0.92, r * 0.34, r * 0.1);
       });
+      break;
+    }
+    case 'gen': {
+      // turbine hall as a drum in the side's colour, the core glowing on its roof, two tall exhaust stacks
+      const cx = x - r * 0.12, cy = y + r * 0.05, k = 0.55 + 0.45 * Math.sin(time * 4 + b.id);
+      out.push({ pts: circPts(cx, cy, r * 0.62), z0: H, h: 12, ...roof, top: p.roofLight, mat: 'metal', deco: c => {
+        c.strokeStyle = p.team; c.lineWidth = 3.5; c.beginPath(); c.arc(cx, cy, r * 0.52, 0, Math.PI * 2); c.stroke();
+        genCore(c, cx, cy, r * 0.3, k);
+      } });
+      for (const [sx, sy] of [[0.62, -0.62], [0.62, -0.18]]) out.push({ pts: circPts(x + sx * r, y + sy * r, r * 0.17, 10), z0: H, h: 26, ...steel, top: '#1d1e1b' });
+      box(x + r * 0.65, y + r * 0.65, r * 0.4, r * 0.4, H, 5, steel, '#e8c440');
       break;
     }
     case 'turret': {

@@ -20,7 +20,7 @@ export const AI_PROFILES: Record<AiLevel, AiProfile> = {
   passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [], factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false },
 };
 
-const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'turret', 'airpad', 'pad', 'turret'];
+const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'];
 
 export class AI {
   rng: Rng;
@@ -74,6 +74,8 @@ export class AI {
         if ((have[k] || 0) >= tally[k]) continue;
         const d = BLDS[k];
         if (d.tier > pl.tier) continue;
+        // the power generator only when short of masts: it is worth two, so build it while holding less than that
+        if (d.pincome && towers.reduce((a, t) => a + (t.owner === this.me ? w.mastPower(t) : 0), 0) >= d.pincome) continue;
         if (pl.supply >= d.s && pl.power >= d.p) {
           for (const b of bases) { const slot = b.slots.indexOf(0); if (slot >= 0) { out.push({ t: 'build', base: b.id, slot, kind: k }); break; } }
         }

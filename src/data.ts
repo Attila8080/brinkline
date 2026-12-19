@@ -74,7 +74,7 @@ export const UNIT_KEYS = Object.keys(UNITS);
 
 export interface BldDef {
   key: string; name: string; short: string; hp: number; s: number; p: number; time: number; radius: number; tier: number;
-  trains?: string[]; income?: number; gun?: { dmg: number; range: number; cd: number };
+  trains?: string[]; income?: number; pincome?: number; max?: number; gun?: { dmg: number; range: number; cd: number };
 }
 
 export const BLDS: Record<string, BldDef> = {
@@ -85,10 +85,13 @@ export const BLDS: Record<string, BldDef> = {
   garage: { key: 'garage', name: 'Garage', short: 'GAR', hp: 800, s: 200, p: 0, time: 22, radius: 36, tier: 1, trains: ['scout', 'apc', 'tank', 'artillery', 'warden'] },
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 31, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 25, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
+  // Power generator: makes the power of two level-1 masts (2 x RULES.towerPower) without holding any, so a side can tech
+  // up and rush without taking masts first. No supply, no upgrades, one per player (`max`). Not a mast: no laser, no score bonus.
+  gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 250, p: 0, time: 30, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
   // built in the field by an APC (BUNKER below), never in a base slot
   bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 28, tier: 1 },
 };
-export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret'];
+export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
 
 export const TIERS = [
   null,

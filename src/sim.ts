@@ -278,6 +278,7 @@ export class World {
         if (!base || base.owner !== cmd.player || !base.built || !d || c.kind === 'hq' || c.kind === 'outpost' || c.kind === 'bunker') return;
         if (c.slot < 0 || c.slot >= base.slots.length || base.slots[c.slot]) return;
         if (d.tier > pl.tier || pl.supply < d.s || pl.power < d.p) return;
+        if (d.max && this.countBlds(cmd.player, c.kind) >= d.max) return;
         pl.supply -= d.s; pl.power -= d.p;
         const p = this.slotPos(base, c.slot);
         const b = this.spawnBld(c.kind, cmd.player, p.x, p.y, base.id, c.slot, false);
@@ -461,6 +462,8 @@ export class World {
   // the upgrade in progress on b (laser or generator for a mast)
   upInProgress(b: Ent) { return b.type === 'tower' && b.upGen ? this.nextGen(b) : this.nextLevel(b); }
   // power a mast makes per second for its owner: generator level, less what its laser draws
+  // buildings of this kind the player owns, finished or still going up
+  countBlds(pid: number, kind: string) { let n = 0; for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pid && e.kind === kind) n++; return n; }
   mastPower(t: Ent) { return Math.max(0, RULES.towerPower * GENERATOR.mul[t.gen] - (t.laser ? LASER.levels[t.laser - 1].drain : 0)) * t.value; }
   // a building's gun with its upgrade applied
   gunOf(b: Ent) {
@@ -1034,6 +1037,7 @@ export class World {
       if (e.type === 'tower' && e.owner >= 0) held[e.owner]++;
       if (e.owner !== pid) continue;
       if (e.type === 'bld' && e.built) s += (BLDS[e.kind].income || 0) * (e.kind === 'pad' && e.lvl >= 2 ? BLD_UP.padIncome : 1);
+      if (e.type === 'bld' && e.built) p += BLDS[e.kind].pincome || 0;
       if (e.type === 'tower') { p += this.mastPower(e); s += RULES.towerSupply * e.value; }
     }
     const alive = this.players.filter(q => q.alive);
