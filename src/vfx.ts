@@ -625,7 +625,8 @@ function glow() {
 }
 export function glowImg() { return glow(); }
 
-export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'ground' | 'air') {
+// place: on Elevated maps, sets the drawing up for the ground height under each particle
+export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'ground' | 'air', place?: (x: number, y: number) => void) {
   if (layer === 'ground') {
     for (const p of parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 2.5; p.vy *= 1 - dt * 2.5; }
     parts = parts.filter(p => p.t < p.life);
@@ -635,6 +636,7 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
     const k = p.t / p.life; // 0..1
     const isAir = p.k !== 'dust' && p.k !== 'ring';
     if ((layer === 'air') !== isAir) continue;
+    if (place) place(p.x, p.y);
     switch (p.k) {
       case 'dust': {
         const s = p.size + p.grow * k; c.globalAlpha = 0.35 * (1 - k);

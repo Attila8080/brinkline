@@ -3,7 +3,7 @@
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { dayNight, clockText, DN_SET } from './daynight';
 import { DAYNIGHT } from './data';
-import { Game, RItem, soloSetup, VIEW, setIso, setTurn, TurnMode } from './game';
+import { Game, RItem, soloSetup, VIEW, setIso, lockIso, setTurn, TurnMode } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
@@ -11,7 +11,7 @@ import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
-import { MAPS, mapsFor, pickMap } from './map';
+import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
@@ -108,6 +108,7 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
   if (!g) document.body.classList.remove('has-score');
+  lockIso(!!g && !!g.world.map.elev); // Elevated maps: iso for the match, the player's own view back afterwards
   if (g) {
     g.view = { w: window.innerWidth, h: window.innerHeight };
     g.cam.zoom = g.defaultZoom(); g.clampCam();
@@ -141,15 +142,20 @@ registerDropdown('diff', { get: () => soloDiff, set: v => { soloDiff = v as AiLe
   opts: () => [['recruit', 'Recruit', 'learning'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] });
 // players (vs AI: you plus 1-3 AI, free-for-all) and map, remembered per device; the map list follows the player count
 let soloPlayers = recall('brinkline.players', '2', ['2', '3', '4']);
+// Terrain: Flat (the first 9 maps) or Elevated (9 iso-only maps with high ground); each set keeps its own map pick
+let soloSet = recall('brinkline.mapset', 'flat', ['flat', 'elev']) as MapSet;
+const mapKey = (n: number, set: MapSet) => 'brinkline.map' + n + (set === 'elev' ? 'e' : '');
 const soloMaps: Record<string, string> = {};
-for (const n of [2, 3, 4]) soloMaps[n] = recall('brinkline.map' + n, 'random', ['random', ...mapsFor(n).map(m => m.id)]);
-const soloMapFor = (n: number) => soloMaps[n] || 'random';
+for (const n of [2, 3, 4]) for (const set of ['flat', 'elev'] as MapSet[]) soloMaps[mapKey(n, set)] = recall(mapKey(n, set), 'random-' + set, ['random-' + set, ...mapsFor(n, set).map(m => m.id)]);
+const soloMapFor = (n: number) => soloMaps[mapKey(n, soloSet)] || 'random-' + soloSet;
 const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky' };
 const curN = () => (soloMode === 'sandbox' ? 2 : +soloPlayers);
 registerDropdown('players', { get: () => soloPlayers, set: v => { soloPlayers = v; store('brinkline.players', v); refreshDropdowns(); startLabels(); },
   opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'you and two AI'], ['4', '4 players', 'you and three AI']] });
-registerDropdown('map', { get: () => soloMapFor(curN()), set: v => { soloMaps[curN()] = v; store('brinkline.map' + curN(), v); startLabels(); },
-  opts: () => [['random', 'Random', 'any ' + curN() + '-player map'], ...mapsFor(curN()).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
+registerDropdown('terrain', { get: () => soloSet, set: v => { soloSet = v as MapSet; store('brinkline.mapset', v); refreshDropdowns(); startLabels(); },
+  opts: () => [['flat', 'Flat', 'the first 9 maps'], ['elev', 'Elevated', 'high ground, iso view']] });
+registerDropdown('map', { get: () => soloMapFor(curN()), set: v => { soloMaps[mapKey(curN(), soloSet)] = v; store(mapKey(curN(), soloSet), v); startLabels(); },
+  opts: () => [['random-' + soloSet, 'Random', 'any ' + curN() + '-player ' + (soloSet === 'elev' ? 'elevated' : 'flat') + ' map'], ...mapsFor(curN(), soloSet).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
 // teams (vs AI with 3-4 players), your colour and how the match is won, remembered per device
 const TEAM_KEYS = Object.keys(TEAM_PRESETS) as TeamsKey[];
 const soloTeams: Record<string, string> = { 3: recall('brinkline.teams3', 'ffa', TEAM_KEYS), 4: recall('brinkline.teams4', 'ffa', TEAM_KEYS) };
@@ -176,8 +182,9 @@ function startLabels() {
   $('#row-color').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
+  $('#row-terrain').style.display = online ? 'none' : '';
   $('#row-weather').style.display = online ? 'none' : '';
-  const mp = soloMapFor(curN()), mapName = mp === 'random' ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map';
+  const mp = soloMapFor(curN()), mapName = (isRandom(mp) ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map') + (soloSet === 'elev' ? ' (elevated)' : '');
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
@@ -242,9 +249,12 @@ mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerC
 mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') miniJump(e); });
 window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement) && game) toggleView(); });
 // Camera: top-down or isometric (start menu, pause menu, V key); a plain menu button, so the controller reaches it too
-function toggleView() { setIso(!VIEW.iso); if (game) game.clampCam(); refreshDropdowns(); }
+function toggleView() {
+  if (VIEW.isoLock) { game?.toast('Elevated maps are played in the isometric view'); refreshDropdowns(); return; }
+  setIso(!VIEW.iso); if (game) game.clampCam(); refreshDropdowns();
+}
 // Camera turning: quarter turns (default, the art never steps), free, or locked north.
-registerDropdown('view', { get: () => (VIEW.iso ? 'iso' : 'top'), set: v => { if ((v === 'iso') !== VIEW.iso) toggleView(); }, opts: () => [['top', 'Top-down'], ['iso', 'Isometric', 'V key']] });
+registerDropdown('view', { get: () => (VIEW.iso ? 'iso' : 'top'), set: v => { if ((v === 'iso') !== VIEW.iso) toggleView(); }, opts: () => VIEW.isoLock ? [['iso', 'Isometric', 'this map is iso only']] : [['top', 'Top-down'], ['iso', 'Isometric', 'V key']] });
 registerDropdown('rot', { get: () => VIEW.turn, set: v => setTurn(v as TurnMode), opts: () => [['quarter', 'Quarter turns', 'swings 90°'], ['free', 'Free turning', 'art steps'], ['off', 'Locked north']] });
 // weather on screen (per device; the weather's effect on the match is the same for everyone)
 registerDropdown('wfx', { get: () => WFX.level, set: v => { WFX.level = v as WfxLevel; saveWfx(); }, opts: () => [['full', 'Full'], ['light', 'Light', 'less rain, no splashes'], ['off', 'Off', 'icon only']] });
