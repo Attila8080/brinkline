@@ -14,6 +14,7 @@ import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
+import { GORE, setBlood } from './vfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 
@@ -260,6 +261,7 @@ registerDropdown('rot', { get: () => VIEW.turn, set: v => setTurn(v as TurnMode)
 registerDropdown('wfx', { get: () => WFX.level, set: v => { WFX.level = v as WfxLevel; saveWfx(); }, opts: () => [['full', 'Full'], ['light', 'Light', 'less rain, no splashes'], ['off', 'Off', 'icon only']] });
 registerDropdown('wflash', { get: () => (WFX.flash ? 'on' : 'off'), set: v => { WFX.flash = v === 'on'; saveWfx(); }, opts: () => [['on', 'On'], ['off', 'Off']] });
 registerDropdown('wshake', { get: () => (WFX.shake ? 'on' : 'off'), set: v => { WFX.shake = v === 'on'; saveWfx(); }, opts: () => [['on', 'On'], ['off', 'Off']] });
+registerDropdown('blood', { get: () => (GORE.blood ? 'on' : 'off'), set: v => setBlood(v === 'on'), opts: () => [['on', 'On', 'small marks, fade away'], ['off', 'Off']] });
 registerDropdown('dust', { get: () => (FOG.motion ? 'on' : 'off'), set: v => setDustMotion(v === 'on'), opts: () => [['on', 'Drifting'], ['off', 'Still']] });
 mountDropdowns();
 startLabels();

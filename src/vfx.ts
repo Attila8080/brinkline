@@ -40,6 +40,74 @@ function add(p: Partial<P> & { k: PK; x: number; y: number; life: number }) {
 }
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
+// ---------- wrecks and blood (on screen only; fade out, never stamped for good) ----------
+// Destroyed vehicles leave a charred hull that burns for a while then smokes; downed aircraft crash in a
+// fireball and leave burning debris. Fallen soldiers leave a small blood mark that fades (Blood setting).
+const BKEY = 'brinkline.blood';
+export const GORE = { blood: (() => { try { return localStorage.getItem(BKEY) !== 'off'; } catch { return true; } })() };
+export function setBlood(on: boolean) { GORE.blood = on; try { localStorage.setItem(BKEY, on ? 'on' : 'off'); } catch { /* private mode */ } if (!on) bloods = []; }
+interface Wreck { x: number; y: number; ang: number; r: number; air: boolean; t: number; life: number; fire: number; nf: number; ns: number; bits: { dx: number; dy: number; a: number; s: number }[] }
+interface Blood { x: number; y: number; t: number; life: number; r: number; dots: { dx: number; dy: number; s: number }[] }
+let wrecks: Wreck[] = [], bloods: Blood[] = [];
+function addWreck(kind: string, x: number, y: number, air: boolean) {
+  const big = kind === 'warden' || kind === 'carrier';
+  const r = Math.max(10, (UNITS[kind]?.radius || 16) * 1.4);
+  const n = air ? (big ? 9 : 5) : 0;
+  const bits = Array.from({ length: n }, () => ({ dx: rnd(-1.4, 1.4) * r, dy: rnd(-1.4, 1.4) * r, a: rnd(0, Math.PI), s: rnd(0.25, 0.5) * r }));
+  wrecks.push({ x, y, ang: rnd(0, Math.PI * 2), r, air, t: 0, life: big ? 30 : 20, fire: big ? 16 : rnd(8, 12), nf: 0, ns: 0, bits });
+  if (wrecks.length > 40) wrecks.shift();
+  if (air) { // crash: a second, bigger fireball on the ground and debris thrown out
+    explodeAt(x, y, r * (big ? 2.2 : 1.6), -0.25);
+    for (let i = 0; i < 10; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(60, 160); add({ k: 'debris', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.5, 0.9), size: rnd(1.5, 3), t: -0.25 }); }
+  }
+}
+function addBlood(x: number, y: number) {
+  if (!GORE.blood) return;
+  const dots = Array.from({ length: 5 }, () => ({ dx: rnd(-7, 7), dy: rnd(-5, 5), s: rnd(1.2, 2.6) }));
+  bloods.push({ x: x + rnd(-3, 3), y: y + rnd(-3, 3), t: 0, life: 22, r: rnd(3.5, 5.5), dots });
+  if (bloods.length > 90) bloods.shift();
+  for (let i = 0; i < 5; i++) add({ k: 'spark', x, y: y - 4, vx: rnd(-35, 35), vy: rnd(-45, 5), life: rnd(0.2, 0.35), size: 1.6, col: '#8a1410' });
+}
+/** ground layer: charred hulls, debris and blood marks; also keeps the wreck fires and smoke going */
+export function drawWrecks(c: CanvasRenderingContext2D, dt: number, place?: (x: number, y: number) => void) {
+  for (const b of bloods) b.t += dt;
+  bloods = bloods.filter(b => b.t < b.life);
+  for (const b of bloods) {
+    if (place) place(b.x, b.y);
+    const a = Math.min(1, b.t * 6) * Math.min(1, (b.life - b.t) / 6);
+    c.globalAlpha = 0.75 * a; c.fillStyle = '#5e0d0a';
+    c.beginPath(); c.ellipse(b.x, b.y, b.r * Math.min(1, 0.4 + b.t * 2), b.r * 0.7 * Math.min(1, 0.4 + b.t * 2), 0.4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#7a1510'; for (const d of b.dots) { c.beginPath(); c.arc(b.x + d.dx, b.y + d.dy, d.s, 0, Math.PI * 2); c.fill(); }
+  }
+  for (const w of wrecks) {
+    w.t += dt;
+    const burning = w.t < w.fire, smoking = w.t < w.fire + 6;
+    w.nf -= dt; w.ns -= dt;
+    if (burning && w.nf <= 0) { w.nf = 0.07; const src = w.air && w.bits.length ? w.bits[(Math.random() * w.bits.length) | 0] : { dx: rnd(-0.5, 0.5) * w.r, dy: rnd(-0.4, 0.4) * w.r };
+      add({ k: 'fire', x: w.x + src.dx, y: w.y + src.dy, vy: -22, life: rnd(0.35, 0.6), size: w.r * 0.18, grow: w.r * 0.35 }); }
+    if (smoking && w.ns <= 0) { w.ns = burning ? 0.18 : 0.35;
+      add({ k: 'smoke', x: w.x + rnd(-4, 4), y: w.y - 4, vx: rnd(-5, 5) + 6, vy: -20, life: rnd(1.6, 2.6), size: w.r * 0.25, grow: w.r * 1.1, col: burning ? '40,36,34' : '75,70,64' }); }
+  }
+  wrecks = wrecks.filter(w => w.t < w.life);
+  for (const w of wrecks) {
+    if (place) place(w.x, w.y);
+    const a = Math.min(1, (w.life - w.t) / 4);
+    c.globalAlpha = 0.45 * a; c.fillStyle = '#1a1612';
+    c.beginPath(); c.ellipse(w.x, w.y, w.r * 1.5, w.r * 1.2, w.ang, 0, Math.PI * 2); c.fill(); // scorch
+    c.globalAlpha = 0.9 * a;
+    if (w.air) { c.fillStyle = '#26221e'; for (const b of w.bits) { c.save(); c.translate(w.x + b.dx, w.y + b.dy); c.rotate(b.a); c.fillRect(-b.s, -b.s * 0.4, b.s * 2, b.s * 0.8); c.restore(); } }
+    else {
+      c.save(); c.translate(w.x, w.y); c.rotate(w.ang);
+      c.fillStyle = '#2a2622'; c.fillRect(-w.r * 0.95, -w.r * 0.6, w.r * 1.9, w.r * 1.2); // hull
+      c.fillStyle = '#1b1815'; c.fillRect(-w.r * 0.95, -w.r * 0.72, w.r * 1.9, w.r * 0.2); c.fillRect(-w.r * 0.95, w.r * 0.52, w.r * 1.9, w.r * 0.2); // tracks
+      c.fillStyle = '#35302a'; c.beginPath(); c.arc(-w.r * 0.1, 0, w.r * 0.42, 0, Math.PI * 2); c.fill(); // turret
+      if (w.t < w.fire) { c.globalAlpha = 0.6 * a * (0.7 + 0.3 * Math.sin(w.t * 13)); c.fillStyle = '#ff7a2a'; c.beginPath(); c.arc(-w.r * 0.1, 0, w.r * 0.22, 0, Math.PI * 2); c.fill(); }
+      c.restore();
+    }
+  }
+  c.globalAlpha = 1;
+}
+
 // ---------- battlefield (painted once per map, craters and tracks stamped on later) ----------
 export const GROUND_SCALE = 0.5;
 let ground: { map: MapDef; cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: string; textured: boolean } | null = null;
@@ -502,6 +570,8 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       explode(e.x, e.y, 26 * big, e.cls !== 'inf');
       if (e.cls === 'bld') for (let i = 0; i < 14; i++) add({ k: 'smoke', x: e.x + rnd(-30, 30), y: e.y + rnd(-30, 30), vx: rnd(-6, 6), vy: rnd(-14, -4), life: rnd(2.5, 4.5), size: rnd(12, 20), grow: 30, col: '55,50,45', t: -rnd(0, 0.8) });
       if (e.cls === 'air') stamp(c => scorch(c, e.x + 10, e.y + 22, 30));
+      if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(e.kind, e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air');
+      if (e.cls === 'inf') addBlood(e.x, e.y);
     } else if (e.t === 'heal') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 10, grow: 60, col: '#7dffb0' });
       for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x + rnd(-12, 12), y: e.y + rnd(-12, 12), vy: -40, life: 0.6, size: 2, col: '#9dffc0' });
@@ -696,7 +766,7 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
   c.globalAlpha = 1;
 }
 
-export function resetVfx() { killedIds.clear(); parts = []; high = []; vis.clear(); stamps = 0; ground = null; }
+export function resetVfx() { killedIds.clear(); parts = []; high = []; vis.clear(); stamps = 0; ground = null; wrecks = []; bloods = []; }
 
 // night lighting: flashes and fires light up the ground around them (render.ts adds these to its light map)
 export function lightParticles(cb: (x: number, y: number, r: number, a: number, hot: boolean) => void) {

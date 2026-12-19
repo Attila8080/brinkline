@@ -8,18 +8,19 @@ import { Session } from './lockstep';
 import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, BUNKER, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
+import { preloadSfx } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 
-// Camera projection. 'top' = straight down (live game). 'iso' = 2:1 isometric mock-up: the map is turned 45 degrees and
+// Camera projection. 'iso' = 2:1 isometric (default since Dec 2026), 'top' = straight down: the map is turned 45 degrees and
 // tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
 // Toggle with ?view=iso in the URL or the V key. The sim never sees any of this: it is camera + drawing only.
 // The choice is remembered on the device (Camera button in the start and pause menus); ?view=iso / ?view=top in the URL override it.
 const VKEY = 'brinkline.view';
 function savedView() {
   if (typeof location !== 'undefined') { const m = /[?&]view=(iso|top)/.exec(location.search); if (m) return m[1] === 'iso'; }
-  try { return localStorage.getItem(VKEY) === 'iso'; } catch { return false; }
+  try { return localStorage.getItem(VKEY) !== 'top'; } catch { return true; } // isometric unless the player picked top-down
 }
 // Rotation. Quarter turns (default): the right stick, Z/C or a two-finger twist turns the camera 90 degrees at a time,
 // as a quick cross-fade (render.ts), so buildings and units are only ever drawn at an exact rendered angle: no snapping.
@@ -222,7 +223,7 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    preloadVoices();
+    preloadVoices(); preloadSfx();
   }
 
   get pl() { return this.world.players[this.me]; }
@@ -287,11 +288,11 @@ export class Game {
       switch (e.t) {
         case 'shot':
           if (e.owner === this.me || (this.onScreen(e.x2!, e.y2!) && this.ownNear(e.x2!, e.y2!))) combatPing();
-          if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4);
+          if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4, this.panOf(e.x, e.y));
           break;
-        case 'boom': if (this.onScreen(e.x, e.y)) sfx('boom', 0.6); break;
+        case 'boom': if (this.onScreen(e.x, e.y)) sfx('boom', 0.6, this.panOf(e.x, e.y)); break;
         case 'death':
-          if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, 0.6);
+          if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, e.cls === 'inf' ? 0.35 : 0.7, this.panOf(e.x, e.y));
           break;
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); say(e.kind!, 'select'); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
@@ -379,6 +380,7 @@ export class Game {
     if (VIEW.iso && this.world.grid.hgt) for (let i = 0; i < 4; i++) w = flat(this.hLift(w.x, w.y)); // settle on the top that is drawn there
     return w;
   }
+  panOf(x: number, y: number) { const s = this.w2s(x, y); return Math.max(-1, Math.min(1, (s.x / Math.max(1, this.view.w)) * 2 - 1)); }
   onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
   // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
   minZoom() { const m = this.world.map; const pw = VIEW.iso ? (m.w + m.h) * ISO_K : m.w, ph = VIEW.iso ? (m.w + m.h) * ISO_K * VIEW.tilt : m.h; return Math.max(this.view.w / (pw * 0.55), this.view.h / (ph * 0.7)); }
@@ -710,7 +712,7 @@ export class Game {
     return r; // no Sell: a bunker stays until it is destroyed
   }
 
-  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.3, Math.min(this.view.w, this.view.h * 1.6) / 800)); }
+  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / 690)); } // ~15% closer than before (playtest: units too small)
 
   inspect(e: Ent) {
     if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
