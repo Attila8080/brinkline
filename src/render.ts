@@ -14,7 +14,7 @@ import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
+import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, drawWrecks, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -144,7 +144,8 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     clearZ(ctx);
   }
 
-  drawParticles(ctx, dt, 'ground', HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx); // dust, rings: on the sand, under everything standing on it
+  drawParticles(ctx, dt, 'ground', HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx);
+  drawWrecks(ctx, dt, HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx); // charred hulls, crash debris, blood marks // dust, rings: on the sand, under everything standing on it
 
   const units = ents.filter(e => e.type === 'unit' && !e.gar && vis(e)); // units in a bunker are drawn as helmets in it
   const blds = ents.filter(e => e.type === 'bld' && vis(e));
@@ -154,6 +155,15 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const WM = weatherMix(g.world);
   if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
 
+  // team discs: a soft patch of team colour on the ground under every unit, so you can tell sides apart at a glance
+  for (const u of units) {
+    if (u.owner < 0 || !PCOL[u.owner]) continue;
+    const p = pos.get(u.id)!, air = UNITS[u.kind].cls === 'air', R = u.radius * (air ? 0.8 : 1.05) + 3, oy = air && !ISO ? 22 : 0;
+    setZ(p.x, p.y); ground(ctx);
+    ctx.fillStyle = hexA(PCOL[u.owner], air ? 0.18 : 0.3); ctx.beginPath(); ctx.ellipse(p.x, p.y + oy + 1, R, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = hexA(PCOL[u.owner], 0.75); ctx.lineWidth = 1.6; ctx.stroke();
+    clearZ(ctx);
+  }
   // selection rings sit on the ground, under the unit
   for (const u of units) if (g.sel.has(u.id)) { const p = pos.get(u.id)!; setZ(p.x, p.y); ground(ctx); selRing(ctx, p.x, p.y + (UNITS[u.kind].cls === 'air' && !ISO ? 22 : 0), u.radius, '#9fffb0'); clearZ(ctx); }
   for (const b of blds) if (g.selBld === b.id) { setZ(b.x, b.y); ground(ctx); selRing(ctx, b.x, b.y, b.radius + 4, '#9fffb0'); clearZ(ctx); }

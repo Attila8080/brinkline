@@ -19,6 +19,7 @@
 
 import { AudioSettings } from './music';
 import { MODELS } from './models-data';
+import { playSfx } from './sfx';
 
 export const Assets = {
   sprites: {} as Record<string, HTMLImageElement>,
@@ -73,13 +74,11 @@ function recolour(a: typeof Assets, key: string, img: HTMLImageElement) {
   });
 }
 
-const lastPlayed: Record<string, number> = {};
-export function sfx(key: string, volume = 1) {
+// sound effects: files in audio/sfx/ play through sfx.ts (Web Audio, capped); Assets.sound() overrides still work
+export function sfx(key: string, volume = 1, pan = 0) {
+  if (Assets.muted || AudioSettings.muted || AudioSettings.sfx <= 0) return;
   const url = Assets.sounds[key];
-  if (!url || Assets.muted || AudioSettings.muted || AudioSettings.sfx <= 0) return;
-  const now = performance.now();
-  if (now - (lastPlayed[key] || 0) < 60) return; // don't stack the same sound
-  lastPlayed[key] = now;
+  if (!url) { playSfx(key, volume, pan); return; }
   try { const a = new Audio(url); a.volume = Math.min(1, volume * AudioSettings.sfx); a.play().catch(() => {}); } catch { /* audio not available */ }
 }
 
