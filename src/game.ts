@@ -69,7 +69,7 @@ export function tickView(dt: number) {
   VIEW.turning = VIEW.rot !== before;
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
-export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15 };
+export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, gen: 24 };
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
@@ -942,18 +942,21 @@ export class Game {
     return r;
   }
 
+  // a one-per-player building (BLDS[k].max) that this player already has, finished or going up
+  atMax(k: string) { const m = BLDS[k].max; return !!m && this.world.countBlds(this.me, k) >= m; }
+
   buildRadial(base: Ent, slot: number, parent: Radial | null): Radial {
     const items: RItem[] = SLOT_BUILDS.map(k => {
       const d = BLDS[k];
       return {
         label: d.name, sub: this.costText(d.s, d.p), info: bldInfo(k),
         badge: () => d.tier > this.pl.tier ? '🔒' : '',
-        enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && !base.slots[slot],
-        reason: () => (base.slots[slot] ? 'Slot taken' : this.shortReason(d.s, d.p, d.tier)),
+        enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && !base.slots[slot] && !this.atMax(k),
+        reason: () => (base.slots[slot] ? 'Slot taken' : this.atMax(k) ? `Only ${d.max} each` : this.shortReason(d.s, d.p, d.tier)),
         run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${d.name}`); },
       };
     });
-    items.forEach((it, i) => { const d = BLDS[SLOT_BUILDS[i]]; liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.costText(d.s, d.p)); });
+    items.forEach((it, i) => { const k = SLOT_BUILDS[i], d = BLDS[k]; liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(d.s, d.p)); });
     return { title: `Build (slot ${slot + 1})`, items, wx: this.world.slotPos(base, slot).x, wy: this.world.slotPos(base, slot).y, hi: 0, parent };
   }
 
@@ -1052,7 +1055,7 @@ export class Game {
       if (!b) return '';
       if (b.type === 'site') return 'Expansion site';
       if (b.type === 'tower') return `Signal mast · ${b.laser ? 'laser Level ' + b.laser : 'no laser'} · generator Level ${b.gen + 1} · +${+this.world.mastPower(b).toFixed(2)}⚡/s${b.upProg ? (b.upGen ? ' · generator upgrading…' : ' · fitting laser…') : ''}`;
-      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${b.kind === 'bunker' && b.built ? `  · ${this.world.occupants(b).length}/${BUNKER.seats} inside` : ''}`;
+      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${b.kind === 'bunker' && b.built ? `  · ${this.world.occupants(b).length}/${BUNKER.seats} inside` : ''}${BLDS[b.kind].pincome && b.built ? `  · +${+BLDS[b.kind].pincome!.toFixed(2)}⚡/s` : ''}`;
     }
     if (!this.sel.size) return '';
     const counts: Record<string, number> = {};
@@ -1073,6 +1076,7 @@ export function unitInfo(k: string) {
 export function bldInfo(k: string) {
   const d = BLDS[k];
   if (d.income) return `+${+(d.income * RULES.supplyMul).toFixed(2)} supply per second`;
+  if (d.pincome) return `+${+d.pincome.toFixed(2)}⚡/s power, as much as ${Math.round(d.pincome / RULES.towerPower)} masts, without holding any. Tech up and rush early. No supply${d.max ? `. Only ${d.max} each` : ''}`;
   if (d.trains) return `Trains ${d.trains.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
   if (d.gun) return 'Defensive gun, hits ground and air';
   if (k === 'bunker') return `Built by an APC. ${BUNKER.seats} infantry inside keep shooting with +${Math.round((BUNKER.sightMul - 1) * 100)}% sight, double armour and double HP. Max ${BUNKER.max}${BUNKER.perPlayer ? ' each' : ' on the map'}; cannot be sold, build a new one when one is destroyed`;
