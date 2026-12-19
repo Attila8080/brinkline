@@ -30,7 +30,7 @@ const RKEY = 'brinkline.turn';
 function savedTurn(): TurnMode { try { const v = localStorage.getItem(RKEY); return v === 'free' || v === 'off' ? v : 'quarter'; } catch { return 'quarter'; } }
 const VIEW_CUT = { until: 0 };
 const QUARTER = Math.PI / 2, QPUSH = 0.28; // how far a push has to "turn" before it swings a quarter
-export const VIEW = { iso: savedView(), tilt: 0.5, rot: 0, turn: savedTurn(), rotOn: savedTurn() !== 'off', goNorth: false, rotGoal: 0, rotPush: 0, turning: false, cutReq: false };
+export const VIEW = { isoLock: false, isoWas: false, iso: savedView(), tilt: 0.5, rot: 0, turn: savedTurn(), rotOn: savedTurn() !== 'off', goNorth: false, rotGoal: 0, rotPush: 0, turning: false, cutReq: false };
 export function setTurn(m: TurnMode) {
   VIEW.turn = m; VIEW.rotOn = m !== 'off'; VIEW.rotPush = 0; VIEW.goNorth = false;
   if (m === 'off') VIEW.rot = 0;
@@ -77,7 +77,15 @@ export function liftOf(e: Ent) {
   if (e.type === 'tower') return 30;
   return 0;
 }
-export function setIso(on: boolean) { VIEW.iso = on; try { localStorage.setItem(VKEY, on ? 'iso' : 'top'); } catch { /* private mode */ } }
+// Elevated maps are iso only: for the match the view is iso and the toggle is locked; lockIso(false) puts the player's own view back
+export function lockIso(on: boolean) {
+  if (on === VIEW.isoLock) return;
+  if (on) { VIEW.isoWas = VIEW.iso; VIEW.iso = true; } else VIEW.iso = VIEW.isoWas;
+  VIEW.isoLock = on;
+}
+// screen px (before zoom) one level of high ground stands up in the iso view
+export const HL = 46;
+export function setIso(on: boolean) { if (VIEW.isoLock) return; VIEW.iso = on; try { localStorage.setItem(VKEY, on ? 'iso' : 'top'); } catch { /* private mode */ } }
 export const ISO_K = Math.SQRT1_2;
 export function proj(x: number, y: number) {
   if (VIEW.rot) { const c = Math.cos(VIEW.rot), s = Math.sin(VIEW.rot); const rx = x * c - y * s; y = x * s + y * c; x = rx; }
@@ -362,8 +370,15 @@ export class Game {
   }
 
   // ----- camera helpers -----
-  w2s(x: number, y: number) { const p = proj(x - this.cam.x, y - this.cam.y); return { x: p.x * this.cam.zoom + this.view.w / 2, y: p.y * this.cam.zoom + this.view.h / 2 }; }
-  s2w(x: number, y: number) { const p = unproj((x - this.view.w / 2) / this.cam.zoom, (y - this.view.h / 2) / this.cam.zoom); return { x: p.x + this.cam.x, y: p.y + this.cam.y }; }
+  // high ground lifts what stands on it (iso view): w2s adds the lift, s2w finds the ground point that is on screen there
+  hLift(x: number, y: number) { return VIEW.iso && this.world.grid.hgt ? this.world.grid.liftAt(x, y) * HL / 16 : 0; }
+  w2s(x: number, y: number) { const p = proj(x - this.cam.x, y - this.cam.y); return { x: p.x * this.cam.zoom + this.view.w / 2, y: (p.y - this.hLift(x, y)) * this.cam.zoom + this.view.h / 2 }; }
+  s2w(x: number, y: number) {
+    const flat = (lift: number) => { const p = unproj((x - this.view.w / 2) / this.cam.zoom, (y - this.view.h / 2) / this.cam.zoom + lift); return { x: p.x + this.cam.x, y: p.y + this.cam.y }; };
+    let w = flat(0);
+    if (VIEW.iso && this.world.grid.hgt) for (let i = 0; i < 4; i++) w = flat(this.hLift(w.x, w.y)); // settle on the top that is drawn there
+    return w;
+  }
   onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
   // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
   minZoom() { const m = this.world.map; const pw = VIEW.iso ? (m.w + m.h) * ISO_K : m.w, ph = VIEW.iso ? (m.w + m.h) * ISO_K * VIEW.tilt : m.h; return Math.max(this.view.w / (pw * 0.55), this.view.h / (ph * 0.7)); }

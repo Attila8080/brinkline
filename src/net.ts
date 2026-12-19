@@ -4,7 +4,7 @@
 
 import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS, WeatherSetting, weatherOf } from './data';
 import { AiLevel } from './ai';
-import { pickMap, mapsFor } from './map';
+import { pickMap, mapsFor, isRandom, setOfChoice } from './map';
 
 // Easy to read and to pick on a controller: no 0/O, 1/I/L, 5/S, 2/Z, 8/B lookalikes.
 export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
@@ -74,13 +74,14 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team });
     else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team });
   });
-  return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: mapsFor(players.length).some(m => m.id === l.map) ? l.map : 'random' });
+  return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: mapsFor(players.length).some(m => m.id === l.map) || isRandom(l.map) ? l.map : 'random-' + setOfChoice(l.map) });
 }
 // The host asks for a map (or 'random'); the relay picks the seed, and every screen rolls the same
 // random map from it. A map that does not fit the player count also becomes a random one.
 export function resolveMap(cfg: MatchCfg): MatchCfg {
   const n = cfg.players.length;
-  const want = typeof cfg.map === 'string' && mapsFor(n).some(m => m.id === cfg.map) ? cfg.map : 'random';
+  // 'random' (Quick Match) = any map of both sets; a map that does not fit the player count = a random one of its set
+  const want = typeof cfg.map === 'string' && (mapsFor(n).some(m => m.id === cfg.map) || isRandom(cfg.map)) ? cfg.map : 'random-' + setOfChoice(cfg.map);
   return { ...cfg, map: pickMap(want, n, cfg.seed) };
 }
 

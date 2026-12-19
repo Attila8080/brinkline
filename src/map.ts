@@ -4,6 +4,7 @@
 // "Crossroads": 4 players, mirrored on both axes so all four corners are equal.
 // The other seven are baked in maps-data.ts (2p point-mirrored, 3p turned in thirds on a round arena, 4p mirrored or pinwheel).
 import { PACK } from './maps-data';
+import { ELEV_PACK } from './maps-elev';
 
 export const CELL = 50;
 
@@ -19,6 +20,7 @@ export interface MapDef {
   rocks: { x: number; y: number; w: number; h: number; kind?: ObstacleKind }[]; // rectangles in px; blocked for ground units, air flies over
   blobs?: { x: number; y: number; r: number; kind?: ObstacleKind }[]; // round obstacles
   arena?: { cx: number; cy: number; r: number; kind: string }; // round playable area; outside it is blocked
+  elev?: string; // Elevated maps only: height grid, one char per cell (maps-elev.ts); these maps are played in iso view
 }
 
 function mirror(m: { w: number; h: number }, p: { x: number; y: number }) { return { x: m.w - p.x, y: m.h - p.y }; }
@@ -80,40 +82,55 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   return m;
 }
 
-export interface MapInfo { id: string; name: string; biome: Biome; players: number }
+// Two sets: Flat (the first 9, either view) and Elevated (9 with high ground, iso view only)
+export type MapSet = 'flat' | 'elev';
+export interface MapInfo { id: string; name: string; biome: Biome; players: number; elev: boolean }
 export const MAPS: MapInfo[] = [
-  { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2 },
-  { id: 'crossroads', name: 'Crossroads', biome: 'desert', players: 4 },
-  ...PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players! })),
+  { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2, elev: false },
+  { id: 'crossroads', name: 'Crossroads', biome: 'desert', players: 4, elev: false },
+  ...PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: false })),
+  ...ELEV_PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: true })),
 ];
-export const mapsFor = (players: number) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)));
-// a map id that fits this player count; anything unknown (or 'random') falls back to a seeded pick / the first map
+// maps for a player count; set = one set only, leave it out for both
+export const mapsFor = (players: number, set?: MapSet) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)) && (!set || m.elev === (set === 'elev')));
+// map choices besides a map id: 'random' = any map of both sets (Quick Match), 'random-flat' / 'random-elev' = one set
+export const RANDOM_OF: Record<string, MapSet | undefined> = { random: undefined, 'random-flat': 'flat', 'random-elev': 'elev' };
+export const isRandom = (id: unknown) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(RANDOM_OF, id);
+export const setOfChoice = (id: unknown): MapSet => (id === 'random-elev' || MAPS.some(m => m.id === id && m.elev) ? 'elev' : 'flat');
+export const isElevated = (id: unknown) => MAPS.some(m => m.id === id && m.elev);
+// a map id that fits this player count; a random choice rolls a seeded pick; anything unknown falls back to the first flat map
 export function pickMap(id: unknown, players: number, seed = 0): string {
-  const list = mapsFor(players);
-  if (typeof id === 'string' && list.some(m => m.id === id)) return id;
-  if (id === 'random') return list[Math.abs(seed) % list.length].id;
-  return list[0].id;
+  if (typeof id === 'string' && mapsFor(players).some(m => m.id === id)) return id;
+  if (isRandom(id)) { const list = mapsFor(players, RANDOM_OF[id as string]); return list[Math.abs(seed) % list.length].id; }
+  return mapsFor(players, 'flat')[0].id;
 }
 
 export function mapFor(players: number, mode: 'ffa' | '2v2', id?: string): MapDef {
   const want = pickMap(id, players);
   if (want === 'fault-line') return makeMap();
   if (want === 'crossroads') return makeCrossMap(startOrder(mode));
-  const src = PACK.find(m => m.id === want)!;
+  const src = PACK.find(m => m.id === want) || ELEV_PACK.find(m => m.id === want)!;
   const m: MapDef = JSON.parse(JSON.stringify(src));
   if (m.starts.length === 4) {
-    // Four Fields uses the Crossroads corner order; The Quarry is a pinwheel listed round the ring (left, top, right, bottom)
-    const order = m.id === 'the-quarry' ? (mode === '2v2' ? [0, 1, 2, 3] : [0, 2, 1, 3]) : startOrder(mode);
+    // Four Fields, Tableland and Terrace Fields use the Crossroads corner order; The Quarry and The Spires are pinwheels listed round the ring (left, top, right, bottom)
+    const order = m.id === 'the-quarry' || m.id === 'the-spires' ? (mode === '2v2' ? [0, 1, 2, 3] : [0, 2, 1, 3]) : startOrder(mode);
     m.starts = order.map(i => src.starts[i]);
   }
   return m;
 }
 
+// High ground (Elevated maps): every cell has a height in 16ths of a level (0 low, 16 high, 32 summit).
+// Two neighbouring cells connect when they are level, or when one is on a ramp (a height between levels)
+// and they differ by at most RAMP_STEP: so cliffs are walls and ramps are the way up. Scrambles are ramps for infantry only.
+export const LEVEL = 16, RAMP_STEP = 6;
 export class Grid {
   cols: number; rows: number; blocked: Uint8Array;
+  blockedInf: Uint8Array; // infantry: the same, but scrambles are open
+  hgt: Uint8Array | null = null; // height per cell, Elevated maps only
   constructor(public map: MapDef) {
     this.cols = Math.ceil(map.w / CELL); this.rows = Math.ceil(map.h / CELL);
     this.blocked = new Uint8Array(this.cols * this.rows);
+    this.blockedInf = this.blocked;
     for (const r of map.rocks) {
       for (let cy = Math.floor(r.y / CELL); cy < Math.ceil((r.y + r.h) / CELL); cy++)
         for (let cx = Math.floor(r.x / CELL); cx < Math.ceil((r.x + r.w) / CELL); cx++)
@@ -126,19 +143,61 @@ export class Grid {
       if (a && (px - a.cx) * (px - a.cx) + (py - a.cy) * (py - a.cy) > a.r * a.r) { this.blocked[cy * this.cols + cx] = 1; continue; }
       for (const b of map.blobs || []) if ((px - b.x) * (px - b.x) + (py - b.y) * (py - b.y) <= b.r * b.r) { this.blocked[cy * this.cols + cx] = 1; break; }
     }
+    if (map.elev && map.elev.length === this.cols * this.rows) {
+      const h = this.hgt = new Uint8Array(this.cols * this.rows);
+      this.blockedInf = this.blocked.slice();
+      for (let i = 0; i < h.length; i++) { let c = map.elev.charCodeAt(i) - 48; if (c >= 40) { c -= 40; this.blocked[i] = 1; } h[i] = c; }
+    }
+  }
+  // height (16ths of a level) under a point, and the level (0, 1, 2) a unit or building there stands on
+  heightAt(x: number, y: number) { return this.hgt ? this.hgt[this.cellOf(x, y)] : 0; }
+  levelAt(x: number, y: number) { return this.hgt ? (this.hgt[this.cellOf(x, y)] + LEVEL / 2) >> 4 : 0; }
+  // smooth height (16ths) under a point, for drawing: blends across ramp cells, stays sharp at cliff edges
+  liftAt(x: number, y: number) {
+    const h = this.hgt; if (!h) return 0;
+    const c = this.cellOf(x, y), hc = h[c];
+    const fx = x / CELL - 0.5, fy = y / CELL - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const v = (cx: number, cy: number) => {
+      if (cx < 0 || cy < 0 || cx >= this.cols || cy >= this.rows) return hc;
+      const i = cy * this.cols + cx, hi = h[i];
+      return hi === hc || (((hi & 15) !== 0 || (hc & 15) !== 0) && Math.abs(hi - hc) <= RAMP_STEP) ? hi : hc;
+    };
+    const a = v(x0, y0) * (1 - tx) + v(x0 + 1, y0) * tx, b = v(x0, y0 + 1) * (1 - tx) + v(x0 + 1, y0 + 1) * tx;
+    return a * (1 - ty) + b * ty;
+  }
+  // can a ground unit step from cell a to the neighbouring cell b (heights only; blocked cells are checked apart)
+  edgeOK(a: number, b: number) {
+    const h = this.hgt; if (!h || a === b) return true;
+    const ha = h[a], hb = h[b]; if (ha === hb) return true;
+    return ((ha & 15) !== 0 || (hb & 15) !== 0) && Math.abs(ha - hb) <= RAMP_STEP;
+  }
+  blk(inf: boolean) { return inf ? this.blockedInf : this.blocked; }
+  // a small move from (x0, y0) to (x1, y1): not into rock or water, and not up or down a cliff
+  canMove(x0: number, y0: number, x1: number, y1: number, inf = false) {
+    if (x1 < 0 || y1 < 0 || x1 >= this.map.w || y1 >= this.map.h) return false;
+    const b = this.cellOf(x1, y1); if (this.blk(inf)[b]) return false;
+    if (!this.hgt) return true;
+    const a = this.cellOf(x0, y0); if (a === b) return true;
+    const ax = a % this.cols, ay = (a / this.cols) | 0, bx = b % this.cols, by = (b / this.cols) | 0;
+    if (Math.abs(ax - bx) > 1 || Math.abs(ay - by) > 1) return this.lineClear(x0, y0, x1, y1, inf);
+    if (ax !== bx && ay !== by) { // diagonal: through one of the two side cells
+      const s1 = ay * this.cols + bx, s2 = by * this.cols + ax, k = this.blk(inf);
+      return (!k[s1] && this.edgeOK(a, s1) && this.edgeOK(s1, b)) || (!k[s2] && this.edgeOK(a, s2) && this.edgeOK(s2, b));
+    }
+    return this.edgeOK(a, b);
   }
   cellOf(x: number, y: number) {
     const cx = Math.min(this.cols - 1, Math.max(0, Math.floor(x / CELL)));
     const cy = Math.min(this.rows - 1, Math.max(0, Math.floor(y / CELL)));
     return cy * this.cols + cx;
   }
-  isBlockedAt(x: number, y: number) {
+  isBlockedAt(x: number, y: number, inf = false) {
     if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) return true;
-    return this.blocked[this.cellOf(x, y)] === 1;
+    return this.blk(inf)[this.cellOf(x, y)] === 1;
   }
   // nearest open cell centre to a point (BFS ring search)
-  nearestOpen(x: number, y: number) {
-    if (!this.isBlockedAt(x, y)) return { x, y };
+  nearestOpen(x: number, y: number, inf = false) {
+    if (!this.isBlockedAt(x, y, inf)) return { x, y };
     const c0 = this.cellOf(x, y), cx0 = c0 % this.cols, cy0 = Math.floor(c0 / this.cols);
     for (let r = 1; r < 20; r++) {
       let best = -1, bd = 1e18;
@@ -147,7 +206,7 @@ export class Grid {
         const cx = cx0 + dx, cy = cy0 + dy;
         if (cx < 0 || cy < 0 || cx >= this.cols || cy >= this.rows) continue;
         const i = cy * this.cols + cx;
-        if (this.blocked[i]) continue;
+        if (this.blk(inf)[i]) continue;
         const px = cx * CELL + CELL / 2, py = cy * CELL + CELL / 2;
         const d = (px - x) * (px - x) + (py - y) * (py - y);
         if (d < bd) { bd = d; best = i; }
@@ -156,20 +215,34 @@ export class Grid {
     }
     return { x, y };
   }
-  lineClear(x0: number, y0: number, x1: number, y1: number) {
+  lineClear(x0: number, y0: number, x1: number, y1: number, inf = false) {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.sqrt(dx * dx + dy * dy);
     const steps = Math.ceil(len / (CELL / 3));
+    let prev = this.hgt ? this.cellOf(x0, y0) : -1;
     for (let i = 1; i <= steps; i++) {
-      const t = i / steps;
-      if (this.isBlockedAt(x0 + dx * t, y0 + dy * t)) return false;
+      const t = i / steps, x = x0 + dx * t, y = y0 + dy * t;
+      if (this.isBlockedAt(x, y, inf)) return false;
+      if (this.hgt) { // straight lines may not cross a cliff edge either
+        const c = this.cellOf(x, y);
+        if (c !== prev) {
+          const px = prev % this.cols, py = (prev / this.cols) | 0, cx = c % this.cols, cy = (c / this.cols) | 0;
+          if (px !== cx && py !== cy) { const s1 = py * this.cols + cx, s2 = cy * this.cols + px, k = this.blk(inf);
+            if (!((!k[s1] && this.edgeOK(prev, s1) && this.edgeOK(s1, c)) || (!k[s2] && this.edgeOK(prev, s2) && this.edgeOK(s2, c)))) return false; }
+          else if (!this.edgeOK(prev, c)) return false;
+          prev = c;
+        }
+      }
     }
     return true;
   }
   // A* with 8 directions, integer costs, deterministic tie-breaking by cell index.
-  findPath(sx: number, sy: number, tx: number, ty: number): { x: number; y: number }[] {
-    const goal = this.nearestOpen(tx, ty);
-    if (this.lineClear(sx, sy, goal.x, goal.y)) return [goal];
+  // inf: infantry, who may also climb scrambles. With no way there (a cliff top with no ramp in reach),
+  // the path ends at the reachable cell closest to the goal instead of walking into the cliff.
+  findPath(sx: number, sy: number, tx: number, ty: number, inf = false): { x: number; y: number }[] {
+    const goal = this.nearestOpen(tx, ty, inf);
+    if (this.lineClear(sx, sy, goal.x, goal.y, inf)) return [goal];
+    const K = this.blk(inf), H = !!this.hgt;
     const start = this.cellOf(sx, sy), end = this.cellOf(goal.x, goal.y);
     const n = this.cols * this.rows;
     const g = new Int32Array(n).fill(0x3fffffff);
@@ -192,32 +265,36 @@ export class Grid {
     };
     g[start] = 0; push(start, h(start));
     const dirs = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
-    let found = false, iter = 0;
-    while (heap.length && iter++ < 6000) {
+    let found = false, iter = 0, best = start, bestH = h(start);
+    while (heap.length && iter++ < (H ? 12000 : 6000)) {
       const cur = pop();
       if (closed[cur]) continue; closed[cur] = 1;
       if (cur === end) { found = true; break; }
+      if (H) { const hc = h(cur); if (hc < bestH || (hc === bestH && cur < best)) { bestH = hc; best = cur; } }
       const cx = cur % this.cols, cy = Math.floor(cur / this.cols);
       for (const [dx, dy, cost] of dirs) {
         const nx = cx + dx, ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= this.cols || ny >= this.rows) continue;
         const ni = ny * this.cols + nx;
-        if (this.blocked[ni] || closed[ni]) continue;
-        if (dx && dy && (this.blocked[cy * this.cols + nx] || this.blocked[ny * this.cols + cx])) continue; // no corner cutting
+        if (K[ni] || closed[ni]) continue;
+        if (dx && dy && (K[cy * this.cols + nx] || K[ny * this.cols + cx])) continue; // no corner cutting
+        if (H && (!this.edgeOK(cur, ni) || (dx && dy && !(this.edgeOK(cur, cy * this.cols + nx) && this.edgeOK(cy * this.cols + nx, ni) && this.edgeOK(cur, ny * this.cols + cx) && this.edgeOK(ny * this.cols + cx, ni))))) continue; // cliffs
         const ng = g[cur] + cost;
         if (ng < g[ni]) { g[ni] = ng; came[ni] = cur; push(ni, ng + h(ni)); }
       }
     }
-    if (!found) return [goal];
-    const cells: number[] = []; for (let c = end; c !== -1 && c !== start; c = came[c]) cells.push(c);
+    if (!found && !H) return [goal];
+    const last = found ? end : best;
+    if (last === start) return H ? [] : [goal];
+    const cells: number[] = []; for (let c = last; c !== -1 && c !== start; c = came[c]) cells.push(c);
     cells.reverse();
     const pts = cells.map(c => ({ x: (c % this.cols) * CELL + CELL / 2, y: Math.floor(c / this.cols) * CELL + CELL / 2 }));
-    pts[pts.length - 1] = goal;
+    if (found) pts[pts.length - 1] = goal;
     // string-pull smoothing
     const out: { x: number; y: number }[] = []; let ax = sx, ay = sy, i = 0;
     while (i < pts.length) {
       let j = pts.length - 1;
-      while (j > i && !this.lineClear(ax, ay, pts[j].x, pts[j].y)) j--;
+      while (j > i && !this.lineClear(ax, ay, pts[j].x, pts[j].y, inf)) j--;
       out.push(pts[j]); ax = pts[j].x; ay = pts[j].y; i = j + 1;
     }
     return out;

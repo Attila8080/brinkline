@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT } from './data';
 import { MapDef, Grid } from './map';
 
 export type Command =
@@ -247,7 +247,7 @@ export class World {
         const spots = this.formation(us, c.x, c.y);
         us.forEach((u, i) => {
           u.order = { t: c.t, x: spots[i].x, y: spots[i].y, target: 0 };
-          u.path = UNITS[u.kind].cls === 'air' ? [spots[i]] : this.grid.findPath(u.x, u.y, spots[i].x, spots[i].y);
+          u.path = UNITS[u.kind].cls === 'air' ? [spots[i]] : this.grid.findPath(u.x, u.y, spots[i].x, spots[i].y, UNITS[u.kind].cls === 'inf');
         });
         break;
       }
@@ -262,7 +262,7 @@ export class World {
             this.leaveBunker(u, false);
           }
           if (this.canHit(UNITS[u.kind], t)) { u.order = { t: 'attack', x: t.x, y: t.y, target: t.id }; u.path = []; u.repath = 0; }
-          else { u.order = { t: 'amove', x: t.x, y: t.y, target: 0 }; u.path = UNITS[u.kind].cls === 'air' ? [{ x: t.x, y: t.y }] : this.grid.findPath(u.x, u.y, t.x, t.y); } // e.g. a sniper sent at a tank: go there, shoot infantry
+          else { u.order = { t: 'amove', x: t.x, y: t.y, target: 0 }; u.path = UNITS[u.kind].cls === 'air' ? [{ x: t.x, y: t.y }] : this.grid.findPath(u.x, u.y, t.x, t.y, UNITS[u.kind].cls === 'inf'); } // e.g. a sniper sent at a tank: go there, shoot infantry
         }
         break;
       }
@@ -528,8 +528,15 @@ export class World {
       if (d.weak.includes(tc)) dmg *= RULES.counteredMul;
       if (t.buffT > 0 && UNITS[t.kind].ability.kind === 'armor') dmg *= 0.5;
     } else if (d.vsBld) dmg *= d.vsBld;
+    if (this.higher(u, t)) dmg *= HEIGHT.dmg;
     return dmg;
   }
+  // high ground: the level (0 low, 1 high, 2 summit) a unit or building stands on; air units are always -1 (no edge either way)
+  levelOf(e: Ent) { return e.type === 'unit' && UNITS[e.kind].cls === 'air' ? -1 : this.grid.levelAt(e.x, e.y); }
+  // a shooter on higher ground than its target: +15% damage and range
+  higher(a: Ent, t: Ent) { if (!this.grid.hgt) return false; const la = this.levelOf(a), lt = this.levelOf(t); return la > 0 && lt >= 0 && la > lt; }
+  hiRange(a: Ent, t: Ent) { return this.higher(a, t) ? HEIGHT.range : 1; }
+  upHigh(e: Ent) { return !!this.grid.hgt && this.levelOf(e) > 0; }
 
   hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1) {
     if (t.type === 'unit' && t.vet > 0) dmg = dmg / (1 + t.vet * RANKS.bonus); // rank armour
@@ -601,9 +608,16 @@ export class World {
     const d = Math.sqrt(dx * dx + dy * dy);
     if (d < 0.001) return true;
     u.fx = dx / d; u.fy = dy / d;
-    if (d <= speed) { u.x = tx; u.y = ty; return true; }
-    u.x += (dx / d) * speed; u.y += (dy / d) * speed;
-    return false;
+    const nx = d <= speed ? tx : u.x + (dx / d) * speed, ny = d <= speed ? ty : u.y + (dy / d) * speed;
+    if (this.grid.hgt && u.type === 'unit' && UNITS[u.kind].cls !== 'air') { // high ground: never walk up or off a cliff, slide along it
+      const inf = UNITS[u.kind].cls === 'inf';
+      if (!this.grid.canMove(u.x, u.y, nx, ny, inf)) {
+        if (this.grid.canMove(u.x, u.y, nx, u.y, inf)) u.x = nx; else if (this.grid.canMove(u.x, u.y, u.x, ny, inf)) u.y = ny;
+        return d <= speed;
+      }
+    }
+    u.x = nx; u.y = ny;
+    return d <= speed;
   }
 
   followPath(u: Ent, speed: number) {
@@ -616,8 +630,9 @@ export class World {
   }
 
   chase(u: Ent, t: Ent, speed: number, air: boolean) {
-    if (air || this.grid.lineClear(u.x, u.y, t.x, t.y)) { u.path = []; this.stepToward(u, t.x, t.y, speed); return; }
-    if (u.repath <= 0 || !u.path.length) { u.path = this.grid.findPath(u.x, u.y, t.x, t.y); u.repath = 20; }
+    const inf = UNITS[u.kind].cls === 'inf';
+    if (air || this.grid.lineClear(u.x, u.y, t.x, t.y, inf)) { u.path = []; this.stepToward(u, t.x, t.y, speed); return; }
+    if (u.repath <= 0 || !u.path.length) { u.path = this.grid.findPath(u.x, u.y, t.x, t.y, inf); u.repath = 20; }
     u.repath--;
     this.followPath(u, speed);
   }
@@ -687,9 +702,11 @@ export class World {
   bunkerBlock(pid: number, x: number, y: number, pending = 0): string {
     const d = BLDS.bunker, r = d.radius, pad = BUNKER.clear;
     if (!(x >= r + pad && y >= r + pad && x <= this.map.w - r - pad && y <= this.map.h - r - pad)) return 'edge';
+    const h0 = this.grid.heightAt(x, y);
     for (let i = 0; i <= 8; i++) {
       const k = i ? r + pad : 0, a = i ? RING8[i - 1] : [0, 0];
       if (this.grid.isBlockedAt(x + a[0] * k, y + a[1] * k)) return 'ground';
+      if (this.grid.hgt && (this.grid.heightAt(x + a[0] * k, y + a[1] * k) !== h0 || h0 % 16)) return 'ground'; // flat ground only: not on a ramp or over a cliff edge
     }
     for (const e of this.ents.values()) {
       if (e.type !== 'bld' && e.type !== 'tower' && e.type !== 'site') continue;
@@ -744,6 +761,7 @@ export class World {
     if (!b) { this.leaveBunker(u, false); return; } // (a destroyed bunker throws them out in removeEnt)
     if (d.dmg <= 0 || b.hp <= 0) return;
     // every slot fires out over the walls: range counts from the bunker's centre plus its radius, so all of them join in
+    if (this.upHigh(b)) range *= HEIGHT.range; // a bunker on high ground looks out over the low ground
     range += b.radius;
     let tgt: Ent | null = null;
     if (u.order.t === 'attack') {
@@ -871,7 +889,7 @@ export class World {
           if (b.lvl >= 3) { u.vet = FACTORY.vetRank; u.kills = RULES.vetKills[FACTORY.vetRank - 1]; }
                     const spot = this.formation([u], base.rallyX, base.rallyY)[0];
           u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
-          u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y);
+          u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y, ud.cls === 'inf');
           this.events.push({ t: 'ready', owner: b.owner, x: u.x, y: u.y, kind });
         }
       }
@@ -879,11 +897,12 @@ export class World {
       if (gun) {
         if (b.cd > 0) b.cd--;
         else {
-          const t = this.acquire(b.x, b.y, b.owner, gun.range, null);
+          let t = this.acquire(b.x, b.y, b.owner, gun.range * (this.upHigh(b) ? HEIGHT.range : 1), null);
+          if (t && !this.higher(b, t) && Math.sqrt(dist2(b, t)) - t.radius > gun.range) t = this.acquire(b.x, b.y, b.owner, gun.range, null); // the longer reach is only over lower ground
           if (t) {
             b.cd = gun.cd;
             this.events.push({ t: 'shot', owner: b.owner, x: b.x, y: b.y, x2: t.x, y2: t.y, cls: 'bld', kind: b.kind });
-            this.hurt(t, gun.dmg, null, b.owner);
+            this.hurt(t, gun.dmg * (this.higher(b, t) ? HEIGHT.dmg : 1), null, b.owner);
           }
         }
       }
@@ -950,11 +969,11 @@ export class World {
         else this.chase(u, tgt, speed, false);
         continue;
       }
-      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, range + 70, d);
+      if (!tgt && d.dmg > 0 && (u.order.t === 'idle' || u.order.t === 'amove')) tgt = this.acquire(u.x, u.y, u.owner, (range + 70) * (this.upHigh(u) ? HEIGHT.range : 1), d);
 
       if (tgt && d.dmg > 0) {
         const dd = Math.sqrt(dist2(u, tgt)) - tgt.radius;
-        const inRange = dd <= range && (!d.minRange || dd >= d.minRange);
+        const inRange = dd <= range * this.hiRange(u, tgt) && (!d.minRange || dd >= d.minRange);
         if (inRange) {
           u.fx = (tgt.x - u.x) / (dd + tgt.radius || 1); u.fy = (tgt.y - u.y) / (dd + tgt.radius || 1);
           if (u.cd <= 0) this.fire(u, tgt);
@@ -966,12 +985,12 @@ export class World {
         } else {
           // idle: chase only within a leash of where it was told to stand
           if (dist2(u, { x: u.anchorX, y: u.anchorY }) < 220 * 220) this.chase(u, tgt, speed, air);
-          else { u.path = this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY); u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 }; }
+          else { u.path = this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, d.cls === 'inf'); u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 }; }
         }
       } else if (u.order.t === 'move' || u.order.t === 'amove') {
         if (this.followPath(u, speed)) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; }
       } else if (u.order.t === 'idle' && dist2(u, { x: u.anchorX, y: u.anchorY }) > 40 * 40 && !u.path.length) {
-        u.path = air ? [{ x: u.anchorX, y: u.anchorY }] : this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY);
+        u.path = air ? [{ x: u.anchorX, y: u.anchorY }] : this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, d.cls === 'inf');
         u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 };
       }
     }
@@ -1144,8 +1163,9 @@ export class World {
   nudge(u: Ent, dx: number, dy: number, air: boolean) {
     const nx = u.x + dx, ny = u.y + dy;
     if (air) { u.x = Math.max(0, Math.min(this.map.w, nx)); u.y = Math.max(0, Math.min(this.map.h, ny)); return; }
-    if (!this.grid.isBlockedAt(nx, u.y)) u.x = nx;
-    if (!this.grid.isBlockedAt(u.x, ny)) u.y = ny;
+    const inf = u.type === 'unit' && UNITS[u.kind].cls === 'inf';
+    if (this.grid.canMove(u.x, u.y, nx, u.y, inf)) u.x = nx;
+    if (this.grid.canMove(u.x, u.y, u.x, ny, inf)) u.y = ny;
   }
 
   // team-based: a team is out when all its players' own Command bases are gone; the last team standing wins at once.
@@ -1260,7 +1280,7 @@ export class World {
     if (!tg) return;
     t.cd = L.cd;
     this.events.push({ t: 'shot', owner: t.owner, x: t.x, y: t.y, x2: tg.x, y2: tg.y, cls: 'laser', kind: 'laser', prev: t.laser });
-    this.hurt(tg, L.dmg * (tg.type === 'unit' ? LASER.vs[UNITS[tg.kind].cls] : 1), null, t.owner);
+    this.hurt(tg, L.dmg * (tg.type === 'unit' ? LASER.vs[UNITS[tg.kind].cls] : 1) * (this.higher(t, tg) ? HEIGHT.dmg : 1), null, t.owner);
   }
   wreckLaser(t: Ent) {
     if (t.laser > 0 || t.gen > 0 || t.upProg > 0) this.events.push({ t: 'boom', owner: -1, x: t.x, y: t.y, x2: 30 });
@@ -1337,7 +1357,7 @@ export class World {
     };
     for (const e of this.ents.values()) {
       if (e.owner < 0) continue;
-      const r = sightOf(e) * this.wx.sight * (e.type === 'unit' && this.night > 0 ? 1 - (1 - DAYNIGHT.sight) * this.night : 1); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
+      const r = sightOf(e) * this.wx.sight * (e.type === 'unit' && this.night > 0 ? 1 - (1 - DAYNIGHT.sight) * this.night : 1) * (this.upHigh(e) ? HEIGHT.sight : 1); if (r) stamp(this.teams[e.owner], e.x, e.y, r);
     }
     for (const z of this.zones) if (z.kind === 'flare' && this.tick < z.end) stamp(this.teams[z.owner], z.x, z.y, z.r);
   }

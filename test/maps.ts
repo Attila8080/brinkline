@@ -15,7 +15,15 @@ for (const info of MAPS) {
     while (q.length) { const c = q.pop()!; const cx = c % g.cols, cy = (c / g.cols) | 0;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= g.cols || ny >= g.rows) continue; const i = ny * g.cols + nx; if (!seen[i] && !g.blocked[i]) { seen[i] = 1; q.push(i); } } }
     const unreach = [...m.starts, ...m.sites, ...m.towers, ...m.crateSpots].filter(p => !seen[g.cellOf(p.x, p.y)]);
-    if (unreach.length) { console.log('UNREACHABLE on', info.name, unreach); bad++; }
+    if (unreach.length && !g.hgt) { console.log('UNREACHABLE on', info.name, unreach); bad++; }
+    if (g.hgt) { // Elevated: vehicles must reach every start, site, mast and crate spot by ramps (A* with cliffs)
+      if (!info.elev || !m.elev) { console.log('ELEV FLAG', info.id); bad++; }
+      for (const s of m.starts) for (const p of [...m.starts, ...m.sites, ...m.towers, ...m.crateSpots]) {
+        const path = g.findPath(s.x, s.y, p.x, p.y);
+        const end = path[path.length - 1];
+        if (!end || (end.x - p.x) ** 2 + (end.y - p.y) ** 2 > 60 * 60) { console.log('NO ROUTE on', info.name, s, '->', p, end); bad++; }
+      }
+    }
     for (let s = 1; s <= N; s++) {
       const n = info.players;
       const game = new Game({ players: [...Array(n)].map((_, i) => ({ name: 'P' + i, ai: 'normal' as const })), teams: mode === '2v2' ? [0, 0, 1, 1] : [...Array(n)].map((_, i) => i), me: 0, seed: s * 131, mode, label: 'test', map: info.id });

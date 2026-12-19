@@ -347,6 +347,10 @@ export const SIGHT = {
   hq: 420, outpost: 360, turret: 300, bunker: 260, bld: 240, building: 160, mast: 200,
 };
 
+// High ground (Elevated maps): standing higher than the target = +15% damage and range; on high ground = +15% sight.
+// One step or two makes no difference; air units neither give nor get it.
+export const HEIGHT = { dmg: 1.15, range: 1.15, sight: 1.15 };
+
 // ---------- Commander powers ----------
 // Command points (★): earned in battle, spent on powers from one menu (LT / T / ★ button).
 export const CP = {
