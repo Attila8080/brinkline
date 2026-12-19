@@ -3,12 +3,14 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { DatabaseSync } from 'node:sqlite';
-import { Room, ConnLimiter, randomCode, validCode, PROTOCOL } from './room';
+import { Room, ConnLimiter, randomCode, validCode, PROTOCOL, MAX_PEERS } from './room';
+import { Matchmaker } from './quick';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number; fwAdmin?: string; geo?: { c: string; p: string } } = {}) {
   const rooms = new Map<string, Room>();
   const limiter = new ConnLimiter(opts.limitPerMinute ?? 1000);
+  const mm = new Matchmaker(c => !!rooms.get(c) && !rooms.get(c)!.closed);
   const http = createServer((req, res) => {
     if ((req.url || '').startsWith('/geo')) { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(opts.geo || { c: process.env.GEO_C || '', p: process.env.GEO_P || '' })); return; }
     res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Brinkline relay is running.\n');
@@ -44,8 +46,21 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) { Room.refuse(sock, 'A new version of the game is out: please reload the page'); return; }
     const name = url.searchParams.get('name');
     let room: Room | undefined;
-    const creating = url.searchParams.get('create') === '1';
-    if (creating) {
+    let creating = url.searchParams.get('create') === '1';
+    if (url.searchParams.get('quick') === '1') {
+      // Quick Match: the matchmaker picks the fullest open public room, or a new code
+      const skip: string[] = [];
+      for (let i = 0; i < 5 && !room; i++) {
+        const pk = mm.pick(skip), ex = rooms.get(pk.code);
+        if (ex && !ex.closed) {
+          if (ex.quick && !ex.locked && ex.peers.size < MAX_PEERS) room = ex; else skip.push(pk.code);
+        } else if (pk.create) {
+          const r = new Room(pk.code, opts.msgRate); r.quick = true; r.onSeats = f => mm.report(pk.code, f);
+          rooms.set(pk.code, r); room = r; creating = true;
+        } else skip.push(pk.code);
+      }
+      if (!room) { Room.refuse(sock, 'Busy, try again'); return; }
+    } else if (creating) {
       let code = randomCode(); while (rooms.get(code) && !rooms.get(code)!.closed) code = randomCode();
       room = new Room(code, opts.msgRate); rooms.set(code, room);
     } else {
@@ -62,8 +77,8 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });
   });
-  const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 5000);
-  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub }>(res => http.listen(port, () => res({ rooms, hub, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
+  const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 1000); // 1 s: quick rooms count down
+  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub; mm: Matchmaker }>(res => http.listen(port, () => res({ rooms, hub, mm, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
 }
 
 if (process.argv[1] && /relay\.(m?js|ts)$/.test(process.argv[1])) startRelay(+(process.env.PORT || 8787)).then(() => console.log('relay on ws://localhost:' + (process.env.PORT || 8787)));

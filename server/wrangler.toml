@@ -19,6 +19,10 @@ class_name = "RoomDO"
 name = "FRIENDS"
 class_name = "FriendsDO"
 
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "MatchDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -27,3 +31,8 @@ new_sqlite_classes = ["RoomDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["FriendsDO"]
+
+# v3: the Quick Match matchmaker (which public rooms have free seats; memory only)
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["MatchDO"]

@@ -14,6 +14,8 @@ export const PROTOCOL = 2;          // clients older than this are asked to relo
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
+import { quickStartCfg, QUICK_TIMES } from './quick';
+
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
 
 export function randomCode() {
@@ -81,6 +83,11 @@ export class Room {
   results = new Map<number, string>();
   reported = false;
   onResult: (r: { players: string[]; winners: string[] }) => void = () => {};
+  // Quick Match room: the relay runs the lobby (seats, countdown, AI fill, start); nobody can change settings or kick.
+  quick = false;
+  quickDue = 0;      // when the match starts on its own (0 = waiting for a second person)
+  onSeats: (free: number) => void = () => {}; // tells the matchmaker how many seats are still free (0 = full or started)
+  seatsTold = 0;
 
   constructor(public code: string, public rate = MSG_RATE, public burst = MSG_BURST) {}
 
@@ -105,8 +112,9 @@ export class Room {
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
-    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined })) });
+    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, quick: this.quick || undefined, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined })) });
     this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined }, p.id);
+    if (this.quick) this.quickUpdate(true);
     return p.id;
   }
 
@@ -121,6 +129,11 @@ export class Room {
     this.lastActive = now;
     if (d.k === 'ping') { this.sendTo(p, { k: 'pong', t: d.t }); return; }
     // Only the messages the game really sends are passed on; anything else is dropped.
+    if (!this.locked && this.quick) {
+      // the only thing a player can ask in a quick room: "nobody else is here, let me play the AI now"
+      if (d.k === 'qgo' && this.peers.size === 1) this.quickStart();
+      return;
+    }
     if (!this.locked) {
       if (id === this.host) {
         if (d.k === 'kick') { if (d.id !== id && this.peers.has(d.id)) this.kick(d.id, 'Removed by the host'); return; }
@@ -212,13 +225,34 @@ export class Room {
     for (const t of [...this.hashes.keys()]) this.tally(t); // a tick may now be complete without them
     this.settle();
     this.broadcast({ k: 'gone', id });
-    if (id === this.host && !this.locked) this.close('The host left'); // lobby without a host is useless
+    if (this.quick && !this.locked) { if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1; this.quickUpdate(false); }
+    else if (id === this.host && !this.locked) this.close('The host left'); // lobby without a host is useless
     else if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1;
     if (this.empty) this.closed = true;
   }
 
+  // Quick room lobby: after every join and leave, work out when the match starts and tell everyone.
+  // 2+ people: start 45 s after the room opened (late arrivals still get 10 s); full: start in 3 s (QUICK_TIMES).
+  quickUpdate(joined: boolean, now = Date.now()) {
+    const n = this.peers.size;
+    if (n < 2) this.quickDue = 0;
+    else if (n >= MAX_PEERS) this.quickDue = Math.min(this.quickDue || Infinity, now + QUICK_TIMES.full);
+    else if (joined) this.quickDue = Math.max(this.quickDue, this.created + QUICK_TIMES.wait, now + QUICK_TIMES.minLeft);
+    this.broadcast({ k: 'q', names: [...this.peers.values()].map(q => q.name), max: MAX_PEERS, left: this.quickDue ? Math.max(0, this.quickDue - now) : -1 });
+    this.seats(this.closed || this.locked || !n ? 0 : MAX_PEERS - n, now);
+  }
+  quickStart() {
+    if (!this.quick || this.locked || !this.peers.size) return;
+    const peers = [...this.peers.values()].sort((a, b) => a.id - b.id);
+    this.host = peers[0].id;
+    this.start(quickStartCfg(peers, true));
+    this.seats(0);
+  }
+  seats(free: number, now = Date.now()) { this.seatsTold = now; this.onSeats(free); }
+
   close(why: string) {
     this.closed = true;
+    if (this.quick) this.seats(0);
     for (const p of [...this.peers.values()]) Room.refuse(p.sock, why);
     this.peers.clear();
   }
@@ -236,6 +270,9 @@ export class Room {
   // call now and then; true when the room should go away
   expired(now = Date.now()) {
     if (this.closed) return true;
+    if (this.quick && !this.locked && this.quickDue && now >= this.quickDue) this.quickStart();
+    // remind the matchmaker now and then: it keeps rooms in memory only, and may have restarted
+    if (this.quick && !this.locked && !this.empty && now - this.seatsTold > 15000) this.seats(MAX_PEERS - this.peers.size, now);
     this.stalled(now);
     if (now - this.lastActive > IDLE_MS) { this.close('Room closed after 10 idle minutes'); return true; }
     if (now - this.created > MAX_AGE_MS) { this.close('Room closed after 4 hours'); return true; }

@@ -171,6 +171,10 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .seat .dot{width:12px;height:12px;border-radius:50%;display:inline-block;margin-right:10px;flex:none}
 .seat span{flex:1}.seat em{font-style:normal;color:var(--dim);font-size:13px;font-weight:500}
 .seat[disabled]{opacity:1;cursor:default}
+.qmseats{display:grid;gap:6px;margin:4px 0 14px;max-width:420px}
+.qmseats div{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.06);font-weight:600}
+.qmseats div.empty{color:var(--dim);font-weight:500;border:1px dashed rgba(255,255,255,.18);background:none}
+.qmseats .dot{width:12px;height:12px;border-radius:50%;flex:none}
 .mb[disabled]{opacity:.5;cursor:default}.mb[disabled]:focus-visible{outline:none}
 .frlist{display:grid;gap:6px;margin:6px 0 8px}
 .fr{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-height:44px}
@@ -344,10 +348,11 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 
 <div class="overlay" id="online"><div class="panel scrollable">
   <h2>Play online</h2>
-  <p class="sub" id="on-status">Make a room and share its code, or join a friend's room.</p>
+  <p class="sub" id="on-status">Quick Match finds you a game with anyone online. Or make a room and share its code, or join a friend's room.</p>
   <label class="namerow">Your name <input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
   <div class="mbs">
-    <button class="mb primary" id="b-create">Create room</button>
+    <button class="mb primary" id="b-quick">Quick Match</button>
+    <button class="mb" id="b-create">Create room</button>
     <button class="mb" id="b-join">Join with code</button>
     <button class="mb" id="b-4way" hidden>4-way</button>
     <button class="mb" id="b-on-back">Back</button>
@@ -376,6 +381,17 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" id="b-join-back">Back</button>
   </div>
   <p class="err" id="join-err"></p>
+</div></div>
+
+<div class="overlay" id="quick"><div class="panel scrollable">
+  <h2>Quick Match</h2>
+  <p class="sub" id="qm-status">Looking for players…</p>
+  <div class="qmseats" id="qm-seats"></div>
+  <div class="mbs">
+    <button class="mb" id="b-qm-ai" hidden>Play the AI now</button>
+    <button class="mb" id="b-qm-cancel">Cancel</button>
+  </div>
+  <p class="fine">Free for all, up to 4 players, random map, total destruction. With two or more people in, the match starts after 45 seconds and any empty seats go to the AI (Normal). Your name is the one shown on the Play online screen.</p>
 </div></div>
 
 <div class="overlay" id="lobby"><div class="panel">
