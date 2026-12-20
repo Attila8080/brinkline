@@ -18,7 +18,7 @@ function fresh() {
 }
 const D = BLDS.gen;
 ok(SLOT_BUILDS.includes('gen'), 'the generator is in the build menu');
-ok(D.tier === 1 && D.s === 250 && D.p === 0 && D.hp === 800 && D.max === 1, 'Tier 1, 250 supply, no power, 800 HP, one each');
+ok(D.tier === 1 && D.s === 350 && D.p === 0 && D.hp === 800 && D.max === 1, 'Tier 1, 350 supply, no power, 800 HP, one each');
 ok(Math.abs(D.pincome! - 2 * RULES.towerPower) < 1e-9, 'makes the power of two masts');
 {
   const w = fresh(), p0 = w.players[0], hq = w.get(p0.hq)!;

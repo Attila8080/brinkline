@@ -32,12 +32,12 @@ export interface UnitDef {
 
 export const UNITS: Record<string, UnitDef> = {
   scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 150, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
-    s: 75, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air'], capMul: 1.5, radius: 15, from: 'garage',
+    s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage',
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
   apc: { key: 'apc', name: 'APC', short: 'APC', cls: 'veh', tier: 1, hp: 430, dmg: 6, range: 150, cd: sec(0.5), speed: 106,
     s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage',
     ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
-  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 11, range: 150, cd: sec(0.7), speed: 67,
+  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 12, range: 150, cd: sec(0.7), speed: 67,
     s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
     ability: { kind: 'grenade', name: 'Grenade', cd: 18, dur: 0 } },
   rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 195, dmg: 24, range: 175, cd: sec(1.4), speed: 61,
@@ -46,7 +46,7 @@ export const UNITS: Record<string, UnitDef> = {
   tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 520, dmg: 32, range: 185, cd: sec(1.3), speed: 67,
     s: 210, p: 40, pop: 4, time: 17, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
     ability: { kind: 'armor', name: 'Harden', cd: 20, dur: 4 } },
-  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 390, dmg: 19, range: 165, cd: sec(0.8), speed: 115,
+  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 430, dmg: 19, range: 165, cd: sec(0.8), speed: 115,
     s: 170, p: 35, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 21, from: 'airpad',
     ability: { kind: 'speed', name: 'Afterburner', cd: 15, dur: 3 } },
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 69,
@@ -54,7 +54,7 @@ export const UNITS: Record<string, UnitDef> = {
     ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
   // Long-range marksman: shoots infantry only (no effect on vehicles, aircraft or buildings). Aimed shot = next shot x3.
   // With the Camouflage research (SNIPER below) a sniper that keeps still is hidden in the dust.
-  sniper: { key: 'sniper', name: 'Sniper', short: 'SNP', cls: 'inf', tier: 2, hp: 130, dmg: 75, range: 290, cd: sec(2.5), speed: 60,
+  sniper: { key: 'sniper', name: 'Sniper', short: 'SNP', cls: 'inf', tier: 2, hp: 130, dmg: 90, range: 290, cd: sec(2.5), speed: 60,
     s: 110, p: 20, pop: 2, time: 14, strong: ['inf'], weak: ['veh', 'air'], hits: ['inf'], capMul: 1, radius: 11, from: 'barracks',
     bonus: { engineer: 1.5 }, ability: { kind: 'aimed', name: 'Aimed shot', cd: 25, dur: 6 } },
   artillery: { key: 'artillery', name: 'Artillery', short: 'ART', cls: 'veh', tier: 3, hp: 300, dmg: 60, range: 390, minRange: 110, cd: sec(3), speed: 51,
@@ -87,7 +87,7 @@ export const BLDS: Record<string, BldDef> = {
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 600, s: 120, p: 0, time: 15, radius: 25, tier: 1, gun: { dmg: 15, range: 230, cd: sec(0.8) } },
   // Power generator: makes the power of two level-1 masts (2 x RULES.towerPower) without holding any, so a side can tech
   // up and rush without taking masts first. No supply, no upgrades, one per player (`max`). Not a mast: no laser, no score bonus.
-  gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 250, p: 0, time: 30, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
+  gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 350, p: 0, time: 40, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
   // built in the field by an APC (BUNKER below), never in a base slot
   bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 28, tier: 1 },
 };
@@ -212,8 +212,8 @@ export interface LaserLevel { s: number; p: number; time: number; tier: number; 
 export const LASER: { levels: LaserLevel[]; vs: Record<Cls, number> } = {
   levels: [
     { s: 120, p: 40, time: 18, tier: 1, dmg: 6, range: 190, cd: sec(1), drain: 0.15 }, // Level 1
-    { s: 180, p: 80, time: 24, tier: 2, dmg: 13, range: 230, cd: sec(0.8), drain: 0.3 }, // Level 2
-    { s: 260, p: 120, time: 30, tier: 3, dmg: 20, range: 260, cd: sec(0.7), drain: 0.45 }, // Level 3
+    { s: 180, p: 80, time: 24, tier: 2, dmg: 16, range: 230, cd: sec(0.8), drain: 0.3 }, // Level 2
+    { s: 220, p: 100, time: 30, tier: 3, dmg: 30, range: 260, cd: sec(0.7), drain: 0.45 }, // Level 3
   ],
   vs: { inf: 1.5, veh: 1, air: 0.5 },
 };
