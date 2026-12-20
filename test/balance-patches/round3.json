@@ -1,0 +1,49 @@
+{
+  "units": {
+    "scout": {
+      "s": 85,
+      "weak": [
+        "air",
+        "veh"
+      ]
+    },
+    "rifle": {
+      "dmg": 12
+    },
+    "sniper": {
+      "dmg": 90
+    },
+    "gunship": {
+      "hp": 430
+    }
+  },
+  "blds": {
+    "gen": {
+      "s": 350,
+      "time": 40
+    }
+  },
+  "ai": {
+    "easy": {
+      "income": 0.9,
+      "armyCap": 18,
+      "firstAttack": 8
+    },
+    "hard": {
+      "apm": 45,
+      "thinkEvery": 20,
+      "income": 0.9
+    }
+  },
+  "laser": [
+    {},
+    {
+      "dmg": 16
+    },
+    {
+      "s": 220,
+      "p": 100,
+      "dmg": 30
+    }
+  ]
+}

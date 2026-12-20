@@ -7,7 +7,7 @@
 //   mirror   balanced AI vs balanced AI: start-side fairness, unit usage, time to win
 //   curve    difficulty curve: bots at 15 / 25 / 40 APM vs every AI level
 //   all      everything above
-// Options:  --weather random|rain|storm|sun (matches; default off)   --n 10 (seeds per pairing)   --patch path/to/patch.json   --out results/dir   --quiet
+// Options:  --weather random|rain|storm|sun (matches; default off)   --n 10 (seeds per pairing)   --patch path/to/patch.json   --out results/dir   --quiet   --map fault-line,mesa-divide (2-player map ids, games rotate)
 // Patch file: { "units": { "tank": { "hp": 520 } }, "blds": { "turret": { "s": 140 } }, "rules": { "counterMul": 1.6 }, "tiers": { "2": { "time": 40 } }, "ai": { "hard": { "income": 0.9 } }, "strike": { "airDmg": 120 }, "powers": { "drop": { "cost": 7 } }, "cp": { "trickle": 0.04 } }
 // (cd values are in ticks: 20 ticks = 1 second.)
 
@@ -27,6 +27,7 @@ const WEATHER_SET = opt('weather', 'off');
 const OUT = opt('out', '');
 const QUIET = argv.includes('--quiet');
 const PATCH = opt('patch', '');
+const MAPS_OPT = opt('map', 'fault-line').split(','); // one or more 2-player map ids (e.g. mesa-divide,highmoor,overwatch); games rotate through them
 const log = (s: string) => { if (!QUIET) console.log(s); lines.push(s); };
 const lines: string[] = [];
 
@@ -75,7 +76,8 @@ export const STRATS: Record<string, Strat> = {
   infantry: { name: 'Infantry spam (T1 only)', prof: { firstAttack: 4, attackAt: 14, maxTier: 1, tier2: 99 }, builds: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'turret'], mix: { rifle: 1, rocket: 1 } },
   armour: { name: 'Tank push', prof: { firstAttack: 6, attackAt: 16, tier2: 3.5, maxTier: 2 }, builds: ['pad', 'garage', 'pad', 'barracks', 'pad', 'garage', 'turret'], mix: { tank: 4, scout: 1, rocket: 1 } },
   air: { name: 'Gunship air', prof: { firstAttack: 6, attackAt: 14, tier2: 3, maxTier: 2 }, builds: ['pad', 'barracks', 'pad', 'garage', 'airpad', 'pad', 'airpad'], mix: { gunship: 4, rifle: 1 } },
-  marks: { name: 'Infantry + snipers', prof: { firstAttack: 6, attackAt: 14, tier2: 3, maxTier: 2 }, builds: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'turret'], mix: { rifle: 2, rocket: 1, sniper: 2 } },
+  marks: { name: 'Infantry + snipers', prof: { firstAttack: 6, attackAt: 14, tier2: 3, maxTier: 2 }, builds: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret'], mix: { rifle: 2, rocket: 1, sniper: 2 } },
+  genrush: { name: 'Generator rush (tanks)', prof: { firstAttack: 4, attackAt: 12, tier2: 1.5, maxTier: 2 }, builds: ['gen', 'garage', 'pad', 'pad', 'barracks', 'garage', 'pad'], mix: { tank: 4, scout: 1 } },
   tech: { name: 'Turtle to Warden + artillery', prof: { firstAttack: 13, attackAt: 24, tier2: 3, tier3: 7.5 }, builds: ['pad', 'barracks', 'turret', 'pad', 'garage', 'pad', 'turret', 'airpad'], mix: { warden: 6, artillery: 2, tank: 1, rifle: 1, rocket: 1 } },
 };
 
@@ -121,21 +123,23 @@ class StratAI extends AI {
 }
 
 // ---------- match runner ----------
-interface Result { winSeat: number; min: number; reason: string; stats: any[] }
+interface Result { winSeat: number; min: number; reason: string; stats: any[]; t2: number[] }
 function match(makeAis: (w: World, seed: number) => AI[], seed: number, incomeMul?: number[], maxMin = 30): Result {
-  const w = new World(mapFor(2, 'ffa'), 2, seed, ['A', 'B'], [0, 1]);
+  const w = new World(mapFor(2, 'ffa', MAPS_OPT[Math.floor(seed / 7) % MAPS_OPT.length]), 2, seed, ['A', 'B'], [0, 1]);
   if (WEATHER_SET !== 'off') w.setWeather(DATA.weatherOf(WEATHER_SET), 60 * DATA.TICK_HZ);
   if (incomeMul) w.incomeMul = incomeMul.slice();
   const ais = makeAis(w, seed);
   const pending = new Map<number, Cmd[]>();
   counting = true;
+  const t2 = [-1, -1];
   for (let t = 0; t < 20 * 60 * maxMin && w.winTeam < 0; t++) {
     for (const ai of ais) for (const c of ai.update(w)) { const k = w.tick + RULES.inputDelay; (pending.get(k) || pending.set(k, []).get(k)!).push({ tick: k, player: ai.me, c }); }
     const list = (pending.get(w.tick) || []).sort((a, b) => a.player - b.player); pending.delete(w.tick);
     w.step(list);
+    if (t % 20 === 0) for (const p of w.players) if (p.tier >= 2 && t2[p.id] < 0) t2[p.id] = w.tick / 1200;
   }
   counting = false;
-  return { winSeat: w.winTeam < 0 ? -1 : w.winner, min: w.tick / 1200, reason: w.winReason || 'time limit', stats: w.players.map(p => ({ ...p.stats, tier: p.tier })) };
+  return { winSeat: w.winTeam < 0 ? -1 : w.winner, min: w.tick / 1200, reason: w.winReason || 'time limit', stats: w.players.map(p => ({ ...p.stats, tier: p.tier })), t2 };
 }
 const reasonShort = (r: string) => r.startsWith('Held') ? 'masts' : r.startsWith('All') ? 'bases' : r;
 
@@ -198,11 +202,12 @@ function duel() {
 
 function strat() {
   const keys = Object.keys(STRATS);
-  log(`\n=== STRATEGIES: round-robin 1v1 on Fault Line, ${N} seeds per pairing, seats swapped every game ===`);
+  log(`\n=== STRATEGIES: round-robin 1v1 on ${MAPS_OPT.join(', ')}, ${N} seeds per pairing, seats swapped every game ===`);
   track = {};
   const table: Record<string, Record<string, number>> = {}, mins: Record<string, number[]> = {};
   for (const a of keys) { table[a] = {}; mins[a] = []; }
   const reasons: Record<string, number> = {};
+  const t2s: Record<string, number[]> = {}; for (const a of keys) t2s[a] = [];
   for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
     const a = keys[i], b = keys[j]; let wa = 0, wb = 0, dr = 0;
     for (let s = 0; s < N; s++) {
@@ -211,6 +216,7 @@ function strat() {
       if (r.winSeat === aSeat) wa++; else if (r.winSeat < 0) dr++; else wb++;
       reasons[reasonShort(r.reason)] = (reasons[reasonShort(r.reason)] || 0) + 1;
       if (r.winSeat >= 0) mins[r.winSeat === aSeat ? a : b].push(r.min);
+      if (r.t2[aSeat] >= 0) t2s[a].push(r.t2[aSeat]); if (r.t2[1 - aSeat] >= 0) t2s[b].push(r.t2[1 - aSeat]);
     }
     table[a][b] = (wa + dr / 2) / N; table[b][a] = (wb + dr / 2) / N;
   }
@@ -220,7 +226,8 @@ function strat() {
     const vals = keys.filter(b => b !== a).map(b => table[a][b]);
     overall[a] = vals.reduce((x, y) => x + y, 0) / vals.length;
     log(STRATS[a].name.padEnd(34) + keys.map(b => (a === b ? '—' : Math.round(table[a][b] * 100) + '%').padStart(9)).join('') + `${Math.round(overall[a] * 100)}%`.padStart(10)
-      + `   avg win at ${mins[a].length ? (mins[a].reduce((x, y) => x + y, 0) / mins[a].length).toFixed(1) : '-'} min`);
+      + `   avg win at ${mins[a].length ? (mins[a].reduce((x, y) => x + y, 0) / mins[a].length).toFixed(1) : '-'} min`
+      + `   tier 2 at ${t2s[a].length ? (t2s[a].reduce((x, y) => x + y, 0) / t2s[a].length).toFixed(1) + ' min' : 'never'}`);
   }
   log(`How games ended: ${Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   unitTable('Units across all strategy games:');
