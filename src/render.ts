@@ -14,6 +14,7 @@ import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
+import { drawBoom, drawBoomNight, shakeOffset, shakeCam, Proj } from './boomfx';
 import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, drawWrecks, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
@@ -76,7 +77,9 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
   tickView(dt);
-  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y }; CUR_W = g.world;
+  shakeCam(g.cam.x, g.cam.y, Math.max(w, h) / z);
+  const SH = shakeOffset(dt); // explosions jolt the battlefield (not the HUD)
+  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y, sx: SH.x, sy: SH.y }; CUR_W = g.world;
   const ISO = VIEW.iso;
   ground(ctx);
   const m = g.world.map;
@@ -184,7 +187,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
   drawParticles(ctx, dt, 'air'); // tracers, flashes, fire, smoke
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHigh(ctx, dt, SCR, z); ground(ctx); // missiles, laser beams, drone bolts
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHigh(ctx, dt, SCR, z); drawBoom(ctx, dt, BSCR, z); ground(ctx); // missiles, laser beams, drone bolts, fireballs
   }
 
   // bright sun: glints off vehicles turning side-on to the sun, a few at a time
@@ -1111,9 +1114,11 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
 // stacking the outline downwards (cheap "slice" extrusion). Sun from the back-left, so
 // shadows fall to the lower right of the screen. Draw order = depth (x + y).
 // ======================================================================================
-let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0 };
+let RS = { w: 0, h: 0, z: 1, dpr: 1, cx: 0, cy: 0, sx: 0, sy: 0 };
 // world point + height -> screen point (CSS px), for effects drawn in screen space (vfx drawHigh)
-const SCR: Scr = (x, y, l) => { const p = proj(x - RS.cx, y - RS.cy); return { x: RS.w / 2 + p.x * RS.z, y: RS.h / 2 + (p.y - (VIEW.iso ? l + zAt(x, y) : 0)) * RS.z }; };
+const SCR: Scr = (x, y, l) => { const p = proj(x - RS.cx, y - RS.cy); return { x: RS.w / 2 + RS.sx + p.x * RS.z, y: RS.h / 2 + RS.sy + (p.y - (VIEW.iso ? l + zAt(x, y) : 0)) * RS.z }; };
+// battle effects: real height in the 3D view; seen from straight above, height shows as a lean up the screen
+const BSCR: Proj = (x, y, l) => { const q = SCR(x, y, l); if (!VIEW.iso) q.y -= l * 0.5 * RS.z; return q; };
 // ---- high ground (Elevated maps, iso view): ZB = how far (screen px before zoom) the ground under the thing
 // being drawn is lifted. Set it around each thing with setZ / clearZ; ground(), scr() and upright() add it.
 let HG: Grid | null = null, ZB = 0, ZSET = false;
@@ -1124,7 +1129,7 @@ function clearZ(ctx: CanvasRenderingContext2D) { if (!ZSET) return; ZB = 0; ZSET
 let CUR_W: World | null = null; // the world being drawn (bunker helmets)
 // world drawing on the ground plane, or lifted `lift` px straight up (top-down view: lift ignored)
 function ground(ctx: CanvasRenderingContext2D, lift = 0) {
-  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2 + RS.sx, RS.h / 2 + RS.sy); ctx.scale(RS.z, RS.z);
   if (VIEW.iso) { if (lift + ZB) ctx.translate(0, -(lift + ZB)); ctx.transform(ISO_K, ISO_K * VIEW.tilt, -ISO_K, ISO_K * VIEW.tilt, 0, 0); }
   if (VIEW.rot) ctx.rotate(VIEW.rot); // must match proj() in game.ts
   ctx.translate(-RS.cx, -RS.cy);
@@ -1133,7 +1138,7 @@ function ground(ctx: CanvasRenderingContext2D, lift = 0) {
 function upright(ctx: CanvasRenderingContext2D, x: number, y: number, lift = 0) {
   if (!VIEW.iso && !VIEW.rot) { ground(ctx); return; }
   const p = proj(x - RS.cx, y - RS.cy), L = VIEW.iso ? lift + zAt(x, y) : 0;
-  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z);
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2 + RS.sx, RS.h / 2 + RS.sy); ctx.scale(RS.z, RS.z);
   ctx.translate(p.x - x, p.y - L - y);
 }
 
@@ -1175,7 +1180,7 @@ function centroid(pts: Pt[]) { let x = 0, y = 0; for (const p of pts) { x += p.x
 // screen-space (before zoom, camera-relative) position of a world point lifted l
 function scr(x: number, y: number, l = 0) { const p = proj(x - RS.cx, y - RS.cy); return { x: p.x, y: p.y - l - ZB }; }
 function depth(x: number, y: number) { return proj(x - RS.cx, y - RS.cy).y; }
-function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2, RS.h / 2); ctx.scale(RS.z, RS.z); }
+function screenT(ctx: CanvasRenderingContext2D) { ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); ctx.translate(RS.w / 2 + RS.sx, RS.h / 2 + RS.sy); ctx.scale(RS.z, RS.z); }
 // walls of a convex outline raised H: one quad per camera-facing edge, lit on the left, dark on the right
 function walls(ctx: CanvasRenderingContext2D, pts: Pt[], H: number, lit: string, dark: string, base = 'rgba(0,0,0,0.35)', wm?: Mat, wp?: Pal, z0 = 0) {
   screenT(ctx);
@@ -1367,7 +1372,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
   ground(ctx, 9); drawParticles(ctx, dt, 'air', HG ? (x, y) => { setZ(x, y); ground(ctx, 9); } : undefined); clearZ(ctx); // tracers, flashes, fire, smoke at gun height
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; ground(ctx, unitH(u)); drawUnit(ctx, u, p.x, p.y); }
-  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); drawHigh(ctx, dt, SCR, RS.z); // missiles, laser beams, drone bolts, at their real height
+  ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); drawHigh(ctx, dt, SCR, RS.z); drawBoom(ctx, dt, BSCR, RS.z); // missiles, laser beams, drone bolts, fireballs, at their real height
   ground(ctx);
 }
 
@@ -1749,7 +1754,7 @@ function nightPass(ctx: CanvasRenderingContext2D, g: Game, units: Ent[], blds: E
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ground(ctx, VIEW.iso ? 9 : 0); drawFlashes(ctx, k);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHighLights(ctx, SCR, RS.z, k); ground(ctx);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHighLights(ctx, SCR, RS.z, k); drawBoomNight(ctx, BSCR, RS.z, k); ground(ctx);
   void dt;
 }
 
