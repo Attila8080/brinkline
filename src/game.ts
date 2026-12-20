@@ -8,7 +8,7 @@ import { Session } from './lockstep';
 import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, APC, BUNKER, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
-import { preloadSfx } from './sfx';
+import { preloadSfx, thump } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
@@ -288,12 +288,23 @@ export class Game {
       switch (e.t) {
         case 'shot':
           if (e.owner === this.me || (this.onScreen(e.x2!, e.y2!) && this.ownNear(e.x2!, e.y2!))) combatPing();
-          if (this.onScreen(e.x, e.y)) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4, this.panOf(e.x, e.y));
+          { const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('shot_' + (e.cls === 'bld' ? 'bld' : e.kind), 0.4 * ear, this.panOf(e.x, e.y)); }
+          // heavy rounds land with a crack of their own, just after the shot
+          if (e.kind === 'tank' || e.kind === 'artillery' || e.kind === 'warden') {
+            const ear = this.earOf(e.x2!, e.y2!), fly = Math.min(0.16, Math.hypot(e.x2! - e.x, e.y2! - e.y) / 2200) + (e.kind === 'artillery' ? 0.45 : 0);
+            if (ear > 0) { sfx('boom', (e.kind === 'tank' ? 0.2 : 0.35) * ear, this.panOf(e.x2!, e.y2!), 1.35, fly); if (e.kind !== 'tank') thump(0.35 * ear, this.panOf(e.x2!, e.y2!), fly); }
+          }
           break;
-        case 'boom': if (this.onScreen(e.x, e.y)) sfx('boom', 0.6, this.panOf(e.x, e.y)); break;
-        case 'death':
-          if (this.onScreen(e.x, e.y)) sfx('death_' + e.cls, e.cls === 'inf' ? 0.35 : 0.7, this.panOf(e.x, e.y));
+        case 'boom': { const ear = this.earOf(e.x, e.y); if (ear > 0) { sfx('boom', 0.6 * ear, this.panOf(e.x, e.y)); thump(Math.min(1, (e.x2 || 40) / 60) * ear, this.panOf(e.x, e.y)); } break; }
+        case 'death': {
+          const ear = this.earOf(e.x, e.y), pan = this.panOf(e.x, e.y);
+          if (ear <= 0) break;
+          sfx('death_' + e.cls, (e.cls === 'inf' ? 0.35 : 0.7) * ear, pan);
+          // vehicles, aircraft and buildings: a deeper blast and a thump under the death sound
+          if (e.cls === 'veh' || e.cls === 'air') { sfx('boom', 0.5 * ear, pan, e.kind === 'warden' || e.kind === 'carrier' ? 0.7 : 0.85); thump((e.kind === 'warden' || e.kind === 'carrier' ? 1 : 0.6) * ear, pan); }
+          if (e.cls === 'bld') { sfx('boom', 0.4 * ear, pan, 1.1, 0.25); sfx('boom', 0.7 * ear, pan, 0.7, 0.85); thump(ear, pan, 0.85); }
           break;
+        }
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); say(e.kind!, 'select'); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier).join(', ')}`); sfx('tier_up'); } break;
@@ -381,6 +392,12 @@ export class Game {
     return w;
   }
   panOf(x: number, y: number) { const s = this.w2s(x, y); return Math.max(-1, Math.min(1, (s.x / Math.max(1, this.view.w)) * 2 - 1)); }
+  /** how loud something at (x, y) is: full on screen, fading out within about half a screen beyond the edge */
+  earOf(x: number, y: number) {
+    const s = this.w2s(x, y), W = this.view.w, H = this.view.h, m = Math.max(W, H) * 0.5;
+    const ox = Math.max(0, -s.x, s.x - W), oy = Math.max(0, -s.y, s.y - H), d = Math.hypot(ox, oy);
+    return d <= 0 ? 1 : Math.max(0, 1 - d / m) * 0.6;
+  }
   onScreen(x: number, y: number) { const s = this.w2s(x, y); return s.x > -50 && s.y > -50 && s.x < this.view.w + 50 && s.y < this.view.h + 50; }
   // zoom-out stops at about half the map: this is a battlefield, not a strategy map (the minimap shows the rest)
   minZoom() { const m = this.world.map; const pw = VIEW.iso ? (m.w + m.h) * ISO_K : m.w, ph = VIEW.iso ? (m.w + m.h) * ISO_K * VIEW.tilt : m.h; return Math.max(this.view.w / (pw * 0.55), this.view.h / (ph * 0.7)); }

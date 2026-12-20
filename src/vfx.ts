@@ -7,6 +7,7 @@ import { MapDef } from './map';
 import { SimEvent, World, Ent } from './sim';
 import { UNITS, CARRIER } from './data';
 import { terrainReady, terrainKey, terrainPattern } from './terrain';
+import { blast, hit, muzzle, flame, puff, boomLights, resetBoom } from './boomfx';
 
 // ---------- palette (from Attila's Leonardo mood image: warm sand, olive / slate armour) ----------
 export const PAL = {
@@ -84,9 +85,9 @@ export function drawWrecks(c: CanvasRenderingContext2D, dt: number, place?: (x: 
     const burning = w.t < w.fire, smoking = w.t < w.fire + 6;
     w.nf -= dt; w.ns -= dt;
     if (burning && w.nf <= 0) { w.nf = 0.07; const src = w.air && w.bits.length ? w.bits[(Math.random() * w.bits.length) | 0] : { dx: rnd(-0.5, 0.5) * w.r, dy: rnd(-0.4, 0.4) * w.r };
-      add({ k: 'fire', x: w.x + src.dx, y: w.y + src.dy, vy: -22, life: rnd(0.35, 0.6), size: w.r * 0.18, grow: w.r * 0.35 }); }
-    if (smoking && w.ns <= 0) { w.ns = burning ? 0.18 : 0.35;
-      add({ k: 'smoke', x: w.x + rnd(-4, 4), y: w.y - 4, vx: rnd(-5, 5) + 6, vy: -20, life: rnd(1.6, 2.6), size: w.r * 0.25, grow: w.r * 1.1, col: burning ? '40,36,34' : '75,70,64' }); }
+      flame(w.x + src.dx, w.y + src.dy, w.r * 0.55); }
+    if (smoking && w.ns <= 0) { w.ns = burning ? 0.16 : 0.32;
+      puff(w.x + rnd(-4, 4), w.y + rnd(-3, 3), w.r * 0.4, burning ? 'dark' : 'grey', burning ? 34 : 22, burning ? 2.8 : 2.2, burning ? 8 : 4); }
   }
   wrecks = wrecks.filter(w => w.t < w.life);
   for (const w of wrecks) {
@@ -553,22 +554,32 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       } else {
         add({ k: 'tracer', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: Math.min(0.16, d / 2200), size: heavy ? 3 : e.kind === 'rocket' || e.kind === 'gunship' ? 2.5 : 1.6, col: e.kind === 'rocket' || e.kind === 'gunship' || e.kind === 'carrier' ? '#ffd9a0' : '#fff2c0', t: 0 });
         if (e.kind === 'rocket' || e.kind === 'gunship' || e.kind === 'carrier') for (let i = 0; i < 5; i++) { const k = i / 5; add({ k: 'smoke', x: mx + dx * k * 0.6, y: my + dy * k * 0.6, life: 0.6 + k * 0.3, size: 3, grow: 10, col: '200,190,170' }); }
-        // impact
-        const ix = e.x2! + rnd(-6, 6), iy = e.y2! + rnd(-6, 6);
-        for (let i = 0; i < (heavy ? 6 : 2); i++) add({ k: 'spark', x: ix, y: iy, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.12, 0.3), size: 1.5, col: '#ffd27a', t: -Math.min(0.16, d / 2200) });
-        if (heavy) { add({ k: 'fire', x: ix, y: iy, life: 0.3, size: 6, grow: 30, t: -Math.min(0.16, d / 2200) }); add({ k: 'dust', x: ix, y: iy, life: 0.9, size: 8, grow: 26, col: '190,155,105', t: -0.1 }); }
+        // impact: heavy rounds burst in a small fireball with a dirt spray; small arms kick up sparks and dust
+        const ix = e.x2! + rnd(-6, 6), iy = e.y2! + rnd(-6, 6), fly = Math.min(0.16, d / 2200), tg = nearestEnt(w, e.x2!, e.y2!), tl = tg ? liftGuess(tg) * 0.6 : 0;
+        const rk = e.kind === 'rocket' || e.kind === 'gunship';
+        if (heavy || rk) { hit(ix, iy, heavy ? 12 : 8, fly, tl); add({ k: 'ring', x: ix, y: iy, life: 0.35, size: 4, grow: heavy ? 34 : 22, col: 'rgba(215,190,150,0.8)', t: -fly }); }
+        else {
+          for (let i = 0; i < 3; i++) add({ k: 'spark', x: ix, y: iy, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.12, 0.3), size: 1.5, col: '#ffd27a', t: -fly });
+          if (!tg || tg.type !== 'unit' || UNITS[tg.kind].cls === 'inf') add({ k: 'dust', x: ix, y: iy, life: 0.6, size: 2, grow: 9, col: '200,168,120', t: -fly });
+        }
       }
-      add({ k: 'flash', x: mx, y: my, life: heavy ? 0.09 : 0.06, size: heavy ? 16 : 9, rot: ang });
-      if (heavy) add({ k: 'smoke', x: mx, y: my, vx: Math.cos(ang) * 20, vy: Math.sin(ang) * 20, life: 0.9, size: 5, grow: 18, col: '215,205,185' });
+      if (src) muzzle(mx, my, liftGuess(src) * 0.75, ang, heavy ? (e.kind === 'artillery' ? 30 : 24) : e.kind === 'rocket' || e.kind === 'gunship' ? 15 : 9, heavy);
+      add({ k: 'flash', x: mx, y: my, life: heavy ? 0.09 : 0.06, size: heavy ? 16 : 9, rot: ang }); // still drives the night light
       const target = nearestEnt(w, e.x2!, e.y2!);
       if (target) visOf(target).flash = 1;
     } else if (e.t === 'boom') {
       explode(e.x, e.y, (e.x2 || 40) * 0.6, true);
     } else if (e.t === 'death') {
       if (e.id !== undefined && e.cls === 'inf') { killedIds.add(e.id); if (killedIds.size > 200) killedIds.clear(); }
-      const big = e.cls === 'bld' ? 2.2 : e.cls === 'inf' ? 0.45 : 1;
-      explode(e.x, e.y, 26 * big, e.cls !== 'inf');
-      if (e.cls === 'bld') for (let i = 0; i < 14; i++) add({ k: 'smoke', x: e.x + rnd(-30, 30), y: e.y + rnd(-30, 30), vx: rnd(-6, 6), vy: rnd(-14, -4), life: rnd(2.5, 4.5), size: rnd(12, 20), grow: 30, col: '55,50,45', t: -rnd(0, 0.8) });
+      if (e.cls === 'inf') { // a soldier: a puff of dust, no fireball
+        for (let i = 0; i < 3; i++) add({ k: 'dust', x: e.x + rnd(-5, 5), y: e.y + rnd(-5, 5), vx: rnd(-20, 20), vy: rnd(-20, 20), life: rnd(0.6, 1), size: 3, grow: 12, col: '200,168,120' });
+      } else if (e.cls === 'bld') { // a building goes up in a chain: three or four blasts across it, then the big one and a dust wave
+        for (let i = 0; i < 4; i++) { const a = rnd(0, Math.PI * 2), dd = rnd(10, 36); blast(e.x + Math.cos(a) * dd, e.y + Math.sin(a) * dd, rnd(18, 26), { l: rnd(8, 20), delay: i * 0.22, chunks: i % 2 === 0, shake: 0.2 }); }
+        explodeAt(e.x, e.y, 60, -0.85);
+        for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; add({ k: 'dust', x: e.x + Math.cos(a) * 40, y: e.y + Math.sin(a) * 40, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 1.6, size: 16, grow: 40, col: '196,165,118', t: -0.9 }); }
+        for (let i = 0; i < 8; i++) puff(e.x + rnd(-30, 30), e.y + rnd(-30, 30), rnd(14, 22), 'dark', rnd(20, 36), rnd(3.5, 5));
+      } else if (e.cls === 'air') blast(e.x, e.y, 24, { l: e.kind === 'carrier' ? 80 : 56, chunks: true }); // blown up in the air; the wreck crashes below
+      else explode(e.x, e.y, e.kind === 'warden' ? 44 : 28, true);
       if (e.cls === 'air') stamp(c => scorch(c, e.x + 10, e.y + 22, 30));
       if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(e.kind, e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air');
       if (e.cls === 'inf') addBlood(e.x, e.y);
@@ -603,12 +614,8 @@ function liftGuess(e: Ent) {
 }
 // an explosion that starts after a delay (dt < 0), e.g. when a shell lands
 function explodeAt(x: number, y: number, r: number, t: number) {
-  add({ k: 'glow', x, y, life: 0.35, size: r * 2.4, t });
-  add({ k: 'fire', x, y, life: 0.5, size: r * 0.5, grow: r * 2.2, t });
-  for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, s = rnd(0.3, 1) * r * 3; add({ k: 'fire', x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * s * 0.4, vy: Math.sin(a) * s * 0.4, life: rnd(0.25, 0.5), size: r * 0.25, grow: r * 0.8, t }); }
-  for (let i = 0; i < 5; i++) { const a = Math.random() * Math.PI * 2; add({ k: 'smoke', x: x + Math.cos(a) * r * 0.4, y: y + Math.sin(a) * r * 0.4, vy: -8, life: rnd(1.2, 2.2), size: r * 0.3, grow: r * 0.9, col: '60,55,50', t: t - 0.15 }); }
-  for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, s = rnd(80, 200); add({ k: 'debris', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.4, 0.8), size: rnd(2, 3.5), rot: a, t }); }
-  add({ k: 'dust', x, y, life: 1, size: r * 0.6, grow: r * 2, col: '190,155,105', t });
+  blast(x, y, r, { delay: -t, column: r >= 30 });
+  groundBlast(x, y, r, t);
   stamp(c => { crater(c, x, y, Math.min(30, r * 0.7)); scorch(c, x, y, r); });
 }
 
@@ -623,16 +630,15 @@ function nearestEnt(w: World, x: number, y: number): Ent | undefined {
 }
 
 export function explode(x: number, y: number, r: number, crate: boolean) {
-  add({ k: 'glow', x, y, life: 0.35, size: r * 2.2 });
-  add({ k: 'fire', x, y, life: 0.45, size: r * 0.5, grow: r * 2.2 });
-  for (let i = 0; i < Math.min(14, 4 + r / 4); i++) {
-    const a = Math.random() * Math.PI * 2, s = rnd(0.3, 1) * r * 3;
-    add({ k: 'fire', x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * s * 0.4, vy: Math.sin(a) * s * 0.4, life: rnd(0.25, 0.5), size: r * 0.25, grow: r * 0.8 });
-    add({ k: 'smoke', x: x + Math.cos(a) * r * 0.4, y: y + Math.sin(a) * r * 0.4, vx: Math.cos(a) * s * 0.15, vy: Math.sin(a) * s * 0.15 - 8, life: rnd(1.2, 2.4), size: r * 0.3, grow: r * 0.9, col: '60,55,50', t: -0.15 });
-  }
-  for (let i = 0; i < Math.min(12, 3 + r / 5); i++) { const a = Math.random() * Math.PI * 2, s = rnd(80, 220); add({ k: 'debris', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.4, 0.8), size: rnd(2, 4), rot: a }); }
-  add({ k: 'ring', x, y, life: 0.3, size: r * 0.5, grow: r * 4, col: 'rgba(255,240,210,1)' });
+  blast(x, y, r, { column: r >= 30 });
+  groundBlast(x, y, r, 0);
   if (crate) stamp(c => { crater(c, x, y, Math.min(46, r * 0.6)); scorch(c, x, y, r * 1.1); });
+}
+// on the ground under a blast: a fast pale shock ring and a skirt of dust rolling outwards
+function groundBlast(x: number, y: number, r: number, t: number) {
+  add({ k: 'ring', x, y, life: 0.32, size: r * 0.4, grow: r * 3.6, col: 'rgba(255,236,200,0.95)', t });
+  const m = Math.min(12, 5 + r / 5);
+  for (let i = 0; i < m; i++) { const a = (i / m) * Math.PI * 2 + rnd(-0.2, 0.2), sp = rnd(1.6, 2.6) * r; add({ k: 'dust', x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.9, 1.4), size: r * 0.25, grow: r * 0.7, col: '196,165,118', t }); }
 }
 
 // a soldier hitting the sand: a small puff of dust
@@ -677,8 +683,10 @@ export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent)
         v.tur += da * Math.min(1, dt * 4);
       }
     } else if (e.built && e.hp < e.maxHp * 0.5 && Math.random() < dt * (e.hp < e.maxHp * 0.25 ? 9 : 4)) {
-      add({ k: 'smoke', x: e.x + rnd(-e.radius, e.radius) * 0.6, y: e.y + rnd(-e.radius, e.radius) * 0.6, vx: rnd(-4, 4), vy: rnd(-16, -6), life: rnd(1.5, 2.6), size: 6, grow: 26, col: '50,46,42' });
-      if (e.hp < e.maxHp * 0.25) add({ k: 'fire', x: e.x + rnd(-e.radius, e.radius) * 0.5, y: e.y + rnd(-e.radius, e.radius) * 0.5, life: 0.4, size: 4, grow: 10 });
+      if (!(hidden && hidden(e))) {
+        puff(e.x + rnd(-e.radius, e.radius) * 0.5, e.y + rnd(-e.radius, e.radius) * 0.5, 9, 'dark', 30, 2.6, 18);
+        if (e.hp < e.maxHp * 0.25) flame(e.x + rnd(-e.radius, e.radius) * 0.45, e.y + rnd(-e.radius, e.radius) * 0.45, 9);
+      }
     }
   }
   if (frame % 120 === 0) for (const [id, v] of vis) if (frame - v.seen > 120 && !w.ents.has(id)) vis.delete(id);
@@ -723,7 +731,10 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
       case 'tracer': {
         const kk = Math.min(1, k * 1.15), hx = p.x + (p.x2 - p.x) * kk, hy = p.y + (p.y2 - p.y) * kk;
         const tl = 0.35, tx = p.x + (p.x2 - p.x) * Math.max(0, kk - tl), ty = p.y + (p.y2 - p.y) * Math.max(0, kk - tl);
-        c.globalAlpha = 0.95; c.strokeStyle = p.col; c.lineWidth = p.size; c.lineCap = 'round';
+        c.lineCap = 'round'; c.globalCompositeOperation = 'lighter'; // soft hot glow around a bright core
+        c.globalAlpha = 0.28; c.strokeStyle = '#ffb050'; c.lineWidth = p.size * 3.2; c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke();
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = 0.95; c.strokeStyle = p.col; c.lineWidth = p.size;
         c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke(); c.lineCap = 'butt'; break;
       }
       case 'shell': {
@@ -751,7 +762,6 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
         c.globalAlpha = (1 - k) * 0.95; c.globalCompositeOperation = 'lighter';
         c.drawImage(glow(), p.x - s, p.y - s, s * 2, s * 2);
         c.globalCompositeOperation = 'source-over';
-        if (k > 0.35) { c.globalAlpha = (1 - k) * 0.5; c.fillStyle = '#3a2a1e'; c.beginPath(); c.arc(p.x, p.y, s * 0.45, 0, Math.PI * 2); c.fill(); }
         break;
       }
       case 'spark': {
@@ -766,10 +776,11 @@ export function drawParticles(c: CanvasRenderingContext2D, dt: number, layer: 'g
   c.globalAlpha = 1;
 }
 
-export function resetVfx() { killedIds.clear(); parts = []; high = []; vis.clear(); stamps = 0; ground = null; wrecks = []; bloods = []; }
+export function resetVfx() { resetBoom(); killedIds.clear(); parts = []; high = []; vis.clear(); stamps = 0; ground = null; wrecks = []; bloods = []; }
 
 // night lighting: flashes and fires light up the ground around them (render.ts adds these to its light map)
 export function lightParticles(cb: (x: number, y: number, r: number, a: number, hot: boolean) => void) {
+  boomLights(cb);
   for (const p of parts) {
     if (p.t < 0) continue;
     const k = p.t / p.life;
