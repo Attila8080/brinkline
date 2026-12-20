@@ -41,8 +41,8 @@ export function preloadSfx() { const ac = sharedAudio(); if (ac) for (const k of
 
 export function hasSfx(key: string) { return HAVE.has(resolve(key)); }
 
-/** play an effect; pan -1..1 (left..right of the screen) */
-export function playSfx(key: string, volume = 1, pan = 0) {
+/** play an effect; pan -1..1 (left..right of the screen); rate < 1 = deeper and longer (big blasts); delay in s */
+export function playSfx(key: string, volume = 1, pan = 0, rate = 1, delay = 0) {
   const k = resolve(key);
   if (!HAVE.has(k) || AudioSettings.muted || AudioSettings.sfx <= 0) return;
   const t = now();
@@ -58,14 +58,30 @@ export function playSfx(key: string, volume = 1, pan = 0) {
     if (outCtx !== ac) { out = ac.createGain(); out.gain.value = 0.9; out.connect(ac.destination); outCtx = ac; }
     const src = ac.createBufferSource(); src.buffer = buf;
     // small pitch spread so a burst of the same gun doesn't sound like a loop
-    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
     const g = ac.createGain(); g.gain.value = v;
     let node: AudioNode = g;
     if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)) * 0.7; g.connect(p); node = p; }
     src.connect(g); node.connect(out!);
-    src.onended = done; src.start();
+    src.onended = done; src.start(ac.currentTime + Math.max(0, delay));
   } else {
     try { const a = new Audio(url(k)); a.volume = v; a.onended = done; a.onerror = done; a.play().catch(done); } catch { return; }
   }
   lastAt[k] = t; live.set(k, n + 1); total++;
+}
+
+// a deep thump under big explosions: a short falling sine, felt more than heard (made on the fly, no file)
+let lastThump = 0;
+export function thump(strength = 1, pan = 0, delay = 0) {
+  const ac = sharedAudio();
+  if (!ac || AudioSettings.muted || AudioSettings.sfx <= 0) return;
+  const t = now(); if (t - lastThump < 0.09) return; lastThump = t;
+  if (outCtx !== ac) { out = ac.createGain(); out.gain.value = 0.9; out.connect(ac.destination); outCtx = ac; }
+  const t0 = ac.currentTime + Math.max(0, delay), len = 0.35 + strength * 0.35;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(90 + strength * 20, t0); o.frequency.exponentialRampToValueAtTime(32, t0 + len);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.min(1, 0.55 * strength * AudioSettings.sfx), t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  let node: AudioNode = g;
+  if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)) * 0.5; g.connect(p); node = p; }
+  o.connect(g); node.connect(out!); o.start(t0); o.stop(t0 + len + 0.05);
 }

@@ -75,10 +75,10 @@ function recolour(a: typeof Assets, key: string, img: HTMLImageElement) {
 }
 
 // sound effects: files in audio/sfx/ play through sfx.ts (Web Audio, capped); Assets.sound() overrides still work
-export function sfx(key: string, volume = 1, pan = 0) {
+export function sfx(key: string, volume = 1, pan = 0, rate = 1, delay = 0) {
   if (Assets.muted || AudioSettings.muted || AudioSettings.sfx <= 0) return;
   const url = Assets.sounds[key];
-  if (!url) { playSfx(key, volume, pan); return; }
+  if (!url) { playSfx(key, volume, pan, rate, delay); return; }
   try { const a = new Audio(url); a.volume = Math.min(1, volume * AudioSettings.sfx); a.play().catch(() => {}); } catch { /* audio not available */ }
 }
 
