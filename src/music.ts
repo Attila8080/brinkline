@@ -10,10 +10,55 @@
 // Settings (music, effects and voice volume, subtitles, mute) are kept in localStorage.
 // Unit voices (voice.ts) share this audio context and duck the music while a line plays.
 
-const FILES = { menu: 'menu', calm: 'calm', battle: 'battle', victory: 'victory', defeat: 'defeat', theme: 'theme-song' } as const;
-type Key = keyof typeof FILES;
-const LOOPS: Key[] = ['menu', 'calm', 'battle', 'theme'];
-const url = (k: Key) => 'audio/' + FILES[k] + '.m4a';
+const FILES: Record<string, string> = { menu: 'menu', victory: 'victory', defeat: 'defeat', theme: 'theme-song' };
+type Key = string;
+const LOOPS: Key[] = ['menu', 'theme'];
+const url = (k: Key) => 'audio/' + (FILES[k] || k) + '.m4a';
+
+// In-match playlists: each mood shuffles through its ticked tracks (never the same one twice running).
+// File = audio/<key>.m4a. Players pick which tracks play under Settings > Music tracks (saved per device).
+export type Mood = 'calm' | 'battle';
+export const TRACKS: Record<Mood, { key: string; name: string }[]> = {
+  calm: [{ key: 'calm', name: 'Scouts Moving Out' }, { key: 'calm-2', name: 'Dust and Drums' }, { key: 'calm-3', name: 'Tactical Pause' }, { key: 'calm-4', name: 'Dawn at the Outpost' }],
+  battle: [{ key: 'battle', name: 'Hold the Line' }, { key: 'battle-2', name: 'Steel and Ash' }, { key: 'battle-3', name: "Desiron's Last Stand" }, { key: 'battle-4', name: 'Final Push' }],
+};
+const TKEY = 'brinkline.music.off';
+const offSet = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(TKEY) || '[]') as string[]; } catch { return []; } })());
+export const trackOn = (k: string) => !offSet.has(k);
+/** tick or untick a track; the last ticked track of a mood stays on (returns the new state) */
+export function setTrackOn(k: string, on: boolean): boolean {
+  const mood = (Object.keys(TRACKS) as Mood[]).find(m => TRACKS[m].some(t => t.key === k)); if (!mood) return true;
+  if (!on && TRACKS[mood].filter(t => trackOn(t.key)).length <= 1 && trackOn(k)) return true;
+  if (on) offSet.delete(k); else offSet.add(k);
+  try { localStorage.setItem(TKEY, JSON.stringify([...offSet])); } catch { /* private mode */ }
+  return on;
+}
+const cur: Record<Mood, string> = { calm: 'calm', battle: 'battle' };
+const nextUp: Record<Mood, string> = { calm: 'calm', battle: 'battle' };
+function pickNext(m: Mood, not: string): string {
+  const on = TRACKS[m].map(t => t.key).filter(k => trackOn(k) && !failed[k]);
+  const pool = on.filter(k => k !== not);
+  const list = pool.length ? pool : on.length ? on : [TRACKS[m][0].key];
+  return list[Math.floor(Math.random() * list.length)];
+}
+/** start a mood afresh on a random ticked track, with the one after it loading */
+function freshMood(m: Mood) { cur[m] = pickNext(m, cur[m]); nextUp[m] = pickNext(m, cur[m]); load(cur[m]); load(nextUp[m]); }
+/** seconds left on a playing track (Infinity if unknown) */
+function remaining(k: Key): number {
+  if (backend === 'webaudio' && ac) { const v = voices[k]; if (!v || !v.src.buffer) return Infinity; return v.start + v.src.buffer.duration - ac.currentTime; }
+  if (backend === 'media') { const e = els[k]; if (!e || e.paused) return e?.ended ? 0 : Infinity; return isFinite(e.duration) ? e.duration - e.currentTime : Infinity; }
+  return Infinity;
+}
+const isPlaying = (k: Key) => backend === 'webaudio' ? !!voices[k] : backend === 'media' ? !!els[k] && !els[k]!.paused : false;
+let preview: string | null = null;
+/** Settings: play one track on its own (null stops); returns the track now previewing */
+export function previewTrack(k: string | null): string | null {
+  if (preview && preview !== k) level(preview, 0, 0.4);
+  preview = k && preview !== k ? k : null;
+  if (preview) { load(preview); if (backend === 'media') { const e = mediaEl(preview); e.loop = false; e.currentTime = 0; } }
+  return preview;
+}
+export const previewing = () => preview;
 
 const SKEY = 'brinkline.audio.v1';
 export const AudioSettings = { music: 0.7, sfx: 0.8, voice: 0.8, subs: false, muted: false };
@@ -29,7 +74,7 @@ const buffers: Partial<Record<Key, AudioBuffer>> = {};
 const loading: Partial<Record<Key, boolean>> = {};
 const failed: Partial<Record<Key, boolean>> = {}; // never retry a missing file
 let decodeFails = 0;
-const voices: Partial<Record<Key, { src: AudioBufferSourceNode; gain: GainNode }>> = {};
+const voices: Partial<Record<Key, { src: AudioBufferSourceNode; gain: GainNode; start: number }>> = {};
 // media backend
 const els: Partial<Record<Key, HTMLAudioElement>> = {};
 const elLevel: Partial<Record<Key, { cur: number; want: number; rate: number }>> = {};
@@ -41,7 +86,7 @@ let mode: Mode = 'off';
 let ended: 'victory' | 'defeat' | null = null;
 let themeAt = 0; // time when the theme song starts after a sting
 let stingDue = 0; // >0: sting still loading, give up waiting at this time
-let heat = 0, lastFight = -99, battle = false;
+let heat = 0, lastFight = -99, battle = false, moodWas: Mood = 'calm';
 const now = () => performance.now() / 1000;
 
 function apply() {
@@ -66,7 +111,7 @@ export function unlock() {
     if (!ac) {
       const C = (window as any).AudioContext || (window as any).webkitAudioContext;
       if (C) {
-        try { ac = new C() as AudioContext; master = ac.createGain(); master.connect(ac.destination); apply(); backend = 'webaudio'; load('menu'); load('calm'); load('battle'); }
+        try { ac = new C() as AudioContext; master = ac.createGain(); master.connect(ac.destination); apply(); backend = 'webaudio'; load('menu'); freshMood('calm'); freshMood('battle'); }
         catch { ac = null; }
       }
       if (!ac) useMedia();
@@ -110,7 +155,7 @@ function levelWA(k: Key, want: number, fade: number) {
     const gain = ac.createGain(); gain.gain.value = 0;
     src.connect(gain); gain.connect(master); src.start();
     src.onended = () => { if (voices[k]?.src === src) delete voices[k]; };
-    v = voices[k] = { src, gain };
+    v = voices[k] = { src, gain, start: ac.currentTime };
   }
   if (!v) return;
   v.gain.gain.setTargetAtTime(want, ac.currentTime, fade / 3);
@@ -163,7 +208,7 @@ const hasSting = (k: Key) => (backend === 'webaudio' ? !!buffers[k] : backend ==
 /** fighting involving you (your shots, or shots landing on your things) */
 export function combatPing() { heat = Math.min(10, heat + 1); lastFight = now(); }
 
-export function matchStart() { mode = 'match'; ended = null; heat = 0; battle = false; lastFight = -99; load('victory'); load('defeat'); load('theme'); }
+export function matchStart() { mode = 'match'; ended = null; heat = 0; battle = false; lastFight = -99; moodWas = 'calm'; previewTrack(null); freshMood('calm'); nextUp.battle = pickNext('battle', ''); cur.battle = nextUp.battle; load(cur.battle); load('victory'); load('defeat'); load('theme'); }
 export function toMenu() { mode = 'menu'; ended = null; }
 
 export function matchEnd(won: boolean) {
@@ -171,7 +216,7 @@ export function matchEnd(won: boolean) {
   ended = won ? 'victory' : 'defeat';
   mode = 'end';
   load('theme');
-  for (const k of ['menu', 'calm', 'battle'] as Key[]) level(k, 0, 0.8);
+  for (const k of ['menu', cur.calm, cur.battle]) level(k, 0, 0.8);
   if (hasSting(ended)) { const d = oneShot(ended); themeAt = now() + (d || 6) + 0.8; stingDue = 0; }
   else { load(ended); stingDue = now() + 4; themeAt = Infinity; }
 }
@@ -186,13 +231,23 @@ export function updateMusic(dt: number, wantMode: 'menu' | 'match') {
   heat = Math.max(0, heat - dt * 0.6);
   const t = now();
   if (ducked && t > duckUntil) { ducked = false; apply(); }
-  if (mode === 'menu') { level('menu', 1, 1.2); level('calm', 0); level('battle', 0); level('theme', 0, 1.5); }
+  if (preview && isPlaying(preview) && remaining(preview) < 0.3) preview = null; // preview ran to its end
+  if (preview) { // Settings preview: the chosen track alone, over menus or a paused match
+    level(preview, 1, 0.4);
+    for (const k of ['menu', 'theme', cur.calm, cur.battle]) if (k !== preview) level(k, 0, 0.4);
+  } else if (mode === 'menu') { level('menu', 1, 1.2); level(cur.calm, 0); level(cur.battle, 0); level('theme', 0, 1.5); }
   else if (mode === 'match') {
     // into battle after a few hits close together; back to calm after ~8 quiet seconds
     if (!battle && heat >= 3) battle = true;
     if (battle && t - lastFight > 8) battle = false;
     level('menu', 0, 1); level('theme', 0, 1);
-    level('calm', battle ? 0 : 1, 2); level('battle', battle ? 1 : 0, battle ? 2 : 3);
+    const on: Mood = battle ? 'battle' : 'calm';
+    if (moodWas !== on && !isPlaying(cur[on])) freshMood(on); // a new mood starts on a fresh track
+    moodWas = on;
+    // end of a track: crossfade into the next one in the shuffle
+    if (isPlaying(cur[on]) && remaining(cur[on]) < 2.5) { const old = cur[on]; level(old, 0, 2.2); cur[on] = nextUp[on]; nextUp[on] = pickNext(on, cur[on]); load(nextUp[on]); if (backend === 'media') { const e = mediaEl(cur[on]); e.loop = false; e.currentTime = 0; } }
+    for (const m of ['calm', 'battle'] as Mood[]) for (const t of TRACKS[m]) if (t.key !== cur[m]) level(t.key, 0, 2);
+    level(cur.calm, battle ? 0 : 1, 2); level(cur.battle, battle ? 1 : 0, battle ? 2 : 3);
   } else if (mode === 'end') {
     if (stingDue && ended) { // sting was still loading when the match ended
       if (hasSting(ended)) { const d = oneShot(ended); themeAt = t + (d || 6) + 0.8; stingDue = 0; }

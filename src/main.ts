@@ -15,7 +15,7 @@ import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
 import { GORE, setBlood } from './vfx';
-import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia } from './music';
+import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -52,6 +52,7 @@ resize();
 // ---------- menus ----------
 const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway'];
 function show(id: string | null) {
+  if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();
   menuIdx = 0;
@@ -198,7 +199,31 @@ $('#b-go').addEventListener('click', () => {
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
 input.menuAlt = () => online.alt();
-function resume() { if (game) game.paused = false; show(null); }
+function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
+
+// Settings > Music tracks: preview each track, tick which ones play in matches (the last ticked one of a list stays on)
+function renderTracks() {
+  const esc = (t: string) => t.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const html = (['calm', 'battle'] as Mood[]).map(m => `<h4>${m === 'calm' ? 'Calm tracks (building, scouting)' : 'Battle tracks (fighting near you)'}</h4>` +
+    TRACKS[m].map(t => `<div class="trow"><button class="mb tk" data-track="${esc(t.key)}"></button><button class="mb tp" data-preview="${esc(t.key)}" aria-label="Preview ${esc(t.name)}"></button></div>`).join('')).join('');
+  document.querySelectorAll('.tracks').forEach(el => { el.innerHTML = html; });
+  trackState();
+}
+function trackState() {
+  const names: Record<string, string> = {}; for (const m of ['calm', 'battle'] as Mood[]) for (const t of TRACKS[m]) names[t.key] = t.name;
+  const pv = previewing();
+  document.querySelectorAll<HTMLElement>('.tracks .tk').forEach(b => { const k = b.dataset.track!, on = trackOn(k); b.textContent = (on ? '☑ ' : '☐ ') + names[k]; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', String(on)); });
+  document.querySelectorAll<HTMLElement>('.tracks .tp').forEach(b => { const on = pv === b.dataset.preview; b.textContent = on ? '■' : '▶'; b.classList.toggle('on', on); });
+}
+document.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('.tracks button'); if (!b) return;
+  unlock();
+  if (b.dataset.track) setTrackOn(b.dataset.track, !trackOn(b.dataset.track));
+  else if (b.dataset.preview) previewTrack(b.dataset.preview);
+  trackState();
+});
+setInterval(() => { if (document.querySelector('.overlay.show .tracks')) trackState(); }, 500);
+renderTracks();
 
 $('#b-resume').addEventListener('click', resume);
 
