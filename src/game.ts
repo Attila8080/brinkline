@@ -226,7 +226,7 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    preloadVoices(); preloadSfx();
+    preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
 
   get pl() { return this.world.players[this.me]; }
