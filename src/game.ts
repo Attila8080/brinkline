@@ -230,7 +230,7 @@ export class Game {
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
     const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i])), drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
     setPlayerClans(drift); for (const c of drift) Assets.loadClan(c);
-    setVoiceClan(clans[this.me]); preloadVoices(this.world.players[this.me].side === 'drift'); preloadSfx();
+    setVoiceClan(clans[this.me]); preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
 
   get pl() { return this.world.players[this.me]; }
