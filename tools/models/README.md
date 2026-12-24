@@ -28,12 +28,15 @@ Shards crystals are marked `gem`: their facets flash with the job's `gem` time (
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
 `ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
 coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.
+`an.js` holds every android unit (`render-game.html?u=an&n=picket`; names: picket, riveter, mender, cipher, roller, mule, anvil, relay, quiver, kite,
+paragon). Same pipeline: `node measure.cjs an:picket an:anvil ...`; the mule and the paragon have a `_walk` sheet like the strider. `pose('broken', t)` shows a unit in pieces (t 0) pulling itself
+together (t 1); named groups (head, torso, armL, track, wheel, launcher ...) stay in one piece.
+`BREAKS` in `gen_jobs.py` renders that as 8 steps in 8 directions into `<unit>_broken`, which `drawBroken` in `models.ts` plays both ways.
 
 `al-bld.js`, `an-bld.js` and `ash-bld.js` hold the buildings of the Drift, the androids and the Ashen (`?u=al-bld&n=hq&clan=veil|elders|shards`,
 `?u=an-bld&n=hq`, `?u=ash-bld&n=hq`; names: hq, barracks, garage, airpad, pad, gen, turret). Same footprints and facing as the US buildings;
 the base gun and the turret head are the aiming part. The aliens' sheets of light are see-through materials (`FILM`, `BEAM`).
-In the game as `<look>_<building>` (`veil_hq`, `ash_gen`; looks: `LOOKS` in `gen_jobs.py`; an outpost is the look's Command base, smaller). The androids'
-wait for their units. Redo one: `node measure.cjs veil_hq=al-bld:hq:veil > measure.json`, then `gen_jobs.py`, `run-game.cjs`, `assemble.py` as above,
+In the game as `<look>_<building>` (`veil_hq`, `ash_gen`; looks: `LOOKS` in `gen_jobs.py`; an outpost is the look's Command base, smaller). Redo one: `node measure.cjs veil_hq=al-bld:hq:veil > measure.json`, then `gen_jobs.py`, `run-game.cjs`, `assemble.py` as above,
 `node bake.cjs veil_hq=al-bld:hq@veil`, and `guide-jobs.py`, `run-game.cjs jobs-guide.json veil_hq`, `guide-pics.py veil_hq` for the unit guide.
 The game fetches a look's files only when a match has a side that uses it (`bldModel` in `src/models.ts`).
 

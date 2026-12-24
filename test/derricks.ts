@@ -45,7 +45,7 @@ ok(TIERS[2]!.p >= 150 && TIERS[2]!.s <= 200 && TIERS[3]!.p >= 300, 'tech tiers c
 }
 // side leadership powers: each side has the shared seven plus its own three, and each one does its job
 {
-  const sides: Side[] = ['us', 'china', 'ashen', 'drift'];
+  const sides: Side[] = ['us', 'china', 'ashen', 'drift', 'android'];
   for (const sd of sides) ok(powersFor(sd).length === 10 && powersFor(sd).filter(k => POWERS[k].side === sd).length === 3, `${sd} has 10 powers (3 of its own)`);
   const run = (side: Side, kind: PowerKind, setup: (w: World) => void, check: (w: World) => boolean, label: string, secs = 8) => {
     const w = new World(field, 2, 3, ['A', 'B'], undefined, [side, 'us']); w.sandbox = true;
@@ -70,6 +70,10 @@ ok(TIERS[2]!.p >= 150 && TIERS[2]!.s <= 200 && TIERS[3]!.p >= 300, 'tech tiers c
   let sh: any; run('drift', 'surge', w => { sh = w.spawnUnit('trooper', 0, 1600, 820); sh.sh = 0; }, () => sh.sh >= (UNITS.trooper.shield || 0) && sh.sh > 0, 'shields filled', 1);
   run('ashen', 'minefield', () => {}, w => w.traps.filter(t => t.owner === 0).length === 5, 'five mines planted', 1);
   let am: any; run('ashen', 'ambush', w => { am = w.spawnUnit('raider', 0, 1600, 800); w.spawnUnit('rifle', 1, 1760, 800); }, w => !w.canSee(1, am), 'hidden from an enemy 160px away', 2);
+  run('android', 'assemble', () => {}, w => units(w, 0).map(u => u.kind).sort().join() === 'picket,riveter', 'two squads assemble');
+  let an: any, an2: any; run('android', 'reboot', w => { an = w.spawnUnit('anvil', 0, 1600, 820); an2 = w.spawnUnit('picket', 0, 1650, 820); w.hurt(an, 1e4, null, 1); w.hurt(an2, 60, null, 1); }, () => !an.broken && an.hp > an.maxHp * 0.3 && an2.hp > an2.maxHp - 60, 'pieces stand up, the others repair', 1);
+  let tks: any[] = [], wd: any; run('android', 'takeover', w => { w.spawnUnit('picket', 0, 1500, 800).cd = 1e6; tks = [0, 1, 2, 3].map(i => w.spawnUnit('tank', 1, 1560 + i * 30, 800)); tks.forEach(t => { t.cd = 1e6; }); wd = w.spawnUnit('warden', 1, 1600, 860); wd.cd = 1e6; }, () => tks.filter(t => t.owner === 0).length === 3 && wd.owner === 1, 'three tanks change hands, not the fourth or the Warden', 3);
+  { const w = new World(field, 2, 3, ['A', 'B'], undefined, ['us', 'android']); w.sandbox = true; const pl = w.players[0]; pl.tier = 3; pl.cp = 30; const br = w.spawnUnit('anvil', 1, 1600, 800); w.hurt(br, 1e4, null, 0); w.seen[w.teams[0]].fill(1); step(w, 0, { t: 'power', kind: 'emp', x: 1600, y: 800, dir: 0 }); idle(w, sec(4)); ok(br.broken > 0 && br.stunT === 0, 'an EMP does nothing to pieces'); }
   run('us', 'wave', () => {}, w => units(w, 0).length === 0, 'another side cannot call it');
 }
 console.log(fails ? `FAILED ${fails}` : 'derricks ok'); if (fails) process.exit(1);

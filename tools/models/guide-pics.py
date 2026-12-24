@@ -34,5 +34,8 @@ save(squad([('raider', 'aim', .8, -.7), ('raider', 'aim', .8, .6), ('raider', 'i
 save(squad([('tube', 'aim', .5, .5), ('tube_crew', 'idle', -.4, -.6)]), 'tube')
 save(squad([('rigger', 'aim', .5, .6), ('rigger', 'idle', -.3, -.6)]), 'rigger')
 save(squad([('saboteur', 'walk', .8, 0), ('saboteur', 'idle', -.4, -1.0), ('saboteur', 'walk', -.4, 1.0)]), 'saboteur')
-for l in 'ash veil elders shards'.split():
+for u in 'roller mule anvil relay quiver kite paragon mender cipher'.split(): save(load(u, 'idle'), u)
+save(squad([('picket', 'aim', .75, -.1), ('picket', 'aim', -.35, -.9), ('picket', 'idle', -.3, .85)], 760 / 4.2), 'picket')
+save(squad([('riveter', 'aim', .5, -.7), ('riveter', 'idle', -.3, .8)], 760 / 4.2), 'riveter')
+for l in 'ash an veil elders shards'.split():
     for b in 'hq outpost pad barracks garage airpad turret gen'.split(): save(load(f'{l}_{b}', 'idle'), f'{l}_{b}')

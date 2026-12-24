@@ -4,7 +4,7 @@
 import { World, Command, Cmd, Ent, SimEvent } from '../src/sim';
 import { MapDef, mapFor } from '../src/map';
 import { AI } from '../src/ai';
-import { CLAN_SKILL, Clan, UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor, BLD_SHIELD, BLDS, FACTORY } from '../src/data';
+import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, BLD_SHIELD, BLDS, FACTORY, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor, CLAN_SKILL, Clan } from '../src/data';
 import { validCommand } from '../src/lockstep';
 import { checkStart, SIDES as RELAY_SIDES, CLANS as RELAY_CLANS } from '../server/room';
 import { quickStartCfg } from '../server/quick';
@@ -72,7 +72,6 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   step(w, 0, { t: 'train', bld: b.id, kind: 'trooper' } as any); let e: SimEvent | undefined; for (let i = 0; i < sec(60) && !e; i++) { w.step([]); e = w.events.find(v => v.t === 'ready'); }
   ok(!!e && w.get(e.id!)?.kind === 'trooper', 'a finished unit is announced with its id');
 }
-
 // ---------- one native skill per clan ----------
 {
   const clan = (c?: Clan, foe: Side = 'us') => { const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['drift', foe], [c, 'elders']); w.sandbox = true; w.incomeMul = [0, 0]; for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.removeEnt(e, false); return w; };

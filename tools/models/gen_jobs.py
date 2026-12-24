@@ -12,7 +12,10 @@ CN = CN_VEH + CN_INF + ['trench']; VEH += CN_VEH; INF += CN_INF
 ASH_VEH = ['coyote', 'mole', 'rattler', 'flak', 'crow', 'drumfire', 'hauler']; ASH_INF = ['raider', 'tube', 'tube_crew', 'rigger', 'saboteur'] # the Ashen: all in ash.js
 ASH = ASH_VEH + ASH_INF + ['trap', 'rigcrate']; VEH += ASH_VEH; INF += ASH_INF
 AL_VEH = ['skiff', 'drifter', 'aegis', 'manta', 'needle', 'strider']; AL_INF = ['hound', 'trooper', 'piercer', 'binder'] # aliens: all in al.js
-WALK = dict(strider=8); AL = AL_VEH + AL_INF; VEH += AL_VEH; INF += AL_INF
+AN_VEH = ['roller', 'mule', 'anvil', 'relay', 'quiver', 'kite', 'paragon']; AN_INF = ['picket', 'riveter', 'mender', 'cipher'] # the Recast, androids: all in an.js
+AN = AN_VEH + AN_INF; VEH += AN_VEH; INF += AN_INF; BREAKS = [k for k in AN if k not in ('kite', 'paragon')] # these fall to pieces and pull back together
+BSTEP, BDIR = 8, 8 # steps from pieces to whole, and directions, in a <key>_broken sheet
+WALK = dict(strider=8, mule=8, paragon=8); AL = AL_VEH + AL_INF; VEH += AL_VEH; INF += AL_INF
 CLANS = ['elders', 'shards'] # the other two alien clans: every alien unit again as <clan>_<unit>
 for c in CLANS:
     AL += [f'{c}_{u}' for u in AL_VEH + AL_INF]; VEH += [f'{c}_{u}' for u in AL_VEH]; INF += [f'{c}_{u}' for u in AL_INF]; WALK[f'{c}_strider'] = 8
@@ -20,7 +23,7 @@ for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
 S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
 # buildings of the other sides, <look>_<building>: same footprint as the US one, so the same scale. An outpost is that look's Command base, smaller.
-LOOKS = dict(veil=('al-bld', 'veil'), elders=('al-bld', 'elders'), shards=('al-bld', 'shards'), ash=('ash-bld', None)); BLD = ['hq', 'barracks', 'garage', 'airpad', 'pad', 'gen', 'turret', 'outpost']
+LOOKS = dict(veil=('al-bld', 'veil'), elders=('al-bld', 'elders'), shards=('al-bld', 'shards'), ash=('ash-bld', None), an=('an-bld', None)); BLD = ['hq', 'barracks', 'garage', 'airpad', 'pad', 'gen', 'turret', 'outpost']
 OWN = {f'{l}_{b}': dict(u=u, n='hq' if b == 'outpost' else b, **(dict(clan=c) if c else {})) for l, (u, c) in LOOKS.items() for b in BLD}
 for k in OWN: b = k.split('_')[1]; S[k] = round(S['hq'] * 50 / 64, 3) if b == 'outpost' else S[b]
 POSES = [('walk', i / 6) for i in range(6)] + [('idle', 0), ('aim', 0), ('fire', 0)]
@@ -54,10 +57,16 @@ for k, s in S.items():
         for i in range(WALK[k]):
             for d in range(32): J.append(dict(b, name=f'walk-d{d:02d}-p{i}', elev=30, az=45, yaw=-d * 11.25, t=i / WALK[k]))
             J.append(dict(b, name=f'walktop-p{i}', elev=90, az=0, yaw=0, t=i / WALK[k]))
-    if k in CN or k in ASH or k in AL:
+    if k in BREAKS:
+        g = frame(2.0, 0, 2.6, s) if inf else frame(r * 1.5, 0, y1 * 1.05, s); meta[k]['brk'] = g
+        b = dict(w=g['px'] * 2, h=g['px'] * 2, span=g['span'], cy=g['cy'], mask=1, pose='broken')
+        for i in range(BSTEP):
+            for d in range(BDIR): J.append(dict(b, name=f'brk-d{d:02d}-p{i}', elev=30, az=45, yaw=-d * 45, t=i / (BSTEP - 1)))
+            J.append(dict(b, name=f'brktop-p{i}', elev=90, az=0, yaw=0, t=i / (BSTEP - 1)))
+    if k in CN or k in ASH or k in AL or k in AN:
         clan = k.split('_')[0] if k.split('_')[0] in CLANS else ''
         for j in J:
-            j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=(k[len(clan) + 1:] if clan else k).replace('_', '-'))
+            j.update(u='cn' if k in CN else 'ash' if k in ASH else 'an' if k in AN else 'al', n=(k[len(clan) + 1:] if clan else k).replace('_', '-'))
             if clan: j['clan'] = clan
             if clan == 'shards': j['gem'] = (-j['yaw'] / 11.25 / 12 + 0.31 * j.get('t', 0)) % 1 # other facets catch the light as it turns
     if k in OWN:

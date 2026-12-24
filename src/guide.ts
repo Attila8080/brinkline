@@ -1,15 +1,15 @@
 // Unit guide (start menu > About): every unit and building of a side, with picture, stats, strengths and weaknesses.
 // All numbers come from data.ts, so a balance change shows up here by itself. Only the sentences live in this file.
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
-// tools/models/guide-jobs.py), and take it out of LATER.
+// tools/models/guide-jobs.py).
 
-import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, CLANS, CLAN_KEYS, UnitDef, BldDef, Cls, bldStats } from './data';
+import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, CLANS, CLAN_KEYS } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
 
 // sides that are planned but not playable yet: a tab with a note
-const LATER = ['Androids'];
+const LATER: string[] = [];
 
 export const TEXT: Record<string, string> = {
   // United States
@@ -59,6 +59,18 @@ export const TEXT: Record<string, string> = {
   manta: 'A shielded flier that hunts vehicles. Rifle squads bring it down.',
   needle: 'One huge beam from far away, then a long wait. Made to break tanks and super units. Cannot hit anything very close.',
   strider: 'Super unit, one per player. A walking machine with the strongest shield in the game.',
+  // The Recast
+  picket: 'Three androids, the core of the army. They shoot down aircraft and replace lost members when left alone.',
+  riveter: 'Two androids with rail guns that stop tanks and trucks. Weak against infantry.',
+  mender: 'Unarmed. Speeds up repair for nearby troops and buildings.',
+  cipher: 'Unarmed hacker. Takes masts quickly and captures enemy buildings. A Command base needs two.',
+  roller: 'One big wheel and the fastest scout in the game. It finds traps and hidden units.',
+  mule: `Walks ${UNITS.mule.seats} squads to the fight. They repair four times faster inside, even under fire.`,
+  anvil: 'The main tank, with two rail guns on four tracks.',
+  relay: `Has no gun. Broken units near it come back in half the time.`,
+  kite: `A flier that hunts vehicles and holds on to them: each hit slows them by ${pct(1 - ANDROID.slow)} for ${ANDROID.slowT / TICK_HZ} seconds. It does not come back when destroyed.`,
+  quiver: `Fires ${UNITS.quiver.missiles} missiles from far away, each at a target of its own. Best against crowds. Cannot hit anything very close.`,
+  paragon: 'Super unit, one per player. An android as tall as a building that can hit aircraft too. It does not come back when destroyed.',
   // buildings
   hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
   outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
@@ -98,7 +110,7 @@ export function mult(a: UnitDef, cls: Kind, key = ''): number {
     * (a.crowd && (UNITS[key]?.men || 1) >= CROWD.men ? a.crowd : 1);
 }
 // the units (of any side) that do bonus damage to e, worst first
-export function threats(e: Entry, max = 6): [UnitDef, number][] {
+export function threats(e: Entry, max = 8): [UnitDef, number][] {
   return SIDE_KEYS.flatMap(unitsOf).map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
     .filter(t => t[1] > 1).sort((p, q) => (q[1] * q[0].dmg) / q[0].cd - (p[1] * p[0].dmg) / p[0].cd).slice(0, max);
 }
@@ -111,6 +123,8 @@ function ability(u: UnitDef): string {
     detonate: 'blows up on the spot', trap: 'sets a trap where they stand', unload: u.digs ? 'comes up and lets everyone out' : undefined,
     shield: 'the shield is full again at once', recharge: 'fills the shield of the nearby friend that needs it most, or heals one',
     overload: `the next hit stops a vehicle for ${DRIFT.overload / TICK_HZ} seconds`, blink: 'jumps ahead in a flash', brace: `the dome takes ${pct(1 - DOME.brace)} less damage` + s, sweep: 'burns a long strip in front of it',
+    rebuild: 'puts one broken unit nearby back together at once', override: `takes over the nearest enemy vehicle for ${ANDROID.overrideT / TICK_HZ} seconds, but never a super unit`,
+    lock: 'cannot move, and takes half damage' + s, boost: `a ${pct(ANDROID.boost - 1)} wider circle` + s,
   };
   return does[a.kind] ? ` ${a.name}: ${does[a.kind]}.` : '';
 }
@@ -132,8 +146,8 @@ const PATHS: Record<string, string> = {
   rate: '<circle cx="10" cy="11" r="7"/><path d="M10 11V7M10 11l3 2M8 1.5h4"/>',
 };
 const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
-// the Ashen and the Drift have buildings of their own (models.ts bldModel); field works look the same for everyone
-const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', drift: 'veil' };
+// the Ashen, the Drift and the Recast have buildings of their own (models.ts bldModel); field works look the same for everyone
+const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', drift: 'veil', android: 'an' };
 export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : e.key);
 const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
 // 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale

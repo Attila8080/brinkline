@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, DERRICK, SIDE_POWER, powersFor } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, SIDE_POWER, powersFor } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -27,6 +27,7 @@ const ORDER: Record<Side, string[]> = {
   us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
   china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
   ashen: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret', 'gen', 'garage', 'airpad'], // cheap troops from two Barracks, bomb cars from the Garage
+  android: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
   drift: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'], // shielded squads first, hover tanks at Tier 2; power for them from the generator
 };
 // A side's own habits, on top of the level's profile.
@@ -58,7 +59,7 @@ export class AI {
     if (w.tick % p.thinkEvery !== (this.me * 7) % p.thinkEvery) return [];
     this.tokens = Math.min(4, this.tokens + p.apm * p.thinkEvery / (60 * 20));
     if (this.tokens < 1) return [];
-    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' || c.t === 'power' || c.t === 'load' || c.t === 'unload' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
+    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' || c.t === 'power' || c.t === 'load' || c.t === 'unload' || c.t === 'ability' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
     const out = this.think(w).map((c, i) => ({ c, i })).sort((a, b) => pri(a.c) - pri(b.c) || a.i - b.i).map(x => x.c);
     const n = Math.min(out.length, Math.floor(this.tokens));
     this.tokens -= n;
@@ -74,6 +75,7 @@ export class AI {
     for (const e of w.ents.values()) {
       if (e.type === 'tower' || e.type === 'derrick') towers.push(e); // derricks are taken the same way as masts
       else if (e.type === 'site') sites.push(e);
+      else if (e.owner === this.me && e.broken) continue; // in pieces: can't be ordered about
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
       else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e) && !w.disguisedTo(e, this.me)) enemies.push(e); // the AI obeys the fog too, and falls for a disguise
     }
@@ -163,9 +165,10 @@ export class AI {
         }
         if (d.captures) wt = w.countUnits(this.me, k, true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
         if (d.dome) wt = w.countUnits(this.me, k, true) < 2 && armyNow > 14 ? 2 : 0; // Aegis: one or two over an army worth covering
+        if (d.relay || (d.heal && !d.captures)) wt = w.countUnits(this.me, k, true) < (d.relay ? 1 : 2) && armyNow > 14 ? 2 : 0; // Relay, Menders: a few behind an army worth it
         if (k === 'hound' && w.countUnits(this.me, k, true) >= 4) wt *= 0.3; // Hounds can't take masts or hurt vehicles
         if (d.seats && d.seats > 1 && !d.unique) wt = w.countUnits(this.me, k, true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
-        if ((k === 'scout' || k === 'runner' || k === 'skiff') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
+        if ((k === 'scout' || k === 'runner' || k === 'skiff' || k === 'roller') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
         if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
         if (d.hits && d.hits[0] === 'air') wt = enemies.some(e => e.kind === 'carrier') ? wt + 4 : enemyCls.air > 0 ? wt : 0; // Porcupine: only against aircraft it has seen
         if (d.ability.kind === 'trap' && w.countUnits(this.me, k, true) >= 2) wt = 0; // Riggers: two keep the traps topped up
@@ -182,7 +185,8 @@ export class AI {
     }
 
     // 5. army orders
-    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures || UNITS[u.kind].dome);
+    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures || rear(u));
+    this.moves(w, out, mine, enemies);
     this.powers(w, out, army, enemies, hq);
     this.apcs(w, out, mine, enemies, hq);
     if (this.prof.captures) this.engineers(w, out, mine, army, enemies);
@@ -251,9 +255,14 @@ export class AI {
       if (pb && pn >= 10 && cast('promote', pb.x, pb.y)) return;
     }
     // 1c. side powers that help its own army: reinforcements into a fight, Rally cry, Shield surge
-    for (const k of ['paradrop', 'wave', 'warp'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
+    for (const k of ['paradrop', 'wave', 'warp', 'assemble'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
     if (ready('rally') && fighting.length >= 4) { const c = centre(fighting); if (cast('rally', c.x, c.y)) return; }
     if (ready('surge') && fighting.filter(u => (UNITS[u.kind].shield || 0) > 0 && u.sh < (UNITS[u.kind].shield || 0) * 0.4).length >= 3) { const c = centre(fighting); if (cast('surge', c.x, c.y)) return; }
+    if (ready('reboot')) { // where most of its army lies in pieces
+      const down = [...w.ents.values()].filter(e => e.owner === this.me && e.broken > sec(3)); let rb: Ent | null = null, rn = 0;
+      for (const u of down) { let n = 0; for (const o of down) if (dd(o, u) < POWERS.reboot.r * POWERS.reboot.r) n += UNITS[o.kind].pop; if (n > rn) { rn = n; rb = u; } }
+      if (rb && rn >= 5 && cast('reboot', rb.x, rb.y)) return;
+    }
     if (ready('ambush') && this.attacking && !fighting.length && army.length >= 5) { const c = centre(army); if (cast('ambush', c.x, c.y)) return; }
     // 2. bomb the biggest enemy group it can see
     const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
@@ -264,6 +273,11 @@ export class AI {
       const mach = enemies.filter(e => UNITS[e.kind].cls !== 'inf'); let mb: Ent | null = null, mn = 0;
       for (const e of mach) { let n = 0; for (const o of mach) if (dd(o, e) < POWERS.emp.r * POWERS.emp.r) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
       if (mb && mn >= 8 && cast('emp', mb.x, mb.y)) return;
+    }
+    if (ready('takeover')) { // three vehicles close together
+      const mach = enemies.filter(e => w.canTake(e, this.me)); let mb: Ent | null = null, mn = 0;
+      for (const e of mach) { const near = mach.filter(o => dd(o, e) < POWERS.takeover.r * POWERS.takeover.r).sort((a, b) => dd(a, e) - dd(b, e)).slice(0, SIDE_POWER.takeovers); let n = 0; for (const o of near) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
+      if (mb && mn >= 7 && cast('takeover', mb.x, mb.y)) return;
     }
     if (best && bestN >= 8 && ready('stasis') && fighting.length >= 3) { if (cast('stasis', best.x, best.y)) return; }
     if (best && bestN >= 8 && ready('cruise') && clear(POWERS.cruise.r)) { if (cast('cruise', best.x, best.y)) return; }
@@ -295,6 +309,17 @@ export class AI {
     }
     // 4. spare points: a supply drop where the army gathers at home
     if (ready('drop') && pl.cp >= 18 && !enemies.some(e => dd(e, hq) < 500 * 500)) cast('drop', hq.rallyX, hq.rallyY);
+  }
+
+  // Menders put a broken unit back together, Ciphers take over a vehicle that comes close
+  moves(w: World, out: Command[], mine: Ent[], enemies: Ent[]) {
+    for (const u of mine) {
+      const k = UNITS[u.kind].ability.kind; if ((k !== 'rebuild' && k !== 'override') || u.abilCd > 0) continue;
+      let use = false;
+      if (k === 'rebuild') { for (const e of w.ents.values()) if (e.broken && e.owner === this.me && dd(e, u) < ANDROID.rebuild * ANDROID.rebuild) { use = true; break; } }
+      else use = enemies.some(e => UNITS[e.kind].cls === 'veh' && !UNITS[e.kind].unique && !e.broken && dd(e, u) < ANDROID.override * ANDROID.override);
+      if (use) { out.push({ t: 'ability', ids: [u.id] }); return; }
+    }
   }
 
   // APCs: pick up idle infantry at home, ride out with the army, let them out when a fight starts or out in the field
@@ -366,7 +391,7 @@ export class AI {
       if (!u || !t || w.isAlly(this.me, t.owner) || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
     }
     const busy = new Set(this.task.values());
-    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && u.kind !== 'hound' && !UNITS[u.kind].dome);
+    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && u.kind !== 'hound' && !rear(u));
     for (const t of want) {
       if (busy.size >= p.mastGroups) break;
       if (busy.has(t.id) || !idle.length) continue;
@@ -379,6 +404,8 @@ export class AI {
   }
 }
 
+// goes with the army but has no business taking masts: Aegis, Relay, Menders
+const rear = (u: Ent) => { const d = UNITS[u.kind]; return !!d.dome || !!d.relay || (!!d.heal && !d.captures); };
 function dd(a: { x: number; y: number }, b: { x: number; y: number }) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
 
 function centre(us: Ent[]) { return us.reduce((a, u) => ({ x: a.x + u.x / us.length, y: a.y + u.y / us.length }), { x: 0, y: 0 }); }
