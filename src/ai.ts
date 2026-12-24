@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, DERRICK, SIDE_POWER, powersFor } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -11,13 +11,16 @@ export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 // queue = units queued per factory. Waves: first at firstAttack minutes with attackAt pop, then +grow per wave up to
 // waveMax, at least pause seconds apart; retreat = pull back after losing half a wave. maxTier = highest tech tier.
 // engineers / apcs = how many it keeps; captures = sends engineers at enemy buildings; crates = sends units to grab crates.
-export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: PowerKind[]; factoryMax: number; engineers: number; apcs: number; captures: boolean; crates: boolean }
+export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: PowerKind[]; factoryMax: number; engineers: number; apcs: number; captures: boolean; crates: boolean;
+  // masts and derricks (MC, 24 Dec: the AI grabbed every mast too fast): at most mastGroups at once, none before mastStart minutes,
+  // only its own half of the map (closer to its base than to any enemy's) until mastAll minutes, then anywhere
+  mastGroups: number; mastStart: number; mastAll: number }
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: [], factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: ['repair', 'drop'], factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true },
-  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true },
-  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [], factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: [], factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false, mastGroups: 1, mastStart: 2, mastAll: 99 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: ['repair', 'drop'], factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true, mastGroups: 1, mastStart: 1.5, mastAll: 99 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true, mastGroups: 2, mastStart: 0.75, mastAll: 6 },
+  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: ['flare', 'repair', 'drop', 'airstrike', 'screen', 'promote', 'barrage'], factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true, mastGroups: 3, mastStart: 0.33, mastAll: 0 },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [], factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false, mastGroups: 2, mastStart: 0, mastAll: 0 },
 };
 
 const ORDER: Record<Side, string[]> = {
@@ -69,7 +72,7 @@ export class AI {
     const hq = w.get(pl.hq); if (!hq) return out;
     const mine: Ent[] = [], blds: Ent[] = [], enemies: Ent[] = [], towers: Ent[] = [], sites: Ent[] = [];
     for (const e of w.ents.values()) {
-      if (e.type === 'tower') towers.push(e);
+      if (e.type === 'tower' || e.type === 'derrick') towers.push(e); // derricks are taken the same way as masts
       else if (e.type === 'site') sites.push(e);
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
       else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e) && !w.disguisedTo(e, this.me)) enemies.push(e); // the AI obeys the fog too, and falls for a disguise
@@ -227,7 +230,9 @@ export class AI {
   // commander powers: one per think at most, only what this level knows, only where it can see
   powers(w: World, out: Command[], army: Ent[], enemies: Ent[], hq: Ent) {
     const pl = w.players[this.me];
-    const know = this.prof.powers;
+    // the shared powers its level knows, plus its side's own three (Easy only the Tier 1 one; Recruit none)
+    const own = powersFor(pl.side).filter(k => POWERS[k].side && (this.level === 'normal' || this.level === 'hard' || (this.level === 'easy' && POWERS[k].tier === 1)));
+    const know = [...this.prof.powers, ...own];
     if (!know.length) return;
     const ready = (k: PowerKind) => know.includes(k) && pl.tier >= POWERS[k].tier && pl.cp >= POWERS[k].cost && (pl.pready[k] || 0) <= w.tick;
     const cast = (k: PowerKind, x: number, y: number, dir = 0) => { if (!w.canAim(this.me, k, x, y)) return false; out.push({ t: 'power', kind: k, x, y, dir }); return true; };
@@ -245,10 +250,31 @@ export class AI {
       for (const u of can) { let n = 0; for (const o of can) if (dd(o, u) < POWERS.promote.r * POWERS.promote.r) n += UNITS[o.kind].pop; if (n > pn) { pn = n; pb = u; } }
       if (pb && pn >= 10 && cast('promote', pb.x, pb.y)) return;
     }
+    // 1c. side powers that help its own army: reinforcements into a fight, Rally cry, Shield surge
+    for (const k of ['paradrop', 'wave', 'warp'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
+    if (ready('rally') && fighting.length >= 4) { const c = centre(fighting); if (cast('rally', c.x, c.y)) return; }
+    if (ready('surge') && fighting.filter(u => (UNITS[u.kind].shield || 0) > 0 && u.sh < (UNITS[u.kind].shield || 0) * 0.4).length >= 3) { const c = centre(fighting); if (cast('surge', c.x, c.y)) return; }
+    if (ready('ambush') && this.attacking && !fighting.length && army.length >= 5) { const c = centre(army); if (cast('ambush', c.x, c.y)) return; }
     // 2. bomb the biggest enemy group it can see
     const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
     let best: Ent | null = null, bestN = 0;
     for (const e of ground) { let n = 0; for (const o of ground) if (dd(o, e) < 130 * 130) n += UNITS[o.kind].pop; if (n > bestN) { bestN = n; best = e; } }
+    const clear = (r: number) => best && !army.some(u => dd(u, best!) < (r + 60) ** 2);
+    if (ready('emp')) { // the biggest group of enemy machines
+      const mach = enemies.filter(e => UNITS[e.kind].cls !== 'inf'); let mb: Ent | null = null, mn = 0;
+      for (const e of mach) { let n = 0; for (const o of mach) if (dd(o, e) < POWERS.emp.r * POWERS.emp.r) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
+      if (mb && mn >= 8 && cast('emp', mb.x, mb.y)) return;
+    }
+    if (best && bestN >= 8 && ready('stasis') && fighting.length >= 3) { if (cast('stasis', best.x, best.y)) return; }
+    if (best && bestN >= 8 && ready('cruise') && clear(POWERS.cruise.r)) { if (cast('cruise', best.x, best.y)) return; }
+    if (best && bestN >= 7 && ready('rockets') && clear(POWERS.rockets.r)) { if (cast('rockets', best.x, best.y)) return; }
+    if (best && bestN >= 7 && ready('carpet')) {
+      for (let d = 0; d < 4; d++) { const v = DIR8[d]; if (!army.some(u => { const rx = u.x - best!.x, ry = u.y - best!.y, t = rx * v[0] + ry * v[1], q = -rx * v[1] + ry * v[0]; return Math.abs(t) < SIDE_POWER.carpetLen / 2 + 40 && Math.abs(q) < POWERS.carpet.r + 20; }) && cast('carpet', best.x, best.y, d)) return; }
+    }
+    if (ready('minefield') && !fighting.length && pl.cp >= 12) { // mines on the way in from the nearest enemy
+      const foe = w.players.filter(q => q.alive && w.isEnemy(this.me, q.id)).map(q => w.get(q.hq)).filter((e): e is Ent => !!e).sort((a, b) => dd(a, hq) - dd(b, hq))[0];
+      if (foe) { const L = Math.sqrt(dd(foe, hq)) || 1, k = Math.min(0.4, 520 / L); if (cast('minefield', hq.x + (foe.x - hq.x) * k, hq.y + (foe.y - hq.y) * k)) return; }
+    }
     if (best && bestN >= 8 && ready('barrage') && !army.some(u => dd(u, best!) < (POWERS.barrage.r + 60) ** 2)) { if (cast('barrage', best.x, best.y)) return; }
     if (best && bestN >= 6 && ready('airstrike')) {
       let bd = 0, bh = -1;
@@ -329,7 +355,12 @@ export class AI {
 
   // send small groups to take neutral or enemy towers near home
   towers(w: World, out: Command[], army: Ent[], towers: Ent[], hq: Ent, maxDist: number) {
-    const want = towers.filter(t => !w.isAlly(this.me, t.owner) && dd(t, hq) < maxDist * maxDist).sort((a, b) => dd(a, hq) - dd(b, hq));
+    const p = this.prof, minutes = w.tick / (20 * 60);
+    if (minutes < p.mastStart) return;
+    const foes = w.players.filter(q => q.alive && w.isEnemy(this.me, q.id)).map(q => w.get(q.hq)).filter((e): e is Ent => !!e);
+    const ownHalf = (t: Ent) => foes.every(f => dd(t, hq) <= dd(t, f));
+    const want = towers.filter(t => !w.isAlly(this.me, t.owner) && dd(t, hq) < maxDist * maxDist && (minutes >= p.mastAll || ownHalf(t)) && (t.type !== 'derrick' || w.players[this.me].supply >= DERRICK.cost))
+      .sort((a, b) => dd(a, hq) - dd(b, hq));
     for (const [uid, tid] of this.task) {
       const u = w.get(uid), t = w.get(tid);
       if (!u || !t || w.isAlly(this.me, t.owner) || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
@@ -337,6 +368,7 @@ export class AI {
     const busy = new Set(this.task.values());
     const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && u.kind !== 'hound' && !UNITS[u.kind].dome);
     for (const t of want) {
+      if (busy.size >= p.mastGroups) break;
       if (busy.has(t.id) || !idle.length) continue;
       idle.sort((a, b) => dd(a, t) - dd(b, t));
       const group = idle.splice(0, Math.min(3, idle.length));

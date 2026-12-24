@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, CLAN_SKILL, glowOf } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, CLAN_SKILL, glowOf, DERRICK, SIDE_POWER } from './data';
 import { Assets } from './assets';
 import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive } from './models';
 import { Vision } from './vision';
@@ -136,10 +136,10 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   if (ISO) { sceneryFrame(g); drawChasms(ctx, m, SP, SUN, SVIEW); if (HG) drawHigh3d(ctx, HG, m, ents, units, blds, pos, vis); ground(ctx); drawClutter(ctx, g, vis); ground(ctx); }
 
   for (const e of ents) {
-    if (!vis(e) && e.type !== 'tower') continue;
+    if (!vis(e) && e.type !== 'tower' && e.type !== 'derrick') continue;
     if (HG) { setZ(e.x, e.y); ground(ctx); }
     if (e.type === 'site' && !e.taken) drawSite(ctx, e);
-    else if (e.type === 'tower') drawTowerZone(ctx, e);
+    else if (e.type === 'tower' || e.type === 'derrick') drawTowerZone(ctx, e);
     clearZ(ctx);
   }
   // empty slots of own bases + rally line for the selected base
@@ -190,6 +190,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   drawFallenAllTop(ctx);
 
   for (const e of ents) if (e.type === 'tower' && vis(e)) drawTower(ctx, e);
+  for (const e of ents) if (e.type === 'derrick' && vis(e)) drawDerrick(ctx, e, false);
   for (const e of ents) if (e.type === 'crate' && vis(e)) drawCrate(ctx, e);
   for (const b of blds) drawBld(ctx, b);
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; drawUnit(ctx, u, p.x, p.y); }
@@ -1310,6 +1311,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     if (e.type === 'bld' && !V.bldView(e)) continue;
     const x = e.x * s, y = e.y * s;
     if (e.type === 'tower') { ctx.fillStyle = e.owner >= 0 ? PCOL[e.owner] : '#eee'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
+    else if (e.type === 'derrick') { ctx.fillStyle = e.owner >= 0 ? PCOL[e.owner] : '#f08a24'; ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 4, y + 3); ctx.lineTo(x - 4, y + 3); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
     else if (e.type === 'crate') { ctx.fillStyle = e.kind === 'power' ? '#ff4a3a' : e.kind === 'vehicle' ? '#3d9bff' : '#ffd34a'; const k = e.kind === 'vehicle' ? 2.5 : 1.5; ctx.fillRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'site' && !e.taken) { ctx.strokeStyle = '#e8c440'; ctx.lineWidth = 2; ctx.strokeRect(x - 4, y - 4, 8, 8); ctx.fillStyle = 'rgba(232,196,64,0.35)'; ctx.fillRect(x - 4, y - 4, 8, 8); }
     else if (e.type === 'bld') { ctx.fillStyle = PCOL[e.owner]; const k = e.kind === 'hq' ? 5 : 3; ctx.fillRect(x - k, y - k, k * 2, k * 2); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x - k, y - k, k * 2, k * 2); }
@@ -1558,6 +1560,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   type Item = { d: number; x: number; y: number; f: () => void; id?: number }; // x, y: the point whose ground lifts it (high ground)
   const items: Item[] = [], put = (x: number, y: number, f: () => void, id?: number, bias = 0) => { if (id === undefined || !hidden.has(id)) items.push({ d: depth(x, y) + bias, x, y, f, id }); };
   for (const t of towers) put(t.x, t.y, () => drawTowerIso(ctx, t), t.id);
+  for (const d of ents) if (d.type === 'derrick' && vis(d)) put(d.x, d.y, () => drawDerrick(ctx, d, true), d.id);
   for (const c of crates) put(c.x, c.y, () => drawCrateIso(ctx, c), c.id);
   for (const b of blds) put(b.x, b.y, () => drawBldIso(ctx, b), b.id);
   for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; put(p.x, p.y, () => drawUnitIso(ctx, u, p.x, p.y), u.id); }
@@ -1774,6 +1777,37 @@ function unitSil(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, k 
   ctx.restore();
 }
 
+// Derrick (Large maps): a pumpjack on a concrete pad that nods while its owner holds it
+function drawDerrick(ctx: CanvasRenderingContext2D, d: Ent, iso: boolean) {
+  const col = d.owner >= 0 ? PCOL[d.owner] : '#8a4f2e', a = d.owner >= 0 ? Math.sin(time * 1.7 + d.id) * 0.28 : 0.12;
+  if (iso) ground(ctx);
+  ctx.fillStyle = PAL.shadow; ctx.beginPath(); ctx.ellipse(d.x + 4, d.y + 4, 28, 18, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = PAL.concreteDark; ctx.fillRect(d.x - 26, d.y - 14, 52, 28); ctx.fillStyle = PAL.concrete; ctx.fillRect(d.x - 24, d.y - 12, 48, 24);
+  if (iso) {
+    upright(ctx, d.x, d.y, 0); const X = d.x, Y = d.y; ctx.translate(X, Y); ctx.scale(1.4, 1.4); ctx.translate(-X, -Y); // a bit bigger than a soldier squad
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#2d2b28'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(X - 7, Y); ctx.lineTo(X, Y - 26); ctx.lineTo(X + 7, Y); ctx.stroke(); // samson post
+    const c = Math.cos(a), s = Math.sin(a), B = (u: number) => ({ x: X + u * c, y: Y - 26 + u * s });
+    const head = B(19), tail = B(-17);
+    ctx.strokeStyle = '#1d1c1a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(head.x + 3, head.y + 4); ctx.lineTo(X + 21, Y - 2); ctx.stroke(); // polished rod to the wellhead
+    ctx.fillStyle = '#3a3734'; ctx.fillRect(X + 18, Y - 5, 6, 5);
+    ctx.beginPath(); ctx.arc(X - 15, Y - 9, 6.5, 0, Math.PI * 2); ctx.fillStyle = '#4a4540'; ctx.fill(); // crank + counterweight
+    const k = { x: X - 15 + Math.cos(time * 1.7 + d.id) * 5 * (d.owner >= 0 ? 1 : 0), y: Y - 9 + Math.sin(time * 1.7 + d.id) * 5 * (d.owner >= 0 ? 1 : 0) };
+    ctx.strokeStyle = '#2d2b28'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(k.x, k.y); ctx.lineTo(tail.x, tail.y); ctx.stroke(); // pitman arm
+    ctx.strokeStyle = col; ctx.lineWidth = 4.5; ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(head.x, head.y); ctx.stroke(); // walking beam in team colour
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(head.x - 1, head.y - 4); ctx.quadraticCurveTo(head.x + 8, head.y - 2, head.x + 5, head.y + 7); ctx.lineTo(head.x - 1, head.y + 3); ctx.closePath(); ctx.fill(); // horse head
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1; ctx.stroke(); ctx.lineCap = 'butt';
+    if (d.owner < 0) pill(ctx, X, Y + 22, `${DERRICK.cost}`, '#ffe066');
+    return;
+  }
+  // seen from above: the beam over its frame, the crank at the back
+  ctx.save(); ctx.translate(d.x, d.y); ctx.scale(1.3, 1.3);
+  ctx.fillStyle = '#4a4540'; ctx.beginPath(); ctx.arc(-15, 0, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2d2b28'; ctx.lineWidth = 3; ctx.strokeRect(-6, -6, 12, 12);
+  const L = 18 * (1 - Math.abs(a) * 0.15); ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L, 0); ctx.stroke();
+  ctx.fillStyle = col; ctx.fillRect(L - 2, -5, 7, 10); ctx.restore();
+  if (d.owner < 0) pill(ctx, d.x, d.y + 26, `${DERRICK.cost}`, '#ffe066');
+}
 function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
   const col = t.owner >= 0 ? PCOL[t.owner] : NEUTRAL;
   const s = t.value > 1 ? 1.3 : 1, H = MAST_H * s, q = 6 * s;
@@ -1813,8 +1847,8 @@ export function visionOf(g: Game) { let v = visions.get(g); if (!v) { v = new Vi
 
 // ---------- commander powers on the map ----------
 const AIR_LEN = STRIKE.airLen;
-function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number) {
-  const ang = Math.atan2(dy, dx), L = AIR_LEN / 2;
+function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number, len = AIR_LEN) {
+  const ang = Math.atan2(dy, dx), L = len / 2;
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   ctx.beginPath(); ctx.moveTo(-L, -r); ctx.lineTo(L, -r); ctx.arc(L, 0, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(-L, r); ctx.arc(-L, 0, r, Math.PI / 2, Math.PI * 1.5);
   ctx.restore();
@@ -1823,14 +1857,20 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
   ground(ctx);
   const pend = tick < z.start;
   const mine = z.owner === me;
-  if (z.kind === 'airstrike' || z.kind === 'barrage') {
-    if (!pend && z.kind === 'airstrike') return;
+  const warned = ['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(z.kind);
+  if (z.kind === 'stasis' && !pend) { // a shimmering teal field while the enemy is frozen
+    const left = (z.end - tick) / 20, f = Math.min(1, left / 1.5);
+    ctx.fillStyle = `rgba(95,240,220,${0.12 * f})`; ctx.strokeStyle = `rgba(95,240,220,${0.8 * f})`; ctx.lineWidth = 3; ctx.setLineDash([4, 8]); ctx.lineDashOffset = time * 40;
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; return;
+  }
+  if (warned) {
+    if (!pend && z.kind !== 'barrage' && z.kind !== 'rockets') return;
     const k = pend ? 1 - (z.start - tick) / (POWERS[z.kind].delay * 20) : 1; // warning fills up
     const pulse = 0.5 + 0.5 * Math.sin(time * 8);
     ctx.setLineDash([12, 9]); ctx.lineDashOffset = -time * 30; ctx.lineWidth = 3;
     ctx.strokeStyle = mine ? 'rgba(255,224,102,0.9)' : `rgba(255,90,60,${0.6 + pulse * 0.4})`;
     ctx.fillStyle = mine ? 'rgba(255,224,102,0.10)' : `rgba(255,80,50,${0.10 + k * 0.12})`;
-    if (z.kind === 'airstrike') strip(ctx, z.x, z.y, z.dx, z.dy, z.r); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
+    if (z.kind === 'airstrike' || z.kind === 'carpet') strip(ctx, z.x, z.y, z.dx, z.dy, z.r, z.kind === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
     ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     if (pend) { // countdown sweep
       ctx.strokeStyle = mine ? '#ffe066' : '#ff6a4a'; ctx.lineWidth = 5;
@@ -1838,8 +1878,8 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
     }
     return;
   }
-  if (z.kind === 'drop' && pend) {
-    const k = 1 - (z.start - tick) / (POWERS.drop.delay * 20);
+  if ((z.kind === 'drop' || z.kind === 'paradrop' || z.kind === 'wave' || z.kind === 'warp') && pend) {
+    const k = 1 - (z.start - tick) / (POWERS[z.kind].delay * 20);
     ctx.strokeStyle = 'rgba(255,224,102,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
     ctx.beginPath(); ctx.arc(z.x, z.y, 40 - k * 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     return;
@@ -1854,7 +1894,10 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
     ctx.strokeStyle = `rgba(125,255,176,${0.75 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([10, 10]); ctx.lineDashOffset = time * 20;
     ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(125,255,176,${(1 - p) * 0.5 * fade})`; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke();
-  } else if (z.kind === 'screen') {
+  } else if (z.kind === 'rally') {
+    ctx.strokeStyle = `rgba(255,200,80,${0.8 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([14, 8]); ctx.lineDashOffset = -time * 30;
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  } else if (z.kind === 'screen' || z.kind === 'ambush') {
     // a thick, slowly churning dust cloud (same palette as the haze)
     for (let i = 0; i < 7; i++) {
       const a = i * 0.9 + time * 0.15 * (i % 2 ? 1 : -1), rr = z.r * (i ? 0.55 : 0.2);
@@ -1880,12 +1923,12 @@ function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: numbe
   const d = POWERS[k];
   ctx.setLineDash([10, 7]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
   ctx.strokeStyle = ok ? '#ffe066' : 'rgba(255,255,255,0.6)'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.12)' : 'rgba(255,255,255,0.08)';
-  if (k === 'airstrike') {
-    const v = DIR8[dir];
-    strip(ctx, x, y, v[0], v[1], d.r); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-    for (let i = 0; i < STRIKE.airBombs; i++) { const t = i / (STRIKE.airBombs - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * AIR_LEN * t, y + v[1] * AIR_LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
+  if (k === 'airstrike' || k === 'carpet') {
+    const v = DIR8[dir], LEN = k === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN, nb = k === 'carpet' ? SIDE_POWER.carpetBombs : STRIKE.airBombs;
+    strip(ctx, x, y, v[0], v[1], d.r, LEN); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    for (let i = 0; i < nb; i++) { const t = i / (nb - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * LEN * t, y + v[1] * LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
     // arrow: the direction the jets fly
-    const ex = x - v[0] * (AIR_LEN / 2 + d.r + 10), ey = y - v[1] * (AIR_LEN / 2 + d.r + 10);
+    const ex = x - v[0] * (LEN / 2 + d.r + 10), ey = y - v[1] * (LEN / 2 + d.r + 10);
     ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ex - v[0] * 40, ey - v[1] * 40); ctx.lineTo(ex, ey);
     ctx.moveTo(ex - v[0] * 14 - v[1] * 10, ey - v[1] * 14 + v[0] * 10); ctx.lineTo(ex, ey); ctx.lineTo(ex - v[0] * 14 + v[1] * 10, ey - v[1] * 14 - v[0] * 10); ctx.stroke();
   } else {
