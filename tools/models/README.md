@@ -26,3 +26,16 @@ strider). The hound has its own four-legged skeleton with the same poses as the 
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
 `ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
 coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.
+
+## Buildings drawn live in 3D
+
+Buildings, masts and crates are drawn at the exact camera angle by `src/live3d.ts` (WebGL2), so free turning is smooth. `bake.cjs` packs a model:
+only the triangles the camera can ever see, plus one texture with this page's own materials and light already in it.
+
+    node bake.cjs hq garage                                    # <key>: the file <key>.js
+    node bake.cjs trench=cn:trench ash_hq=ash-bld:hq al_hq=al-bld:hq@veil    # <key>=<file>:<name>@<clan>
+
+It writes `mesh/<key>.bin` + `.webp` (and `<key>_turret.*` for a part that aims), which the build ships by itself. The key must be in
+`src/models-data.ts` first. Notes: see-through materials stay see-through; crystals (`material.userData.gem` and the `aG` attribute) flash in the
+game; the sun belongs to the world, so a hull is lit once and an aiming part for 8 headings. Keep the sheets in `art/`: the top-down view, file:// pages and
+devices without WebGL2 use them. Add `?sprites=1` to the address to compare.
