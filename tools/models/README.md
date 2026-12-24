@@ -22,4 +22,5 @@ Measure them with `node measure.cjs cn:guard cn:ox ...`; `gen_jobs.py` then make
 the result into `meta-game.json`, and `assemble.py` skips models that have no frames in `outg/`, so one side can be rendered on its own.
 
 `al.js` holds every alien (Drift) unit (`render-game.html?u=al&n=hound`; names: hound, trooper, piercer, binder, skiff, drifter, aegis, manta, needle,
-strider). The hound has its own four-legged skeleton with the same poses as the soldiers. Previews only: not in `gen_jobs.py` or the game yet.
+strider). The hound has its own four-legged skeleton with the same poses as the soldiers. Measure them with `al:hound al:drifter ...`.
+The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.

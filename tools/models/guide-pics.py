@@ -23,3 +23,6 @@ save(squad([('mortar', 'aim', .8, 0), ('mortar_crew', 'aim', -.5, 1.3), ('mortar
 save(squad([('sapper', 'aim', .5, .6), ('sapper', 'idle', -.3, -.6)]), 'sapper')
 H = 760 / (5.49 * 1.12)
 save(squad([('hornet', 'idle', x, z) for x, z in ((1.6, -1.9), (1.6, 0.2), (1.6, 2.3), (-.8, -2), (-.8, 0), (-.8, 2))], H), 'hornet')
+for u in 'skiff drifter aegis manta needle strider binder'.split(): save(load(u, 'idle'), u)
+save(squad([('hound', 'walk', 1.1, -.3), ('hound', 'aim', -.4, -1.4), ('hound', 'idle', -.5, 1.1)], 760 / 4.6), 'hound')
+for u in ('trooper', 'piercer'): save(squad([(u, 'aim', .5, -.7), (u, 'idle', -.3, .8)], 760 / 4.2), u)

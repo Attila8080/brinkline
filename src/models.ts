@@ -66,6 +66,7 @@ const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
 
 export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number; scale?: number;
   char?: boolean; // burnt-out wreck: the same art, charred
+  walk?: number; // step of a walking machine's walk (only models with a _walk sheet); leave out when it stands still
   rise?: number } // 0..1: only the lower part has been built so far
 
 // While the camera swings, the two nearest rendered angles are blended so the art turns smoothly instead of stepping.
@@ -79,7 +80,8 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
   const hb = blend(o.ang + VIEW.rot);
-  const hull = pick(key, hb.d);
+  const body = (d: number) => (m.walk && o.walk !== undefined && !o.char && frame(key + '_walk', owner, Math.floor(o.walk) % m.walk, d, m.px)) || pick(key, d);
+  const hull = body(hb.d);
   if (!hull) return false;
   const S = m.S * (o.scale || 1), W = m.span * S, up = ELEV_COS * S * m.cy; // the frame centre is cy metres above the ground point
   if (o.rise !== undefined && o.rise < 1) { // under construction: rising from the ground up
@@ -89,7 +91,7 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   }
   at(x, y, o.lift || 0);
   blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
-  if (hb.d1 >= 0) { const h2 = pick(key, hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
+  if (hb.d1 >= 0) { const h2 = body(hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
   if (m.tur && o.tur !== undefined) {
     const tb = blend(o.tur + VIEW.rot), top = pick(key + '_turret', tb.d);
     if (top) {
@@ -106,7 +108,7 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
 // Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
 export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
   const m = MODELS[key]; if (!m) return false;
-  const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : frame(key + '_top', owner, 0, 0, m.px, o.char);
+  const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : (m.walk && o.walk !== undefined && !o.char && frame(key + '_top_walk', owner, Math.floor(o.walk) % m.walk, 0, m.px)) || frame(key + '_top', owner, 0, 0, m.px, o.char);
   if (!hull) return false;
   const S = m.S * (o.scale || 1), W = m.span * S;
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.ang);

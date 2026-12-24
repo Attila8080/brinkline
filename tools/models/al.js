@@ -83,6 +83,7 @@ function makeHound() {
 
 // ---------- vehicles ----------
 const keel = (t, x0, x1, z, y = 0.42) => t.add(horn([[x0, y, z], [(x0 + x1) / 2, y - 0.1, z], [x1, y, z]], 0.09, 0.09, GLOW, 8, 10)); // the light it floats on
+const LEGS = []; // the strider's legs: [hip joint, 1 front / -1 back, side]
 const BUILD = {
   skiff(t, u) { // one rider on a slim blade, one squad on the running boards
     t.add(plate([[2.7, 0], [1.2, 0.55], [-0.6, 0.62], [-1.9, 0.42], [-2.1, 0], [-1.9, -0.42], [-0.6, -0.62], [1.2, -0.55]], 0.75, 0.2, S2, 0.16)); t.add(egg(1.5, 0.42, 0.42, 0.35, 0.98, 0, S1), rot(egg(0.75, 0.2, 0.3, 1.5, 1.08, 0, MAG, 0.6), 0, 0, -0.18)); t.add(egg(0.6, 0.2, 0.32, -0.95, 1.15, 0, S3));
@@ -116,8 +117,8 @@ const BUILD = {
   strider(t, u) { // super unit: four arched legs carry a shelled body high above the field
     const Y = 5.0; t.add(egg(3.1, 0.95, 2.1, -0.3, Y, 0, S2), egg(2.9, 1.25, 1.9, -0.4, Y + 0.25, 0, S1, 0.5), rot(egg(1.5, 0.35, 1.1, -1.35, Y + 1.12, 0, MAG, 0.5), 0, 0, 0.3), egg(1.5, 0.45, 1.1, 0, Y - 0.8, 0, S3), egg(0.75, 0.3, 0.75, 0, Y - 1.15, 0, GLOW));
     both(s => { t.add(rot(egg(1.9, 0.4, 0.7, -0.2, Y + 0.45, s * 1.55, MAG, 0.55), s * 0.5, 0, 0)); for (let i = 0; i < 3; i++) t.add(horn([[-1.4 - i * 0.55, Y + 1.15 - i * 0.2, s * 0.5], [-2.2 - i * 0.6, Y + 2.0 - i * 0.25, s * 0.8], [-3.0 - i * 0.6, Y + 2.3 - i * 0.35, s * 0.85]], 0.17, 0.02, BONE));
-      for (const f of [1, -1]) { const x = f * 1.5 - 0.2, X = f * 4.0 - 0.2, Z = s * 4.1; t.add(egg(0.7, 0.62, 0.7, x, Y - 0.1, s * 1.75, S3), horn([[x, Y - 0.1, s * 1.75], [x + f * 0.75, Y + 1.0, s * 2.45], [x + f * 1.45, Y + 1.05, s * 3.1]], 0.46, 0.33, S1, 12), rot(egg(0.75, 0.34, 0.5, x + f * 0.85, Y + 1.12, s * 2.5, MAG, 0.6), s * 0.35, -s * f * 0.75, f * -0.2), egg(0.45, 0.45, 0.45, x + f * 1.45, Y + 1.0, s * 3.1, BONE), horn([[x + f * 1.45, Y + 1.0, s * 3.1], [X + f * 0.15, 3.2, Z - s * 0.1], [X, 1.4, Z], [X + f * 0.12, 0.12, Z + s * 0.12]], 0.36, 0.12, S2, 12), horn([[x + f * 1.75, Y + 0.35, s * 3.45], [X + f * 0.42, 3.2, Z + s * 0.12], [X + f * 0.24, 1.6, Z + s * 0.12]], 0.07, 0.04, GLOW));
-        for (const a of [-0.8, 0.4, 1.6]) { const q = Math.atan2(s, f) + (a - 0.4), cx = X + f * 0.1, cz = Z + s * 0.1; t.add(horn([[cx, 0.35, cz], [cx + Math.cos(q) * 0.55, 0.3, cz + Math.sin(q) * 0.55], [cx + Math.cos(q) * 0.95, 0.02, cz + Math.sin(q) * 0.95]], 0.14, 0.03, BONE)); } } });
+      for (const f of [1, -1]) { const x = f * 1.5 - 0.2, X = f * 4.0 - 0.2, Z = s * 4.1, hip = new THREE.Group(), L = new THREE.Group(); hip.position.set(x, Y - 0.1, s * 1.75); L.position.set(-x, 0.1 - Y, -s * 1.75); hip.add(L); t.add(hip); LEGS.push([hip, f, s]); t.add(egg(0.7, 0.62, 0.7, x, Y - 0.1, s * 1.75, S3)); L.add(horn([[x, Y - 0.1, s * 1.75], [x + f * 0.75, Y + 1.0, s * 2.45], [x + f * 1.45, Y + 1.05, s * 3.1]], 0.46, 0.33, S1, 12), rot(egg(0.75, 0.34, 0.5, x + f * 0.85, Y + 1.12, s * 2.5, MAG, 0.6), s * 0.35, -s * f * 0.75, f * -0.2), egg(0.45, 0.45, 0.45, x + f * 1.45, Y + 1.0, s * 3.1, BONE), horn([[x + f * 1.45, Y + 1.0, s * 3.1], [X + f * 0.15, 3.2, Z - s * 0.1], [X, 1.4, Z], [X + f * 0.12, 0.12, Z + s * 0.12]], 0.36, 0.12, S2, 12), horn([[x + f * 1.75, Y + 0.35, s * 3.45], [X + f * 0.42, 3.2, Z + s * 0.12], [X + f * 0.24, 1.6, Z + s * 0.12]], 0.07, 0.04, GLOW));
+        for (const a of [-0.8, 0.4, 1.6]) { const q = Math.atan2(s, f) + (a - 0.4), cx = X + f * 0.1, cz = Z + s * 0.1; L.add(horn([[cx, 0.35, cz], [cx + Math.cos(q) * 0.55, 0.3, cz + Math.sin(q) * 0.55], [cx + Math.cos(q) * 0.95, 0.02, cz + Math.sin(q) * 0.95]], 0.14, 0.03, BONE)); } } });
     u.add(egg(1.35, 0.72, 0.95, 0.4, 0, 0, S2), rot(egg(1.4, 0.55, 0.9, 0.25, 0.2, 0, MAG, 0.5), 0, 0, -0.12), egg(0.4, 0.3, 0.34, 1.6, -0.05, 0, S3), egg(0.24, 0.2, 0.24, 1.9, -0.05, 0, GLOW)); both(s => u.add(horn([[1.0, -0.05, s * 0.7], [2.3, 0.0, s * 0.95], [3.5, -0.18, s * 0.45]], 0.24, 0.05, BONE), horn([[0.3, 0.45, s * 0.5], [-0.3, 1.2, s * 0.75], [-1.1, 1.65, s * 0.8]], 0.15, 0.02, BONE))); u.position.set(2.75, Y + 0.1, 0);
   },
 };
@@ -128,4 +129,10 @@ export function build() {
     S = makeSoldier(KIT[N][0](), { gear: KIT[N][1] }); S.tank.scale.setScalar(1.16); return S; } // taller than a human
   const tank = new THREE.Group(), turret = new THREE.Group(); tank.add(turret); BUILD[N](tank, turret); lit(tank); return { tank, turret };
 }
-export function pose(n, t) { if (S) S.pose(n, t); }
+export function pose(n, t) {
+  if (S) return S.pose(n, t);
+  for (const [hip, f, s] of LEGS) { // diagonal pairs step together: swing the raised leg forward, push back with the planted one
+    const a = (t + (f * s > 0 ? 0 : 0.5)) * Math.PI * 2, w = n === 'walk' ? 1 : 0, yaw = Math.cos(a) * 0.2 * w, up = Math.max(0, -Math.sin(a)) * 0.2 * w;
+    hip.rotation.set(-s * up, s * yaw, f * up * 0.5, 'YXZ');
+  }
+}
