@@ -23,9 +23,9 @@ export function skinOf(key: string, owner: number) {
 export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
 
 // ---------- buildings per side ----------
-// The Ashen and the Drift have buildings of their own, <look>_<building>; the US and China share the plain ones. The Drift's
+// The Ashen, the Drift and the Recast have buildings of their own, <look>_<building>; the US and China share the plain ones. The Drift's
 // look is their player's clan.
-const lookOf = (side: Side | undefined, owner: number) => (side === 'ashen' ? 'ash' : side === 'drift' ? PCLAN[owner] || 'veil' : '');
+const lookOf = (side: Side | undefined, owner: number) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : side === 'drift' ? PCLAN[owner] || 'veil' : '');
 const fetched = new Set<string>();
 // the model for a building put up by player `maker`. ready: false while its sheets are on their way
 export function bldModel(kind: string, side: Side | undefined, maker: number): { key: string; ready: boolean } {
@@ -257,6 +257,20 @@ export function infPose(moving: boolean, track: number, recoil: number, aimT: nu
   return 6;
 }
 
+
+// ---------- androids in pieces ----------
+// step 0 = lying on the ground, BREAK_STEPS - 1 = whole again (the <key>_broken sheet: 8 directions, one column per step)
+export const BREAK_STEPS = 8;
+export function drawBroken(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, step: number, o: { flash?: number; char?: boolean }, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key], b = m?.brk; if (!b) return false;
+  const i = Math.max(0, Math.min(BREAK_STEPS - 1, Math.floor(step))), W = b.span * m.S;
+  if (VIEW.iso) {
+    const d = ((Math.round((ang + VIEW.rot) / (Math.PI / 4)) % 8) + 8) % 8, img = frame(key + '_broken', owner, i, d, b.px, o.char); if (!img) return false;
+    at(x, y, 0); blit(ctx, img, x - W / 2, y - ELEV_COS * m.S * b.cy - W / 2, W, o.flash); return true;
+  }
+  const img = frame(key + '_top_broken', owner, i, 0, b.px, o.char); if (!img) return false;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); blit(ctx, img, -W / 2, -W / 2, W, o.flash); ctx.restore(); return true;
+}
 
 // ---------- ground shadows from the models' real shape ----------
 // Every model ships the points of its few biggest solids (models-data.ts). Each solid is thrown along the sun and

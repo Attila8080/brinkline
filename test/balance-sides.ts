@@ -68,6 +68,13 @@ const PLANS: Record<Side, Record<string, Strat>> = {
     air: { ...STRATS.air, mix: { crow: 3, raider: 2, flak: 1 } },
     combined: { ...STRATS.marks, name: 'Combined', builds: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret'], mix: { raider: 2, tube: 3, rattler: 2, flak: 0.5, coyote: 2, rigger: 0.5 } },
   },
+  android: {
+    rush: { ...STRATS.rush, mix: { roller: 1 } },
+    infantry: { ...STRATS.infantry, mix: { picket: 1, riveter: 1 } },
+    armour: { ...STRATS.armour, mix: { anvil: 4, picket: 1 } },
+    air: { ...STRATS.air, mix: { kite: 4, picket: 1 } },
+    combined: { ...STRATS.marks, name: 'Combined', mix: { picket: 2, riveter: 1, anvil: 3 } },
+  },
   drift: {
     rush: { ...STRATS.rush, mix: { skiff: 1 } },
     dogs: { ...STRATS.rush, name: 'Hound rush', builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { hound: 2, trooper: 2 } },
@@ -82,6 +89,7 @@ const STAGES = ['Tier 1 infantry', 'Tier 2 ground', 'Tier 2 with air', 'Tier 3']
 const ARMIES: Record<Side, Army[]> = {
   us: [{ rifle: 6, rocket: 5, scout: 2 }, { rifle: 4, rocket: 2, sniper: 3, tank: 3 }, { rifle: 4, rocket: 3, tank: 2, gunship: 3 }, { rifle: 3, rocket: 3, tank: 3, artillery: 2, gunship: 1 }],
   china: [{ guard: 5, lance: 4, runner: 2 }, { guard: 3, lance: 3, mortar: 2, mantis: 5 }, { guard: 3, lance: 2, mantis: 4, hornet: 3, porcupine: 1 }, { guard: 3, lance: 2, mantis: 4, comet: 2, porcupine: 2 }],
+  android: [{ picket: 6, riveter: 5, roller: 2 }, { picket: 4, riveter: 3, anvil: 3 }, { picket: 4, riveter: 3, anvil: 2, kite: 3 }, { picket: 3, riveter: 3, anvil: 3, quiver: 2 }],
   drift: [{ trooper: 5, piercer: 3, hound: 2 }, { trooper: 3, piercer: 3, hound: 2, drifter: 2, aegis: 1 }, { trooper: 2, piercer: 2, drifter: 2, manta: 3 }, { trooper: 2, piercer: 2, hound: 1, drifter: 3, aegis: 1, needle: 1 }],
   ashen: [{ raider: 7, tube: 5, coyote: 2 }, { raider: 6, tube: 5, rattler: 4, flak: 1, coyote: 2 }, { raider: 5, tube: 3, rattler: 3, crow: 4, flak: 2 }, { raider: 6, tube: 5, rattler: 3, drumfire: 2, flak: 2 }],
 };

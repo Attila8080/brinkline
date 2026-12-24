@@ -6,9 +6,9 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, glowOf } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf } from './data';
 import { Assets } from './assets';
-import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive } from './models';
+import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive, drawBroken, BREAK_STEPS } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
@@ -295,6 +295,21 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       for (let i = 0; i < 3; i++) { const a = time * 4 + (i * Math.PI * 2) / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 10, p.y - r - 8 + Math.sin(a) * 3, 2.4, 0, Math.PI * 2); ctx.fill(); }
       ground(ctx);
     }
+    if (u.broken) { // in pieces: how long until it stands up again, for both sides to see
+      const k = u.broken / (UNITS[u.kind].cls === 'inf' ? ANDROID.inf : ANDROID.veh);
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(p.x, p.y, r + 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ff5a48'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - k)); ctx.stroke();
+    }
+    if (UNITS[u.kind].relay && !u.broken && g.world.isAlly(g.me, u.owner)) { // the circle in which the broken come back sooner
+      const R = g.world.relayR(u); ctx.strokeStyle = `rgba(255,90,72,${u.buffT > 0 ? 0.75 : 0.4})`; ctx.lineWidth = 2; ctx.setLineDash([10, 12]); ctx.lineDashOffset = -time * 12; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    if (u.slowT > 0) { // a Kite has hold of it
+      ctx.strokeStyle = 'rgba(255,90,72,0.9)'; ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i++) { const a = time * 1.5 + i * 2.094; ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, a, a + 0.8); ctx.stroke(); }
+    }
+    if (u.jackT > 0) { // taken over by a Cipher: seconds left
+      upright(ctx, p.x, p.y, unitH(u)); pill(ctx, p.x, p.y - r - 24, `${Math.ceil(u.jackT / 20)}s`, '#ff8a7a'); ground(ctx);
+    }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
     if (visOf(u).warp > 0) { warpLight(ctx, p.x, p.y, u, visOf(u).warp); ground(ctx); }
@@ -535,6 +550,7 @@ function shadowBld(ctx: CanvasRenderingContext2D, b: Ent) {
 function drawHulk(ctx: CanvasRenderingContext2D, kind: string, x: number, y: number, ang: number) {
   if (!hasModel(kind)) return false;
   ctx.fillStyle = PAL.shadow; shade3d(ctx, kind, x, y, ang, ang + 0.9);
+  if (MODELS[kind].brk && drawBroken(ctx, kind, -1, x, y, ang, 0, { char: true }, (px, py, l) => upright(ctx, px, py, l))) { ground(ctx); return true; } // a finished android stays in pieces
   const o = { ang, tur: MODELS[kind].tur ? ang + 0.9 : undefined, char: true };
   const ok = VIEW.iso ? drawModelIso(ctx, kind, -1, x, y, o, (px, py, l) => upright(ctx, px, py, l - 2)) : drawModelTop(ctx, kind, -1, x, y, o);
   ground(ctx); return ok;
@@ -790,6 +806,7 @@ function isoDome(ctx: CanvasRenderingContext2D, x: number, y: number, H: number,
 function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : BIG_HULL.has(u.kind) ? 1.1 : 0.7; }
 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (u.broken) return; // pieces lie flat
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
   if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, skinOf(u.kind, u.owner), x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
   const ox = LIGHT.x * h, oy = LIGHT.y * h;
@@ -831,6 +848,7 @@ function noteFallen(g: Game, units: Ent[], pos: Map<number, { x: number; y: numb
   };
   for (const u of units) {
     if (UNITS[u.kind].cls !== 'inf' || !hasModel(u.kind)) continue;
+    if (u.broken) { lastInf.delete(u.id); continue; } // nobody left standing to fall over
     const p = pos.get(u.id)!, ang = Math.atan2(u.fy, u.fx), was = lastInf.get(u.id);
     if (was && was.kind === u.kind && u.men < was.men && u.hp > 0) drop(u.id, p.x, p.y, ang, u.kind, u.owner, was.men, u.men);
     lastInf.set(u.id, { x: p.x, y: p.y, ang, men: u.men, kind: u.kind, owner: u.owner, frame });
@@ -954,9 +972,28 @@ function swarm(u: Ent, x: number, y: number, ang: number) {
   });
 }
 
+// which step of its falling to pieces and coming back an android is at: down in a third of a second, twitching on the
+// ground, then together over the last 2.4 seconds of its time (or at once, when a Mender does it)
+const TOP = BREAK_STEPS - 0.01, TOGETHER = 48;
+function brokenStep(u: Ent, v: Vis) {
+  if (!u.broken) { v.rise = Math.min(1, (v.rise ?? 1) + frameDt * 2); return (v.rise) * TOP; }
+  v.fell = (v.fell ?? 9) + frameDt; v.rise = 1;
+  if (v.fell < 0.35) return (1 - v.fell / 0.35) * TOP;
+  if (u.broken < TOGETHER) return (1 - u.broken / TOGETHER) * TOP;
+  return Math.sin(time * 1.3 + u.id) > 0.93 ? 1 : 0;
+}
+
 // 3D model art: one sprite per vehicle (turret aims on its own), one small soldier per squad member
 function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, v: Vis, ang: number) {
   const cls = UNITS[u.kind].cls, c = Math.cos(ang), s = Math.sin(ang);
+  if (u.broken || (v.rise ?? 1) < 1) { // an android in pieces, or pulling itself together
+    const step = v.step = brokenStep(u, v), men = squad(u).map(([dx, dy], i) => ({ x: x + dx * c - dy * s, y: y + dx * s + dy * c, i }));
+    if (VIEW.iso) men.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
+    let ok = true;
+    for (const m of men) ok = drawBroken(ctx, u.kind, u.owner, m.x, m.y, ang + m.i * 2.1 * (1 - step / (BREAK_STEPS - 1)), step, { flash: v.flash }, (px, py, l) => upright(ctx, px, py, l)) && ok;
+    if (VIEW.iso) ground(ctx);
+    if (ok) return true;
+  }
   if (cls === 'inf') {
     const pose = infPose(v.still < 0.2, v.track, v.recoil, v.aimT);
     let men = squad(u).map(([dx, dy], i) => ({ x: x + dx * c - dy * s, y: y + dx * s + dy * c, i }));
@@ -991,7 +1028,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.lineJoin = 'round';
   const turRel = v.tur - ang;
   switch (u.kind) {
-    case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': case 'raider': case 'tube': case 'rigger': case 'saboteur': case 'hound': case 'trooper': case 'piercer': case 'binder': {
+    case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': case 'raider': case 'tube': case 'rigger': case 'saboteur': case 'hound': case 'trooper': case 'piercer': case 'binder': case 'picket': case 'riveter': case 'mender': case 'cipher': {
       const step = Math.sin(v.track * 0.35);
       squad(u).forEach(([dx, dy], i) => {
         const s = u.kind === 'engineer' ? r * 0.5 : r * 0.38, b = (i % 2 ? step : -step) * s * 0.18;
@@ -1029,7 +1066,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.restore();
       break;
     }
-    case 'scout': case 'coyote': case 'rattler': case 'skiff': {
+    case 'scout': case 'coyote': case 'rattler': case 'skiff': case 'roller': {
       ctx.fillStyle = p.tread;
       for (const [wx, wy] of [[0.55, -0.72], [0.55, 0.72], [-0.6, -0.72], [-0.6, 0.72]]) roundRect(ctx, wx * r - r * 0.28, wy * r - r * 0.17, r * 0.56, r * 0.34, 2), ctx.fill();
       ctx.fillStyle = p.hull; ctx.beginPath();
@@ -1040,7 +1077,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.light; ctx.fillRect(-r * 0.85, -r * 0.5, r * 0.85, r * 0.12);
       ctx.restore(); gun(ctx, x - Math.cos(ang) * r * 0.35, y - Math.sin(ang) * r * 0.35, r * 0.42, v.tur, v.recoil, p, 1); return;
     }
-    case 'apc': case 'ox': {
+    case 'apc': case 'ox': case 'mule': {
       // six wheels, a long boxy hull with a rear ramp, a team stripe and a small machine-gun turret
       ctx.fillStyle = p.tread;
       for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.22, s * r * 0.66 - r * 0.15, r * 0.44, r * 0.3, 2); ctx.fill(); }
@@ -1054,7 +1091,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.metal; for (const hx of [-0.5, -0.1]) { ctx.beginPath(); ctx.arc(hx * r, 0, r * 0.13, 0, Math.PI * 2); ctx.fill(); } // roof hatches
       ctx.restore(); gun(ctx, x + Math.cos(ang) * r * 0.35, y + Math.sin(ang) * r * 0.35, r * 0.3, v.tur, v.recoil, p, 1); return;
     }
-    case 'tank': case 'warden': case 'mantis': case 'tortoise': case 'hauler': case 'drifter': case 'aegis': case 'strider': {
+    case 'tank': case 'warden': case 'mantis': case 'tortoise': case 'hauler': case 'drifter': case 'aegis': case 'strider': case 'anvil': case 'relay': case 'paragon': {
       const big = BIG_HULL.has(u.kind);
       const tw = r * (big ? 0.36 : 0.4), tl = r * (big ? 1.0 : 1.05), ty = r * (big ? 0.72 : 0.62);
       // tracks with moving tread lines
@@ -1088,7 +1125,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(-tr * 1.15, -tr * 0.92, tr * 1.9, tr * 0.2);
       ctx.restore(); return;
     }
-    case 'artillery': case 'comet': case 'porcupine': case 'drumfire': case 'flak': case 'needle': {
+    case 'artillery': case 'comet': case 'porcupine': case 'drumfire': case 'flak': case 'needle': case 'quiver': {
       ctx.fillStyle = p.tread;
       for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.2, s * r * 0.6 - r * 0.13, r * 0.4, r * 0.26, 2); ctx.fill(); }
       ctx.fillStyle = p.dark; roundRect(ctx, -r * 0.98, -r * 0.5, r * 1.96, r * 1.0, 3); ctx.fill();
@@ -1136,7 +1173,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.restore();
       return;
     }
-    case 'gunship': case 'hornet': case 'crow': {
+    case 'gunship': case 'hornet': case 'crow': case 'kite': {
       // tail boom + fin
       ctx.fillStyle = p.hull; ctx.fillRect(-r * 1.35, -r * 0.1, r * 1.1, r * 0.2);
       ctx.fillStyle = p.team; ctx.fillRect(-r * 1.45, -r * 0.35, r * 0.22, r * 0.7);

@@ -83,7 +83,7 @@ async function load(key: string) {
   parts.set(key, { v, uv, lines, idx: new Uint16Array(b, o, solid + glass), solid, glass, ext: h.getFloat32(16, true), alpha: h.getFloat32(20, true), cols: h.getUint32(24, true), rows: h.getUint32(28, true), gem: v.some((f, i) => i % 4 === 3 && f > 255), img });
 }
 const names = typeof __MESH__ !== 'undefined' ? __MESH__ : [];
-const LOOK_MESH = /^(veil|elders|shards|ash)_/, canLoad = typeof location !== 'undefined' && location.protocol !== 'file:' && !/[?&]sprites=1/.test(location.search);
+const LOOK_MESH = /^(veil|elders|shards|ash|an)_/, canLoad = typeof location !== 'undefined' && location.protocol !== 'file:' && !/[?&]sprites=1/.test(location.search);
 if (canLoad) for (const k of names) if (!LOOK_MESH.test(k)) load(k).catch(() => { /* the sheet is used instead */ });
 // the other sides' buildings, <look>_<building>: fetched with their sheets (models.ts bldModel)
 export function fetchLive(look: string) { if (canLoad) for (const k of names) if (k.startsWith(look + '_') && !parts.has(k)) load(k).catch(() => { /* the sheet is used instead */ }); }

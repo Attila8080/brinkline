@@ -13,7 +13,8 @@ export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
 export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed' | 'trap' | 'detonate'
-  | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep'; // the Drift (DRIFT below)
+  | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep' // the Drift (DRIFT below)
+  | 'rebuild' | 'override' | 'lock' | 'boost'; // the Recast (ANDROID below)
 
 export interface UnitDef {
   clan?: boolean; // looks and sounds different for each alien clan (CLANS)
@@ -42,6 +43,10 @@ export interface UnitDef {
   shield?: number; // second health bar that takes damage first and comes back by itself (SHIELD below)
   dome?: number; // px: projects its shield over its own side's units this close (Aegis, DOME below)
   hover?: boolean; // floats over water and crevasses
+  android?: boolean; // repairs itself, squads included; on the ground it also comes back from its pieces (ANDROID below)
+  relay?: number; // px: broken units of its side this close come back sooner (Relay)
+  slows?: boolean; // vehicles it hits drive slower for a while (Kite)
+  missiles?: number; // shots per salvo, each at a target of its own while there are enough (Quiver)
   ability: { kind: AbilityKind; name: string; cd: number; dur: number; mul?: number }; // mul: what an 'aimed' shot is multiplied by, instead of SNIPER.aimedMul
 }
 
@@ -197,6 +202,45 @@ export const UNITS: Record<string, UnitDef> = {
   strider: { key: 'strider', clan: true, name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
     s: 920, p: 400, pop: 12, time: 54, strong: ['inf', 'veh'], weak: ['air'], aoe: 26, vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
     ability: { kind: 'sweep', name: 'Sweep', cd: 25, dur: 0 } },
+
+  // ---------- The Recast: androids that repair themselves and come back from their pieces (SIDES, ANDROID below) ----------
+  // A little less health than the US units they match, which pays for that. Slow walkers. No flying super unit.
+  picket: { key: 'picket', android: true, name: 'Pickets', short: 'PKT', cls: 'inf', tier: 1, hp: 186, dmg: 13, range: 155, cd: sec(0.7), speed: 60,
+    s: 85, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
+    ability: { kind: 'rate', name: 'Rapid fire', cd: 20, dur: 4 } },
+  riveter: { key: 'riveter', android: true, name: 'Riveters', short: 'RVT', cls: 'inf', tier: 1, hp: 155, dmg: 40, range: 195, cd: sec(2), speed: 56,
+    s: 105, p: 0, pop: 2, time: 12, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 12, from: 'barracks', men: 2,
+    ability: { kind: 'rate', name: 'Overcharge', cd: 20, dur: 4 } },
+  mender: { key: 'mender', android: true, name: 'Mender', short: 'MDR', cls: 'inf', tier: 2, hp: 140, dmg: 0, range: 0, cd: sec(1), speed: 64,
+    s: 130, p: 20, pop: 1, time: 10, strong: [], weak: ['inf', 'veh', 'air'], heal: 12, capMul: 1, radius: 10, from: 'barracks',
+    ability: { kind: 'rebuild', name: 'Rebuild', cd: 18, dur: 0 } },
+  cipher: { key: 'cipher', android: true, name: 'Cipher', short: 'CPH', cls: 'inf', tier: 2, hp: 135, dmg: 0, range: 0, cd: sec(1), speed: 68,
+    s: 110, p: 25, pop: 1, time: 10, strong: [], weak: ['inf', 'veh', 'air'], capMul: 2.5, radius: 10, from: 'barracks', captures: true,
+    ability: { kind: 'override', name: 'Override', cd: 40, dur: 0 } },
+  // the fastest scout: one big wheel
+  roller: { key: 'roller', android: true, name: 'Roller', short: 'RLR', cls: 'veh', tier: 1, hp: 131, dmg: 7, range: 140, cd: sec(0.6), speed: 138,
+    s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage', spots: 150, sight: 390,
+    ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
+  // walks on four legs; squads inside repair faster (ANDROID.inside)
+  mule: { key: 'mule', android: true, name: 'Mule', short: 'MUL', cls: 'veh', tier: 1, hp: 390, dmg: 5, range: 145, cd: sec(0.5), speed: 90,
+    s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage', seats: 2,
+    ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
+  anvil: { key: 'anvil', android: true, name: 'Anvil', short: 'ANV', cls: 'veh', tier: 2, hp: 435, dmg: 34, range: 185, cd: sec(1.4), speed: 60,
+    s: 215, p: 45, pop: 4, time: 18, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
+    ability: { kind: 'lock', name: 'Lock down', cd: 20, dur: 5 } },
+  relay: { key: 'relay', android: true, name: 'Relay', short: 'RLY', cls: 'veh', tier: 2, hp: 250, relay: 170, dmg: 0, range: 0, cd: sec(1), speed: 60,
+    s: 160, p: 40, pop: 2, time: 15, strong: [], weak: [], capMul: 0, radius: 19, from: 'garage',
+    ability: { kind: 'boost', name: 'Boost', cd: 30, dur: 8 } },
+  kite: { key: 'kite', android: true, name: 'Kite', short: 'KIT', cls: 'air', tier: 2, hp: 320, dmg: 19, range: 130, cd: sec(0.8), speed: 118, slows: true,
+    s: 150, p: 35, pop: 3, time: 15, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 20, from: 'airpad',
+    ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
+  quiver: { key: 'quiver', android: true, name: 'Quiver', short: 'QVR', cls: 'veh', tier: 3, hp: 243, dmg: 24, range: 320, minRange: 100, cd: sec(5), speed: 54, missiles: 4,
+    s: 290, p: 100, pop: 4, time: 21, strong: ['inf'], weak: ['veh'], aoe: 38, capMul: 1, radius: 22, from: 'garage',
+    ability: { kind: 'rate', name: 'Double salvo', cd: 25, dur: 5 } },
+  // super unit: an android as tall as a building. Like the Kite it repairs itself but does not come back.
+  paragon: { key: 'paragon', android: true, name: 'Paragon (super unit)', short: 'PGN', cls: 'veh', tier: 3, hp: 2610, dmg: 72, range: 215, cd: sec(1.5), speed: 44,
+    s: 920, p: 390, pop: 12, time: 53, strong: ['inf', 'veh', 'air'], weak: [], vsBld: 1.5, capMul: 2, radius: 36, from: 'garage', unique: true,
+    ability: { kind: 'dmg', name: 'Full power', cd: 30, dur: 6 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -225,7 +269,7 @@ export const BLDS: Record<string, BldDef> = {
 // ---------- Sides ----------
 // Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
 // A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
-export type Side = 'us' | 'china' | 'ashen' | 'drift';
+export type Side = 'us' | 'china' | 'ashen' | 'drift' | 'android';
 export interface SideDef {
   name: string; short: string; info: string;
   trains: Record<string, string[]>; // factory kind -> units
@@ -253,6 +297,9 @@ export const SIDES: Record<Side, SideDef> = {
     trains: { barracks: ['hound', 'trooper', 'piercer', 'binder'], garage: ['skiff', 'drifter', 'aegis', 'needle', 'strider'], airpad: ['manta'] },
     start: [['trooper', 230, -30], ['hound', 230, 30], ['skiff', 265, 0]], crate: ['skiff', 'drifter', 'aegis', 'needle'],
     popCap: 50, bldHp: 0.7, bldShield: 0.4 },
+  android: { name: 'The Recast', short: 'Recast', info: 'androids: repair themselves, come back',
+    trains: { barracks: ['picket', 'riveter', 'mender', 'cipher'], garage: ['roller', 'mule', 'anvil', 'relay', 'quiver', 'paragon'], airpad: ['kite'] },
+    start: [['picket', 230, -30], ['picket', 230, 30], ['roller', 265, 0]], crate: ['roller', 'mule', 'anvil', 'quiver'] },
 };
 // a building's full health and shield when this side puts it up
 export function bldStats(kind: string, side: Side) {
@@ -358,6 +405,19 @@ export const DRIFT = {
   overload: sec(3), overloadBig: sec(1), // how long an Overload hit stops a vehicle, and a super unit
   blink: 170, // px a Drifter jumps
   sweep: { len: 300, half: 34, mul: 2 }, // the Strider's Sweep: length and half width of the strip (px), and its damage as a multiple of one shot
+};
+
+// ---------- Self-repair and coming back (the Recast) ----------
+// Left alone for `delay`, an android repairs `rate` of its full health a second, and squads get their fallen back that way.
+// At zero health a ground unit (not the super unit) falls to pieces instead of dying: the pieces have `pieces` of its health and
+// stand up again after `inf` or `veh` ticks with `back` of it, any number of times, unless someone finishes them off.
+export const ANDROID = {
+  delay: sec(8), rate: 0.01, inside: 0.04, // inside: repair a second riding in a Mule, with no delay
+  pieces: 0.25, inf: sec(12), veh: sec(18), back: 0.33, blast: 1.5, // blast: explosions hurt pieces this much more
+  relay: 2, boost: 1.6, // a Relay makes the time run this much faster near it; Boost widens its circle
+  rebuild: 180, // px a Mender reaches with Rebuild
+  override: 200, overrideT: sec(8), // px a Cipher reaches, and how long it holds the vehicle
+  slow: 0.6, slowT: sec(2), // speed of a vehicle a Kite has hit, and for how long
 };
 
 // ---------- Engineer captures ----------

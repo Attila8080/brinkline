@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, ANDROID, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -53,6 +53,9 @@ export interface Ent {
   sh: number; shT: number; // shield left (an Aegis: its dome's), and the tick it was last worn down (SHIELD, DOME)
   maker: number; // buildings: the player who put it up. It keeps that side's look, health and shield when somebody takes it
   shMax: number; // buildings: full strength of the shield (0: none). It stays with the building when somebody takes it
+  broken: number; // an android in pieces: ticks until it stands up again (0 = whole)
+  slowT: number; // a vehicle grabbed by a Kite: ticks left
+  jackT: number; jackOf: number; // a vehicle taken over by a Cipher: ticks left, and the player it really belongs to
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
@@ -93,6 +96,7 @@ export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
     | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd' | 'bunker' | 'garrison'
     | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' // the Drift. dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
+    | 'broken' | 'rebuilt' | 'override' // the Recast: a unit falls to pieces, stands up again; a vehicle is taken over (prev: its owner) or given back (kind 'back')
     | 'trap' | 'fuse'; // trap, kind: set, mast, crate (rigged), close (no room: too near another), sprung, defused
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string; id?: number;
 }
@@ -165,6 +169,7 @@ export class World {
   trapId = 1;
   fuses: Fuse[] = [];
   domes: Ent[] = []; // Aegis units on the map, refreshed every tick
+  relays: Ent[] = []; // Relays on the map, refreshed every tick
   sneaky = false; // is anyone playing a side with hidden units? (skips the checks otherwise)
   // fog of war, per team: what is seen now and what has ever been seen (SIGHT.cell grid). Derived from positions,
   // so it is the same on every client; used to aim powers and by the AI. The haze on screen draws from it too.
@@ -208,7 +213,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, maker: owner, shMax: 0,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, maker: owner, shMax: 0, broken: 0, slowT: 0, jackT: 0, jackOf: -1,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -262,7 +267,7 @@ export class World {
     if (!pl || !pl.alive) return;
     const c = cmd.c;
     pl.stats.cmds++;
-    const own = (ids: number[]) => ids.map(i => this.get(i)).filter((e): e is Ent => !!e && e.type === 'unit' && e.owner === cmd.player && e.stunT <= 0);
+    const own = (ids: number[]) => ids.map(i => this.get(i)).filter((e): e is Ent => !!e && e.type === 'unit' && e.owner === cmd.player && e.stunT <= 0 && !e.broken);
     switch (c.t) {
       case 'move': case 'amove': {
         const us = own(c.ids);
@@ -466,6 +471,7 @@ export class World {
   }
   // most health a thing can be healed to: a squad that lost soldiers only heals up to the share the survivors carry
   hpCap(e: Ent) {
+    if (e.type === 'unit' && UNITS[e.kind].android) return e.maxHp; // androids put their fallen back together
     const full = e.type === 'unit' ? UNITS[e.kind].men || 1 : 1;
     return e.men < full ? e.maxHp * e.men / full : e.maxHp;
   }
@@ -508,6 +514,8 @@ export class World {
     if (a.kind === 'unload') { this.unload(u); u.moveT = 0; return; }
     if (a.kind === 'trap') { this.setTrap(u, false); return; }
     if (this.driftAbility(u, d)) { u.abilCd = sec(a.cd); this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind }); return; }
+    if (this.androidAbility(u, d)) { u.abilCd = sec(a.cd); this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind }); return; }
+    if (a.kind === 'rebuild' || a.kind === 'override') return;
     if (a.kind === 'recharge' || a.kind === 'blink' || a.kind === 'sweep' || a.kind === 'shield') return; // nothing to use it on: not wasted
     if (a.kind === 'detonate') { this.splash(u, u.x, u.y, d.aoe!, d.dmg, false); u.spent = true; u.hp = 0; return; }
     if (a.kind === 'aimed') { // only with an enemy it can hit in range, so the cooldown is not wasted
@@ -587,11 +595,74 @@ export class World {
     }
     return false;
   }
+  // ---------- the Recast ----------
+  // does this unit fall to pieces at zero health (and stand up again) instead of dying?
+  comesBack(e: Ent) { const d = UNITS[e.kind]; return e.type === 'unit' && !!d.android && d.cls !== 'air' && !d.unique && !e.broken && !e.spent; }
+  fallApart(u: Ent) {
+    u.broken = UNITS[u.kind].cls === 'inf' ? ANDROID.inf : ANDROID.veh;
+    u.hp = u.maxHp * ANDROID.pieces; u.buffT = 0; u.stunT = 0; u.slowT = 0;
+    u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.path = []; u.anchorX = u.x; u.anchorY = u.y;
+    this.events.push({ t: 'broken', owner: u.owner, x: u.x, y: u.y, kind: u.kind, id: u.id });
+  }
+  standUp(u: Ent) { // the whole squad is back on its feet, badly damaged
+    u.broken = 0; u.hp = u.maxHp * ANDROID.back; u.men = UNITS[u.kind].men || 1; u.cd = UNITS[u.kind].cd;
+    this.events.push({ t: 'rebuilt', owner: u.owner, x: u.x, y: u.y, kind: u.kind, id: u.id });
+  }
+  // how far a Relay reaches right now
+  relayR(e: Ent) { return UNITS[e.kind].relay! * (e.buffT > 0 ? ANDROID.boost : 1); }
+  brokenStep(u: Ent) {
+    if (u.cargo.length) { const ps = u.cargo; u.cargo = []; this.dropOff(u, ps); for (const p of ps) { p.hp = Math.max(1, p.hp - p.maxHp * APC.ejectDmg); this.squadLoss(p); } } // passengers are thrown out hurt
+    let n = 1;
+    for (const r of this.relays) if (r.hp > 0 && !r.broken && this.isAlly(r.owner, u.owner) && dist2(r, u) <= this.relayR(r) * this.relayR(r)) { n = ANDROID.relay; break; }
+    u.broken = Math.max(0, u.broken - n);
+    if (!u.broken) this.standUp(u);
+  }
+  // health and fallen squad members come back, `rate` of full health a second
+  selfRepair(u: Ent, rate: number) {
+    if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * rate / TICK_HZ);
+    const full = UNITS[u.kind].men || 1;
+    if (u.men < full) u.men = Math.max(u.men, Math.min(full, Math.ceil(full * u.hp / u.maxHp)));
+  }
+  // the special moves that act at once; false = not one of them, or nothing to use it on
+  androidAbility(u: Ent, d: UnitDef): boolean {
+    let best: Ent | null = null;
+    if (d.ability.kind === 'rebuild') { // the broken unit in reach that is worth the most
+      let most = 0;
+      for (const e of this.ents.values()) if (e.type === 'unit' && e.broken && e.owner === u.owner && e.hp > 0 && dist2(u, e) <= ANDROID.rebuild * ANDROID.rebuild && UNITS[e.kind].s > most) { most = UNITS[e.kind].s; best = e; }
+      if (!best) return false;
+      this.standUp(best);
+      this.events.push({ t: 'heal', owner: u.owner, x: best.x, y: best.y });
+      return true;
+    }
+    if (d.ability.kind === 'override') { // the nearest enemy vehicle it can see; never a super unit
+      let bd = 1e18;
+      for (const e of this.ents.values()) {
+        if (e.type !== 'unit' || !this.isEnemy(u.owner, e.owner) || e.hp <= 0 || e.broken || e.jackT > 0 || UNITS[e.kind].cls !== 'veh' || UNITS[e.kind].unique) continue;
+        const r = ANDROID.override + e.radius, d2 = dist2(u, e);
+        if (d2 > r * r || d2 >= bd || !this.canSee(u.owner, e) || (this.hiding() && this.screened(e, u.owner, u.x, u.y))) continue;
+        bd = d2; best = e;
+      }
+      if (!best) return false;
+      const prev = best.owner;
+      best.jackOf = prev; best.jackT = ANDROID.overrideT; this.handOver(best, u.owner);
+      this.events.push({ t: 'override', owner: u.owner, prev, x: best.x, y: best.y, x2: u.x, y2: u.y, id: best.id, kind: best.kind });
+      return true;
+    }
+    return false;
+  }
+  handOver(e: Ent, to: number) { e.owner = to; e.order = { t: 'idle', x: e.x, y: e.y, target: 0 }; e.path = []; e.anchorX = e.x; e.anchorY = e.y; }
+  // the Cipher's hold on a vehicle ends
+  giveBack(e: Ent) {
+    const from = e.owner; e.jackT = 0; this.handOver(e, e.jackOf); e.jackOf = -1;
+    if (!this.players[e.owner].alive) e.hp = 0;
+    this.events.push({ t: 'override', owner: e.owner, prev: from, x: e.x, y: e.y, id: e.id, kind: 'back' });
+  }
+
   // shields: come back once left alone. Collects the domes for this tick.
   shieldStep(units: Ent[]) {
-    this.domes = [];
+    this.domes = []; this.relays = [];
     for (const u of units) {
-      const d = UNITS[u.kind]; if (!d.shield || u.hp <= 0) continue;
+      const d = UNITS[u.kind]; if (d.relay) this.relays.push(u); if (!d.shield || u.hp <= 0) continue;
       const R = d.dome ? DOME : SHIELD;
       if (u.sh < d.shield && this.tick - u.shT > R.delay) u.sh = Math.min(d.shield, u.sh + d.shield * R.rate / TICK_HZ);
       if (d.dome) this.domes.push(u);
@@ -645,7 +716,7 @@ export class World {
       const rs = UNITS[t.kind].resist; if (rs && rs[u.kind]) dmg *= rs[u.kind];
       if (d.strong.includes(tc)) dmg *= RULES.counterMul;
       if (d.weak.includes(tc)) dmg *= RULES.counteredMul;
-      if (t.buffT > 0 && UNITS[t.kind].ability.kind === 'armor') dmg *= 0.5;
+      if (t.buffT > 0 && (UNITS[t.kind].ability.kind === 'armor' || UNITS[t.kind].ability.kind === 'lock')) dmg *= 0.5;
     } else if (d.vsBld) dmg *= d.vsBld;
     if (this.higher(u, t)) dmg *= HEIGHT.dmg;
     return dmg;
@@ -662,12 +733,14 @@ export class World {
     if (t.stunT > 0 && t.type === 'unit' && UNITS[t.kind].captures) dmg *= CAPTURE.stunDmgMul; // stunned: vulnerable
     if (t.gar) dmg /= t.garArm; // in a bunker: +100% armour
     if (t.hp <= 0) return;
+    if (t.broken && blast) dmg *= ANDROID.blast;
     const hit = dmg;
     if (t.type === 'unit' && (UNITS[t.kind].shield || this.domes.length)) dmg = this.soak(t, dmg, by, blast);
     else if (t.shMax) dmg = this.soakBld(t, dmg);
     const dealt = Math.min(hit, t.hp + (hit - dmg)); // damage soaked up by a shield counts as dealt
     t.hp -= dmg;
-    this.squadLoss(t);
+    if (t.hp <= 0 && this.comesBack(t)) this.fallApart(t); // not dead yet
+    else if (!t.broken) this.squadLoss(t);
     t.hitT = this.tick;
     if (t.type === 'unit' && UNITS[t.kind].disguised) t.revealT = DISGUISE.back; // the disguise is blown
     if (byOwner >= 0) t.lastBy = byOwner;
@@ -708,10 +781,22 @@ export class World {
       const r = range + e.radius;
       const dd = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
       if (dd > r * r) continue;
-      const pri = e.type === 'unit' ? (def && def.bonus && def.bonus[e.kind] && def.hits ? -1 : 0) : 1; // prefer units over buildings (a sniper: engineers first)
+      const pri = e.broken ? 0.5 : e.type === 'unit' ? (def && def.bonus && def.bonus[e.kind] && def.hits ? -1 : 0) : 1; // prefer units over buildings (a sniper: engineers first), and whole units over pieces
       if (pri < bestPri || (pri === bestPri && dd < bd)) { bestPri = pri; bd = dd; best = e; }
     }
     return best;
+  }
+
+  // up to n enemies in u's range besides `not`: whole units first, nearest first
+  targets(u: Ent, d: UnitDef, n: number, not: Ent) {
+    const out: { e: Ent; k: number }[] = [];
+    for (const e of this.ents.values()) {
+      if ((e.type !== 'unit' && e.type !== 'bld') || e === not || e.hp <= 0 || !this.isEnemy(u.owner, e.owner) || !this.canHit(d, e)) continue;
+      const dd = Math.sqrt(dist2(u, e)) - e.radius;
+      if (dd > d.range * this.hiRange(u, e) || (d.minRange && dd < d.minRange) || (this.hiding() && this.screened(e, u.owner, u.x, u.y))) continue;
+      out.push({ e, k: dd + (e.type === 'bld' ? 2000 : e.broken ? 1000 : 0) });
+    }
+    return out.sort((a, b) => a.k - b.k || a.e.id - b.e.id).slice(0, n).map(x => x.e);
   }
 
   fire(u: Ent, t: Ent) {
@@ -721,11 +806,23 @@ export class World {
     u.cd = cd;
     const aimed = u.buffT > 0 && d.ability.kind === 'aimed';
     this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: t.x, y2: t.y, cls: aimed ? 'aimed' : d.cls, kind: u.kind });
-    if (d.aoe && !(t.type === 'unit' && UNITS[t.kind].cls === 'air')) this.splash(u, t.x, t.y, d.aoe, d.dmg, false);
-    else this.hurt(t, this.damageFrom(u, t), u);
+    const land = (t: Ent) => {
+      if (d.aoe && !(t.type === 'unit' && UNITS[t.kind].cls === 'air')) this.splash(u, t.x, t.y, d.aoe, d.dmg, false);
+      else this.hurt(t, this.damageFrom(u, t), u);
+    };
+    land(t);
+    if (d.missiles) { // the rest of the salvo: the nearest other targets in range, then round again
+      const more = this.targets(u, d, d.missiles - 1, t);
+      for (let i = 1; i < d.missiles; i++) {
+        const o = i <= more.length ? more[i - 1] : t;
+        this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: o.x, y2: o.y, cls: d.cls, kind: u.kind, prev: i });
+        land(o);
+      }
+    }
+    if (d.slows && t.type === 'unit' && UNITS[t.kind].cls === 'veh') t.slowT = ANDROID.slowT;
     if (u.buffT > 0 && d.ability.kind === 'overload' && t.type === 'unit' && UNITS[t.kind].cls === 'veh') { // the charged hit stops a vehicle dead
       u.buffT = 0;
-      if (t.hp > 0) { t.stunT = Math.max(t.stunT, UNITS[t.kind].unique ? DRIFT.overloadBig : DRIFT.overload); this.events.push({ t: 'jam', owner: t.owner, x: t.x, y: t.y, id: t.id, x2: t.stunT }); }
+      if (t.hp > 0 && !t.broken) { t.stunT = Math.max(t.stunT, UNITS[t.kind].unique ? DRIFT.overloadBig : DRIFT.overload); this.events.push({ t: 'jam', owner: t.owner, x: t.x, y: t.y, id: t.id, x2: t.stunT }); }
     }
     if (d.once) { u.spent = true; u.hp = 0; u.lastBy = -1; } // used up
     if (d.ability.kind === 'aimed') { if (aimed) u.buffT = 0; u.revealT = SNIPER.revealTime; } // a shot gives a sniper away
@@ -771,8 +868,9 @@ export class World {
     if (died && (e.type === 'unit' || e.type === 'bld') && e.owner >= 0) {
       const d = e.type === 'unit' ? UNITS[e.kind] : BLDS[e.kind];
       const v = e.kind === 'hq' ? 1000 : d.s + d.p;
-      this.players[e.owner].stats.valueLost += v;
-      if (e.lastBy >= 0 && e.lastBy !== e.owner) { this.players[e.lastBy].stats.valueKilled += v; this.addCp(e.lastBy, Math.min(v, 1000) * CP.perValue); }
+      const whose = e.jackT > 0 ? e.jackOf : e.owner; // a vehicle under a Cipher's control is still its real owner's loss
+      this.players[whose].stats.valueLost += v;
+      if (e.lastBy >= 0 && e.lastBy !== whose) { this.players[e.lastBy].stats.valueKilled += v; this.addCp(e.lastBy, Math.min(v, 1000) * CP.perValue); }
     }
     if (e.type === 'unit' && e.cargo.length) { // an APC goes: passengers bail out hurt, or go with it if their side is out
       const ps = e.cargo; e.cargo = [];
@@ -780,7 +878,7 @@ export class World {
       else for (const p of ps) this.removeEnt(p, died);
     }
     if (e.type === 'unit') {
-      const pl = this.players[e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
+      const pl = this.players[e.jackT > 0 ? e.jackOf : e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
       if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls, id: e.id });
       if (died && pl?.alive) { // the Ashen's vehicles go out with a bang
         const d = UNITS[e.kind];
@@ -805,6 +903,7 @@ export class World {
   eliminate(pid: number) {
     const pl = this.players[pid]; if (!pl || !pl.alive) return;
     pl.alive = false;
+    for (const o of this.ents.values()) if (o.jackT > 0 && (o.owner === pid || o.jackOf === pid)) this.giveBack(o);
     for (const o of this.ents.values()) if (o.owner === pid && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
     for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === pid) { t.owner = -1; t.capProg = 0; this.wreckLaser(t); }
   }
@@ -1070,14 +1169,20 @@ export class World {
       if (u.abilCd > 0) u.abilCd--;
       if (u.buffT > 0) u.buffT--;
       if (u.revealT > 0) u.revealT--;
+      if (u.jackT > 0 && --u.jackT <= 0) this.giveBack(u);
+      if (u.broken) { this.brokenStep(u); continue; }
+      if (d.android && this.tick - u.hitT > ANDROID.delay) this.selfRepair(u, ANDROID.rate);
+      if (d.android && d.seats) for (const p of u.cargo) if (UNITS[p.kind].android) this.selfRepair(p, ANDROID.inside);
       if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
       let speed = d.speed / TICK_HZ * this.wx[d.cls];
       let range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
       if (this.night > 0) range *= 1 - (1 - DAYNIGHT.range) * this.night; // and night cuts every unit's range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
+      if (u.buffT > 0 && d.ability.kind === 'lock') speed = 0;
+      if (u.slowT > 0) { u.slowT--; speed *= ANDROID.slow; }
 
       if (d.heal && this.tick % 10 === 0) {
-        for (const o of units) if (o.owner === u.owner && o !== u && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
+        for (const o of units) if (o.owner === u.owner && o !== u && !o.broken && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
         for (const o of blds) if (o.owner === u.owner && o.built && o.hp < o.maxHp && dist2(o, u) < 150 * 150) o.hp = Math.min(o.maxHp, o.hp + d.heal / 2);
       }
 
@@ -1151,7 +1256,7 @@ export class World {
     }
 
     units = units.filter(u => this.ents.has(u.id)); // not the ones that climbed into an APC or were used up
-    this.separate(units.filter(u => !u.gar), blds); // units in bunkers stay put at their slots
+    this.separate(units.filter(u => !u.gar && !u.broken), blds); // units in bunkers stay put at their slots; pieces are walked over
     for (const u of units) if (u.kind === 'sniper' || UNITS[u.kind].digs) { // camouflage needs it to keep still (a small nudge from a crowd is fine)
       if ((u.x - u.lx) * (u.x - u.lx) + (u.y - u.ly) * (u.y - u.ly) <= 1) u.stillT++; else u.stillT = 0;
       if (u.stillT >= DIG.up) u.moveT = 0; else u.moveT++;
@@ -1161,7 +1266,7 @@ export class World {
     // crates
     for (const c of crates) {
       for (const u of units) {
-        if (UNITS[u.kind].cls === 'air' || u.hp <= 0 || u.gar) continue;
+        if (UNITS[u.kind].cls === 'air' || u.hp <= 0 || u.gar || u.broken) continue;
         const r = RULES.crateRadius + u.radius;
         if (dist2(u, c) <= r * r) {
           if (c.rig >= 0 && this.isEnemy(c.rig, u.owner) && !UNITS[u.kind].captures) { // a rigged crate (Engineers defuse it and take what is inside)
@@ -1233,7 +1338,7 @@ export class World {
   economy(towers: Ent[]) {
     const totalMast = towers.reduce((a, t) => a + t.value, 0) || 1;
     for (const e of this.ents.values()) { // rank healing: Major slow, General fast
-      if (e.type !== 'unit' || e.vet < 2 || e.hp <= 0 || e.hp >= this.hpCap(e)) continue;
+      if (e.type !== 'unit' || e.vet < 2 || e.broken || e.hp <= 0 || e.hp >= this.hpCap(e)) continue;
       e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * RANKS.heal[e.vet]);
     }
     for (const e of this.ents.values()) {
@@ -1271,7 +1376,7 @@ export class World {
     const present: number[] = this.players.map(() => 0);
     for (const u of units) {
       const d = UNITS[u.kind];
-      if (d.capMul <= 0 || u.hp <= 0 || u.stunT > 0) continue;
+      if (d.capMul <= 0 || u.hp <= 0 || u.stunT > 0 || u.broken) continue;
       if (d.disguised && !this.isAlly(t.owner, u.owner) && dist2(u, t) <= r * r) u.revealT = DISGUISE.back; // taking a mast gives it away
       if (dist2(u, t) <= (r + u.radius) * (r + u.radius)) present[u.owner] = Math.max(present[u.owner], d.capMul);
     }
@@ -1532,7 +1637,7 @@ export class World {
       const mast = t.mast ? this.get(t.mast) : undefined;
       let hit = false;
       for (const u of units) {
-        if (u.hp <= 0 || u.gar || !this.isEnemy(t.owner, u.owner) || UNITS[u.kind].cls === 'air') continue;
+        if (u.hp <= 0 || u.gar || u.broken || !this.isEnemy(t.owner, u.owner) || UNITS[u.kind].cls === 'air') continue;
         const d2 = dist2(u, t);
         if (UNITS[u.kind].captures && d2 <= HIDDEN.near * HIDDEN.near) { this.events.push({ t: 'trap', owner: u.owner, prev: t.owner, x: t.x, y: t.y, kind: 'defused' }); return false; }
         if (!mast && d2 < TRAP.trigger * TRAP.trigger) hit = true;
@@ -1696,7 +1801,7 @@ export class World {
           if ((t - z.start) % 10 === 0) {
             const share = STRIKE.repairShare / Math.max(1, (z.end - z.start) / 10);
             for (const e of this.ents.values()) {
-              if ((e.type !== 'unit' && e.type !== 'bld') || e.owner !== z.owner || e.hp <= 0 || !e.built || e.hp >= this.hpCap(e)) continue;
+              if ((e.type !== 'unit' && e.type !== 'bld') || e.owner !== z.owner || e.hp <= 0 || e.broken || !e.built || e.hp >= this.hpCap(e)) continue;
               const rr = z.r + e.radius;
               if (dist2(e, z) <= rr * rr) { e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * share); if (z.n++ % 4 === 0) this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y }); }
             }
@@ -1714,8 +1819,8 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig); mix(e.sh);
-      for (const p of e.cargo) { mix(p.id); mix(p.hp); mix(p.sh); }
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig); mix(e.sh); mix(e.broken); mix(e.slowT); mix(e.jackT);
+      for (const p of e.cargo) { mix(p.id); mix(p.hp); mix(p.sh); mix(p.men); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }
     for (const z of this.zones) { mix(z.id); mix(z.x); mix(z.y); mix(z.n); }

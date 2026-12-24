@@ -18,7 +18,7 @@ const TONGUE = 0.2;
 const tongues = (unit: string, ev: string) => (!UNITS[unit]?.clan || SHARED.includes(unit) ? [] : [...HAVE].filter(f => f.startsWith(`${clan}/lang_${ev}_`) || f.startsWith(`${clan}/call_${ev}_`)));
 
 // super units always speak for a mixed group
-const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler', 'strider'];
+const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler', 'strider', 'paragon'];
 // minimum seconds between the start of two lines
 const GAP: Record<VoiceEvent, number> = { select: 1.2, move: 1.2, attack: 0.8, hurt: 1.2, click: 0, load: 0.8, unload: 0.8 };
 const ORDERS: VoiceEvent[] = ['move', 'attack', 'load', 'unload', 'click']; // may cut a line that is still playing

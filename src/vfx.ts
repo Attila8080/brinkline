@@ -23,7 +23,7 @@ export const PAL = {
 export const LIGHT = { x: 6, y: 7 }; // shadow offset per unit of height (sun high, top-left)
 
 // ---------- per-entity visual state ----------
-export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; warp: number; face?: number; hive?: Hive }
+export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; warp: number; fell?: number; rise?: number; step?: number; face?: number; hive?: Hive }
 const vis = new Map<number, Vis>();
 let frameNo = 0;
 export function visOf(e: Ent): Vis {
@@ -43,12 +43,16 @@ function add(p: Partial<P> & { k: PK; x: number; y: number; life: number }) {
   parts.push({ vx: 0, vy: 0, t: 0, size: 4, grow: 0, rot: 0, col: '#fff', x2: 0, y2: 0, h: 0, ...p });
 }
 // how each unit's fire looks: big shells, rockets with a smoke trail, or rounds lobbed high
-const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet', 'hauler', 'drumfire', 'drifter', 'needle', 'strider']);
+const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet', 'hauler', 'drumfire', 'drifter', 'needle', 'strider', 'anvil', 'paragon']);
 const ROCKETS = new Set(['rocket', 'gunship', 'lance', 'porcupine', 'hornet', 'tube']);
 const LOBBED: Record<string, { life: number; size: number; n?: number }> = { artillery: { life: 0.55, size: 4 }, mortar: { life: 0.55, size: 3 }, comet: { life: 0.7, size: 3, n: 6 }, drumfire: { life: 0.7, size: 4, n: 5 } };
 // the Drift shoot light: bolts from the small ones, one long beam from the big ones (size)
 const BOLTS: Record<string, number> = { trooper: 1, skiff: 1, manta: 1.3, piercer: 1.7, drifter: 2.2 };
 const BEAMS: Record<string, number> = { needle: 1.6, strider: 2 };
+// the Recast: short red bolts, and rails that draw one straight red line
+for (const [k, s] of [['picket', 1], ['roller', 1], ['mule', 1], ['kite', 1.3]] as const) BOLTS[k] = s;
+for (const [k, s] of [['riveter', 0.4], ['anvil', 0.8], ['paragon', 2]] as const) BEAMS[k] = s;
+export const ANDROID_RED = '#ff5a48';
 const DOME_R = UNITS.aegis.dome!;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -476,7 +480,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
   if (typeof document === 'undefined') return; // headless tests: no screen, no effects
   if (!ground || ground.map !== w.map) groundFor(w.map);
   for (const e of evs) {
-    const { rgb: GLOW, hex: TINT } = glowOf(e.owner); // the Drift's light, in the clan's colour
+    const { rgb: GLOW, hex: TINT } = w.players[e.owner]?.side === 'android' ? { rgb: '255,90,72', hex: ANDROID_RED } : glowOf(e.owner); // the Drift's light in the clan's colour, the androids' red
     if (e.t === 'shot') {
       const src = shooterAt(w, e);
       const dx = e.x2! - e.x, dy = e.y2! - e.y, ang = Math.atan2(dy, dx), d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -497,7 +501,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         continue;
       }
       if (BOLTS[e.kind!] || BEAMS[e.kind!]) {
-        const tgt = nearestEnt(w, e.x2!, e.y2!), l1 = tgt ? liftGuess(tgt) : 6, l0 = src ? liftGuess(src) + (e.kind === 'strider' ? 26 : 4) : 10, sz = BOLTS[e.kind!] || BEAMS[e.kind!], full = e.cls === 'aimed' ? 1.6 : 1;
+        const tgt = nearestEnt(w, e.x2!, e.y2!), l1 = tgt ? liftGuess(tgt) : 6, l0 = src ? liftGuess(src) + (e.kind === 'strider' || e.kind === 'paragon' ? 26 : 4) : 10, sz = BOLTS[e.kind!] || BEAMS[e.kind!], full = e.cls === 'aimed' ? 1.6 : 1;
         if (BEAMS[e.kind!]) addHigh({ k: 'beam', x: mx, y: my, l0, x2: e.x2!, y2: e.y2!, l1, life: 0.35 * full, size: sz * full, col: TINT });
         else for (let i = 0; i < (UNITS[e.kind!].men || (sz > 2 ? 1 : 2)); i++) addHigh({ k: 'bolt', x: mx + rnd(-5, 5), y: my + rnd(-5, 5), l0, x2: e.x2! + rnd(-5, 5), y2: e.y2! + rnd(-5, 5), l1, life: Math.min(0.2, 0.08 + d / 2600), size: sz, t: -i * 0.07, col: TINT });
         for (let i = 0; i < 3 + sz * 3; i++) add({ k: 'spark', x: e.x2!, y: e.y2!, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.12, 0.3), size: 1.5, col: i % 2 ? '#f2fcff' : TINT, t: -0.08 });
@@ -524,6 +528,12 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
           add({ k: 'smoke', x: ox, y: oy, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 1.4, size: 8, grow: 26, col: '215,210,200' });
         }
         v0(src).recoil = 1;
+        continue;
+      }
+      if (e.kind === 'quiver') { // four missiles, up and over, each to a target of its own
+        const tgt = nearestEnt(w, e.x2!, e.y2!), i = e.prev || 0, sd = i % 2 ? 1 : -1;
+        addHigh({ k: 'missile', x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), l0: 22, x2: e.x2! + rnd(-5, 5), y2: e.y2! + rnd(-5, 5), l1: tgt ? liftGuess(tgt) : 4, life: 0.55 + d / 1500, arc: 60 + d * 0.2, side: sd * (10 + i * 9), size: 0.9, boom: 20, t: -i * 0.08 });
+        add({ k: 'smoke', x: e.x, y: e.y, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 1.1, size: 6, grow: 20, col: '215,210,200', t: -i * 0.08 });
         continue;
       }
       if (e.kind === 'warden' && src) { // the main gun, plus a pair of rockets from the side pods
@@ -597,7 +607,20 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       else explode(e.x, e.y, UNITS[e.kind!]?.unique ? 44 : 28, true);
       if (e.cls === 'air') stamp(c => scorch(c, e.x + 10, e.y + 22, 30));
       if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(skinOf(e.kind, e.owner), e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air', e.id !== undefined ? vis.get(e.id)?.face : undefined);
-      if (e.cls === 'inf') addBlood(e.x, e.y);
+      if (UNITS[e.kind!]?.android) { for (let i = 0; i < 8; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-90, 90), vy: rnd(-90, 40), life: rnd(0.2, 0.5), size: 2, col: i % 2 ? '#ffffff' : ANDROID_RED }); } // nothing in there bleeds
+      else if (e.cls === 'inf') addBlood(e.x, e.y);
+    } else if (e.t === 'broken') { // an android falls to pieces
+      const u = e.id !== undefined ? w.get(e.id) : undefined, big = UNITS[e.kind!].cls !== 'inf'; if (u) visOf(u).fell = 0;
+      if (big) blast(e.x, e.y, 12, {});
+      for (let i = 0; i < (big ? 14 : 8); i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-110, 110), vy: rnd(-110, 60), life: rnd(0.2, 0.5), size: 2, col: i % 2 ? '#ffffff' : ANDROID_RED });
+      for (let i = 0; i < 4; i++) add({ k: 'dust', x: e.x + rnd(-8, 8), y: e.y + rnd(-8, 8), vx: rnd(-30, 30), vy: rnd(-30, 30), life: rnd(0.6, 1), size: 4, grow: 14, col: '200,168,120', t: -0.2 });
+    } else if (e.t === 'rebuilt') { // on its feet again
+      const u = e.id !== undefined ? w.get(e.id) : undefined; if (u) { const v = visOf(u); if ((v.step ?? 0) < 5) v.rise = 0; v.flash = 1; }
+      add({ k: 'ring', x: e.x, y: e.y, life: 0.45, size: 10, grow: 44, col: ANDROID_RED });
+    } else if (e.t === 'override') {
+      if (e.kind !== 'back') addHigh({ k: 'beam', x: e.x2!, y: e.y2!, l0: 10, x2: e.x, y2: e.y, l1: 12, life: 0.7, size: 0.8, col: ANDROID_RED });
+      add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 12, grow: 56, col: e.kind === 'back' ? '#ffffff' : ANDROID_RED });
+      for (let i = 0; i < 12; i++) add({ k: 'spark', x: e.x + rnd(-14, 14), y: e.y + rnd(-14, 14), vx: rnd(-50, 50), vy: rnd(-70, 20), life: rnd(0.3, 0.7), size: 2, col: i % 2 ? '#ffffff' : ANDROID_RED, t: -rnd(0, 0.4) });
     } else if (e.t === 'heal') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 10, grow: 60, col: '#7dffb0' });
       for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x + rnd(-12, 12), y: e.y + rnd(-12, 12), vy: -40, life: 0.6, size: 2, col: '#9dffc0' });
@@ -988,8 +1011,8 @@ function haloOf(key: string, stops: string[]) {
 }
 const redGlow = () => haloOf('red', ['rgba(255,235,225,1)', 'rgba(255,80,50,0.85)', 'rgba(255,30,20,0.3)', 'rgba(255,0,0,0)']);
 const clanBy = (col: string) => Object.values(CLANS).find(c => c.hex === col) || CLANS.veil;
-const deepOf = (col: string) => clanBy(col).deep;
-const haloFor = (col: string) => { if (col === '#fff') return redGlow(); const g = clanBy(col).rgb; return haloOf(col, ['rgba(245,255,255,1)', `rgba(${g},0.85)`, `rgba(${g},0.25)`, `rgba(${g},0)`]); };
+const deepOf = (col: string) => (col === ANDROID_RED ? '#c01408' : clanBy(col).deep);
+const haloFor = (col: string) => { if (col === '#fff' || col === ANDROID_RED) return redGlow(); const g = clanBy(col).rgb; return haloOf(col, ['rgba(245,255,255,1)', `rgba(${g},0.85)`, `rgba(${g},0.25)`, `rgba(${g},0)`]); };
 
 // ---------- the Carrier's drone hive ----------
 // Drones circle the carrier. When it is in a fight they peel off the deck one after another, swarm the target and
