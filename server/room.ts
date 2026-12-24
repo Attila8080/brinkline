@@ -32,6 +32,8 @@ export function cleanName(s: string | null) {
 const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
 export const SIDES = ['us', 'china', 'ashen', 'drift']; // keep in sync with src/data.ts
 const sideOf = (v: unknown) => (SIDES.includes(v as string) ? v as string : 'us');
+export const CLANS = ['elders', 'shards', 'veil']; // looks only; keep in sync with src/data.ts
+const clanOf = (v: unknown) => (CLANS.includes(v as string) ? v as string : undefined);
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
@@ -51,10 +53,10 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
     if (p.peer !== undefined) {
       if (!peerIds.includes(p.peer) || seen.has(p.peer)) return { why: 'Seat ' + (i + 1) + ' is not a player in this room' };
       seen.add(p.peer);
-      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color, side: sideOf(p.side) });
+      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color, side: sideOf(p.side), clan: clanOf(p.clan) });
     } else {
       if (!AI_LEVELS.includes(p.ai)) return { why: 'Bad AI level for seat ' + (i + 1) };
-      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color, side: sideOf(p.side) });
+      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color, side: sideOf(p.side), clan: clanOf(p.clan) });
     }
   }
   if (!seen.has(host)) return { why: 'The host must play' };
@@ -68,7 +70,7 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
   } };
 }
 
-interface PeerConn { id: number; name: string; fc: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
+interface PeerConn { id: number; name: string; fc: string; side: string; clan?: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -133,7 +135,7 @@ export class Room {
     // Only the messages the game really sends are passed on; anything else is dropped.
     if (!this.locked && this.quick) {
       // all a player can ask in a quick room: which side they fight as, and "nobody else is here, let me play the AI now"
-      if (d.k === 'side') p.side = sideOf(d.s);
+      if (d.k === 'side') { p.side = sideOf(d.s); p.clan = clanOf(d.c); }
       if (d.k === 'qgo' && this.peers.size === 1) this.quickStart();
       return;
     }

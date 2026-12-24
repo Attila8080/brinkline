@@ -13,6 +13,9 @@ ASH_VEH = ['coyote', 'mole', 'rattler', 'flak', 'crow', 'drumfire', 'hauler']; A
 ASH = ASH_VEH + ASH_INF + ['trap', 'rigcrate']; VEH += ASH_VEH; INF += ASH_INF
 AL_VEH = ['skiff', 'drifter', 'aegis', 'manta', 'needle', 'strider']; AL_INF = ['hound', 'trooper', 'piercer', 'binder'] # aliens: all in al.js
 WALK = dict(strider=8); AL = AL_VEH + AL_INF; VEH += AL_VEH; INF += AL_INF
+CLANS = ['elders', 'shards'] # the other two alien clans: every alien unit again as <clan>_<unit>
+for c in CLANS:
+    AL += [f'{c}_{u}' for u in AL_VEH + AL_INF]; VEH += [f'{c}_{u}' for u in AL_VEH]; INF += [f'{c}_{u}' for u in AL_INF]; WALK[f'{c}_strider'] = 8
 for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
 S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
@@ -52,9 +55,15 @@ for k, s in S.items():
             for d in range(32): J.append(dict(b, name=f'walk-d{d:02d}-p{i}', elev=30, az=45, yaw=-d * 11.25, t=i / WALK[k]))
             J.append(dict(b, name=f'walktop-p{i}', elev=90, az=0, yaw=0, t=i / WALK[k]))
     if k in CN or k in ASH or k in AL:
-        for j in J: j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=k.replace('_', '-'))
+        clan = k.split('_')[0] if k.split('_')[0] in CLANS else ''
+        for j in J:
+            j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=(k[len(clan) + 1:] if clan else k).replace('_', '-'))
+            if clan: j['clan'] = clan
+            if clan == 'shards': j['gem'] = (-j['yaw'] / 11.25 / 12 + 0.31 * j.get('t', 0)) % 1 # other facets catch the light as it turns
     if k in OWN:
-        for j in J: j.update(OWN[k])
+        for j in J:
+            j.update(OWN[k])
+            if k.startswith('shards_'): j['gem'] = (-j['yaw'] / 11.25 / 12) % 1
     jobs[k] = J
 # scenery: one frame each (no facing), packed on one sheet, iso and top-down
 PR = dict(pine=4, oak=4, dead=2, bush=3, dry=3, cactus=3, rockA=2, rockB=2, greyA=2, greyB=2); props = []

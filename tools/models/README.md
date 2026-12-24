@@ -23,6 +23,8 @@ the result into `meta-game.json`, and `assemble.py` skips models that have no fr
 
 `al.js` holds every alien (Drift) unit (`render-game.html?u=al&n=hound`; names: hound, trooper, piercer, binder, skiff, drifter, aegis, manta, needle,
 strider). The hound has its own four-legged skeleton with the same poses as the soldiers. Measure them with `al:hound al:drifter ...`.
+The other clans' bodies are in `al-clans.js`: add `&clan=elders|shards`, measure them as `al:hound:elders`; their sheets are `elders_hound`, `shards_hound` ...
+Shards crystals are marked `gem`: their facets flash with the job's `gem` time (0..1), which `gen_jobs.py` moves on with the heading.
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
 `ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
 coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.
@@ -31,7 +33,7 @@ coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipel
 `?u=an-bld&n=hq`, `?u=ash-bld&n=hq`; names: hq, barracks, garage, airpad, pad, gen, turret). Same footprints and facing as the US buildings;
 the base gun and the turret head are the aiming part. The aliens' sheets of light are see-through materials (`FILM`, `BEAM`).
 In the game as `<look>_<building>` (`veil_hq`, `ash_gen`; looks: `LOOKS` in `gen_jobs.py`; an outpost is the look's Command base, smaller). The androids'
-wait for their units. Redo one: `node measure.cjs veil_hq=al-bld:hq@veil > measure.json`, then `gen_jobs.py`, `run-game.cjs`, `assemble.py` as above,
+wait for their units. Redo one: `node measure.cjs veil_hq=al-bld:hq:veil > measure.json`, then `gen_jobs.py`, `run-game.cjs`, `assemble.py` as above,
 `node bake.cjs veil_hq=al-bld:hq@veil`, and `guide-jobs.py`, `run-game.cjs jobs-guide.json veil_hq`, `guide-pics.py veil_hq` for the unit guide.
 The game fetches a look's files only when a match has a side that uses it (`bldModel` in `src/models.ts`).
 

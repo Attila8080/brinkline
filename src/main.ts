@@ -8,7 +8,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS, Clan, CLANS, CLAN_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
@@ -132,7 +132,7 @@ function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, clan: soloClan, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -182,6 +182,9 @@ let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
 const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
 const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].info] as [string, string, string]);
 registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); }, opts: SIDE_OPTS });
+// the Drift's clan: a look and a voice (also used online)
+let soloClan = recall('brinkline.clan', 'veil', CLAN_KEYS) as Clan;
+registerDropdown('clan', { get: () => soloClan, set: v => { soloClan = v as Clan; store('brinkline.clan', v); startLabels(); }, opts: () => CLAN_KEYS.map(k => [k, CLANS[k].name, CLANS[k].info]) });
 registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); },
   opts: () => [['random', 'Random', 'a surprise each match'], ...SIDE_OPTS()] });
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
@@ -198,6 +201,7 @@ function startLabels() {
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
   $('#row-color').style.display = online ? 'none' : '';
+  $('#row-clan').style.display = soloSide === 'drift' ? '' : 'none'; // also picked before going online
   $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
@@ -215,7 +219,7 @@ $('#b-go').addEventListener('click', () => {
   else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
-const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
+const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, myClan: () => soloClan, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 
@@ -298,12 +302,12 @@ const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#s
 function updateCards() {
   document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
   const sum: Record<string, [string, string]> = {
-    commander: [rowOn('color') ? `${ddText('side')} · ${ddText('color')}` : ddText('side'), soloMode === 'online' ? 'your side; colour and team are picked in the room' : 'side and colour'],
+    commander: [[ddText('side') + (rowOn('clan') ? ` (${ddText('clan')})` : ''), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'your side; colour and team are picked in the room' : rowOn('clan') ? 'side, clan and colour' : 'side and colour'],
     opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
     battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
     rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed`],
   };
-  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed'] };
+  const keys: Record<string, string[]> = { commander: ['side', 'clan', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed'] };
   document.querySelectorAll<HTMLElement>('[data-sheet]').forEach(c => {
     const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
     for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }

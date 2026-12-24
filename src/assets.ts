@@ -21,7 +21,10 @@ import { AudioSettings } from './music';
 import { MODELS } from './models-data';
 import { playSfx } from './sfx';
 
+const CLAN_ART = /^(veil|elders|shards|ash)_/; // <clan>_<unit> and <look>_<building> (tools/models/gen_jobs.py): the alien clans' and the Ashen's own sheets, fetched only when a match needs them
 export const Assets = {
+  later: {} as Record<string, string[]>, // clan -> its files, not fetched yet
+  loadClan(clan: string) { for (const f of this.later[clan] || []) this.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f); delete this.later[clan]; },
   sprites: {} as Record<string, HTMLImageElement>,
   sounds: {} as Record<string, string>,
   tracks: {} as Record<string, string>,
@@ -30,7 +33,7 @@ export const Assets = {
   hasTeam: {} as Record<string, boolean>,
   sprite(key: string, url: string) {
     const img = new Image();
-    if (MODELS[key.split('_')[0]] || LOOK_ART.test(key) || key === 'props') { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
+    if (MODELS[key.split('_')[0]] || CLAN_ART.test(key) || key === 'props') { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
     img.onload = () => { try { recolour(this, key, img); } catch { /* file:// pages can't read pixels; plain sprite still works */ } };
     img.src = url; this.sprites[key] = img;
   },
@@ -89,15 +92,6 @@ export function playMusic(key: string) {
 }
 
 declare const __ART__: string[];
-// <look>_<building> sheets (tools/models/gen_jobs.py LOOKS) are only fetched once a match has a side that uses them
-const LOOK_ART = /^(veil|elders|shards|ash)_/, later: Record<string, string[]> = {};
-for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) {
-  const key = f.replace(/\.(png|webp)$/, ''), look = LOOK_ART.exec(key)?.[1];
-  if (look) (later[look] ||= []).push(f); else Assets.sprite(key, 'art/' + f);
-}
-export function fetchLook(look: string) {
-  const l = later[look]; if (!l) return; delete later[look];
-  for (const f of l) Assets.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f);
-}
+for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) if (CLAN_ART.test(f)) (Assets.later[f.split('_')[0]] ||= []).push(f); else Assets.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f);
 
 (window as any).Brinkline = { Assets }; // reachable from the console for quick asset tests

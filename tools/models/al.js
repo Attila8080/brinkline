@@ -1,6 +1,6 @@
 import { THREE, M, C, V, at, box, cyl, sph, hull3, bar, lit } from './kit.js';
 import { MAT, makeSoldier } from './soldier.js';
-import { CLAN, K, HOUND, SUIT, GUN, BODY } from './al-clans.js';
+import { CLAN, K, HOUND, SUIT, GUN, LANCE, STAFF, BODY } from './al-clans.js';
 // Brinkline alien side ("the Drift"), one file: al.js?n=<unit>. Soldiers use the shared skeleton, taller and hooded in
 // shell plates; vehicles hover on lit keels instead of wheels; the Hound is a new four-legged body. Dark indigo shell,
 // pale bone plates, teal light. Faces +X, Y up, 1 unit ~ 1 m. Team parts use C.MAG / MAT.MAG like every other model.
@@ -43,12 +43,14 @@ function shellSuit(J, o = {}) { // swept helmet, big shoulder shells, shield pac
 }
 function pulseGun() { const g = new THREE.Group(); if (GUN[CLAN]) GUN[CLAN](g); else g.add(egg(0.36, 0.085, 0.06, 0.1, 0.02, 0, S3), horn([[-0.3, -0.05, 0], [-0.05, 0.12, 0], [0.35, 0.12, 0], [0.7, 0.03, 0]], 0.035, 0.02, BONE), xc(0.02, 0.03, 0.5, 0.5, 0, 0, S3), egg(0.12, 0.035, 0.065, 0.18, 0.03, 0, GLOW)); flash(g, 0.95, 0, 0.13); return g; }
 function beamLance() { // long two-pronged lance: carried upright, levelled at the shoulder to fire
-  const g = new THREE.Group(); g.add(xc(0.05, 0.075, 1.5, 0.25, 0, 0, S3), egg(0.32, 0.13, 0.12, -0.3, 0.02, 0, S1), egg(0.12, 0.09, 0.09, 0.32, 0, 0, MAG), egg(0.13, 0.07, 0.13, -0.28, 0.02, 0, GLOW)); both(s => g.add(horn([[0.72, 0, 0], [1.0, s * 0.15, 0], [1.42, s * 0.07, 0]], 0.05, 0.018, BONE))); g.add(horn([[0.98, 0, 0], [1.3, 0, 0]], 0.03, 0.03, GLOW)); flash(g, 1.65, 0, 0.2);
+  const g = new THREE.Group(); if (LANCE[CLAN]) LANCE[CLAN](g); else { g.add(xc(0.05, 0.075, 1.5, 0.25, 0, 0, S3), egg(0.32, 0.13, 0.12, -0.3, 0.02, 0, S1), egg(0.12, 0.09, 0.09, 0.32, 0, 0, MAG), egg(0.13, 0.07, 0.13, -0.28, 0.02, 0, GLOW)); both(s => g.add(horn([[0.72, 0, 0], [1.0, s * 0.15, 0], [1.42, s * 0.07, 0]], 0.05, 0.018, BONE))); g.add(horn([[0.98, 0, 0], [1.3, 0, 0]], 0.03, 0.03, GLOW)); }
+  flash(g, 1.65, 0, 0.2);
   g.userData.place = (n, gun, R, b, t, w) => { if (n === 'aim' || n === 'fire') { gun.position.set(0.15, 1.2, -0.33); gun.rotation.set(0, 0, 0.02); R('shR', -0.3, 0, 0.9); R('elR', 0, 0, 0.9); R('shL', -0.1, 0, 1.4); R('elL', 0, 0, 0.3); if (n === 'fire') showFlash(w); } else { gun.position.set(0.3, 1.15, -0.34); gun.rotation.set(0, 0, 1.15); R('shR', -0.1, 0, 0.5); R('elR', 0, 0, 0.9); R('shL', 0.12, 0, -0.1); R('elL', 0, 0, 0.25); } };
   return g;
 }
 function crook() { // Binder's staff: an open ring holding a point of light
-  const g = new THREE.Group(); g.add(xc(0.03, 0.03, 1.55, 0, 0, 0, BONE, 8), rot(torus(0.2, 0.035, 0.95, 0, 0, MAG, 5.2), 0, 0, 0.5), egg(0.1, 0.1, 0.1, 0.95, 0, 0, GLOW)); flash(g, 0.95, 0, 0.2);
+  const g = new THREE.Group(); if (STAFF[CLAN]) STAFF[CLAN](g); else g.add(xc(0.03, 0.03, 1.55, 0, 0, 0, BONE, 8), rot(torus(0.2, 0.035, 0.95, 0, 0, MAG, 5.2), 0, 0, 0.5), egg(0.1, 0.1, 0.1, 0.95, 0, 0, GLOW));
+  flash(g, 0.95, 0, 0.2);
   g.userData.place = (n, gun, R, b, t, w) => { if (n === 'aim' || n === 'fire') { gun.position.set(0.55, 1.05, -0.2); gun.rotation.set(0, 0, 0.35); R('shR', -0.2, 0, 0.9); R('elR', 0, 0, 0.6); R('shL', 0.1, 0, 1.2); R('elL', 0, 0, 0.3); if (n === 'fire') showFlash(w); } else { gun.position.set(0.32, 0.9, -0.36); gun.rotation.set(0, 0, 1.5); R('shR', -0.1, 0, 0.5); R('elR', 0, 0, 0.7); R('shL', 0.1, 0, 0.35); R('elL', 0, 0, 0.9); } };
   return g;
 }

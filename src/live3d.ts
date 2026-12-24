@@ -85,7 +85,7 @@ async function load(key: string) {
 const names = typeof __MESH__ !== 'undefined' ? __MESH__ : [];
 const LOOK_MESH = /^(veil|elders|shards|ash)_/, canLoad = typeof location !== 'undefined' && location.protocol !== 'file:' && !/[?&]sprites=1/.test(location.search);
 if (canLoad) for (const k of names) if (!LOOK_MESH.test(k)) load(k).catch(() => { /* the sheet is used instead */ });
-// the other sides' buildings, <look>_<building>: fetched with their sheets (assets.ts fetchLook)
+// the other sides' buildings, <look>_<building>: fetched with their sheets (models.ts bldModel)
 export function fetchLive(look: string) { if (canLoad) for (const k of names) if (k.startsWith(look + '_') && !parts.has(k)) load(k).catch(() => { /* the sheet is used instead */ }); }
 
 // ready to draw live? A model with a turret needs both of its parts, or the two would be lit and turned differently.
