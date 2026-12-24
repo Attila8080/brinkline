@@ -10,7 +10,9 @@ let ok = true; const check = (name, cond, extra = '') => { console.log((cond ? '
 const have = new Set(readdirSync('dist/audio/voice', { recursive: true }).filter(f => f.endsWith('.m4a')));
 const CLANS = ['elders', 'shards', 'veil'], dirs = u => (SIDES.drift.trains && Object.values(SIDES.drift.trains).flat().includes(u) ? (SHARED.includes(u) ? ['shared/'] : CLANS.map(c => c + '/')) : ['']); // the aliens' lines sit in clan folders
 const want = Object.entries(VOICE_LINES).flatMap(([u, evs]) => Object.entries(evs).flatMap(([e, l]) => l.flatMap((_, i) => dirs(u).map(d => `${d}${u}_${e}_${i + 1}.m4a`))));
-check('every line has a file and every file has a line', want.every(f => have.has(f)) && want.length === have.size, `${want.length} lines, ${have.size} files`);
+const tongue = f => /^(elders|shards|veil)\/(lang|call)_/.test(f); // alien phrases and creature sounds: no text
+check('every line has a file and every file has a line', want.every(f => have.has(f)) && want.length === [...have].filter(f => !tongue(f)).length, `${want.length} lines, ${have.size} files`);
+for (const c of CLANS) check(`${c}: has alien phrases for select, move and attack, and a creature sound`, ['lang_select_', 'lang_move_', 'lang_attack_', 'call_'].every(p => [...have].some(f => f.startsWith(`${c}/${p}`))));
 const srv = spawn('python3', ['-m', 'http.server', '8766', '-d', 'dist'], { stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 700));
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
@@ -32,12 +34,12 @@ for (const [side, boss, clan] of [['china', 'tortoise'], ['ashen', 'hauler'], ['
   await page.locator('[data-dd=subs] button:visible').first().click(); await page.locator('[data-dd=subs] li:visible', { hasText: 'On' }).first().click();
   await page.locator('[data-dd=sfx] button:visible').first().click(); await page.locator('[data-dd=sfx] li:visible', { hasText: /^\s*0%/ }).first().click(); // count voices only
   await page.click('[data-mode=sandbox]'); await page.click('#b-go'); await page.waitForTimeout(2500);
-  const mine = want.filter(f => units.includes(f.split('/').pop().split('_')[0]) && (!f.includes('/') || [clan, 'shared'].includes(f.split('/')[0])));
+  const mine = [...want, ...[...have].filter(tongue)].filter(f => (tongue(f) || units.includes(f.split('/').pop().split('_')[0])) && (!f.includes('/') || [clan, 'shared'].includes(f.split('/')[0])));
   check(`${side}: only its own lines are preloaded`, files.length === mine.length && files.every(([f, s]) => s === 200 && mine.includes(f)), `${files.length} of ${mine.length}`);
-  const said = async (kinds) => {
-    const n = await page.evaluate(ks => { const g = window.__game(), c = g.cam; const n = window.__starts; const ids = ks.map((k, i) => g.world.spawnUnit(k, g.me, c.x + i * 50, c.y).id); g.setSel(ids); return n; }, kinds);
+  const said = async (kinds, alien = false) => { // alien: force an alien phrase, otherwise force a spoken line
+    const n = await page.evaluate(([ks, a]) => { Math.random = () => (a ? 0 : 0.99); const g = window.__game(), c = g.cam; const n = window.__starts; const ids = ks.map((k, i) => g.world.spawnUnit(k, g.me, c.x + i * 50, c.y).id); g.setSel(ids); return n; }, [kinds, alien]);
     await page.waitForTimeout(80);
-    return page.evaluate(n => ({ played: window.__starts - n, text: document.getElementById('voice-sub').textContent }), n);
+    return page.evaluate(n => ({ played: window.__starts - n, text: document.getElementById('voice-sub').textContent, on: document.getElementById('voice-sub').classList.contains('on') }), n);
   };
   let spoke = 0;
   for (const u of units) {
@@ -48,6 +50,14 @@ for (const [side, boss, clan] of [['china', 'tortoise'], ['ashen', 'hauler'], ['
   check(`${side}: every unit speaks its own line when picked`, spoke === units.length, `${spoke} of ${units.length}`);
   const r = await said([units[0], units[0], units[0], boss]);
   check(`${side}: the super unit speaks for a mixed group`, r.played === 1 && lines(boss, 'select').includes(r.text), r.text);
+  if (clan) {
+    await page.waitForTimeout(3500);
+    const a = await said([units[0]], true);
+    check(`${side}: a ${clan} unit can answer in the alien language, without a subtitle`, a.played === 1 && !a.on, JSON.stringify(a));
+    await page.waitForTimeout(3500);
+    const b = await said([boss], true);
+    check(`${side}: the super unit keeps its own words`, b.played === 1 && lines(boss, 'select').includes(b.text) && b.on, JSON.stringify(b));
+  }
   check(`${side}: no page errors`, !errs.length, errs.join(' | '));
   await page.close();
 }
