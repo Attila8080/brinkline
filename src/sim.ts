@@ -1918,11 +1918,9 @@ export class World {
         case 'promote':
           if (z.n === 0) {
             z.n = 1;
-            for (const e of this.ents.values()) {
-              if (e.type !== 'unit' || e.owner !== z.owner || e.hp <= 0 || e.vet >= 3) continue;
-              const rr = z.r + e.radius;
-              if (dist2(e, z) <= rr * rr) this.setRank(e, e.vet + 1);
-            }
+            const near = [...this.ents.values()].filter(e => e.type === 'unit' && e.owner === z.owner && e.hp > 0 && e.vet < 3 && dist2(e, z) <= (z.r + e.radius) * (z.r + e.radius));
+            near.sort((p, q) => dist2(p, z) - dist2(q, z) || p.id - q.id);
+            for (const e of near.slice(0, STRIKE.promoteMax)) this.setRank(e, e.vet + 1);
           }
           break;
         case 'repair': {

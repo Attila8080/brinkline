@@ -51,23 +51,23 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<string, UnitDef> = {
-  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 150, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
+  scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 165, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
     s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage', spots: 150,
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
   apc: { key: 'apc', name: 'APC', short: 'APC', cls: 'veh', tier: 1, hp: 430, dmg: 6, range: 150, cd: sec(0.5), speed: 106,
     s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage', seats: 3, field: 'bunker',
     ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
-  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 12, range: 150, cd: sec(0.7), speed: 67,
+  rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 235, dmg: 13, range: 150, cd: sec(0.7), speed: 67,
     s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
     ability: { kind: 'grenade', name: 'Grenade', cd: 18, dur: 0 } },
-  rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 195, dmg: 24, range: 175, cd: sec(1.4), speed: 61,
-    s: 95, p: 0, pop: 2, time: 10, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 12, from: 'barracks', men: 3,
+  rocket: { key: 'rocket', name: 'Rocket squad', short: 'RKT', cls: 'inf', tier: 1, hp: 195, dmg: 26, range: 175, cd: sec(1.4), speed: 61,
+    s: 85, p: 0, pop: 2, time: 10, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 12, from: 'barracks', men: 3,
     ability: { kind: 'rate', name: 'Lock-on', cd: 18, dur: 4 } },
-  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 520, dmg: 32, range: 185, cd: sec(1.3), speed: 67,
+  tank: { key: 'tank', name: 'Tank', short: 'TNK', cls: 'veh', tier: 2, hp: 590, dmg: 32, range: 185, cd: sec(1.3), speed: 67,
     s: 210, p: 40, pop: 4, time: 17, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
     ability: { kind: 'armor', name: 'Harden', cd: 20, dur: 4 } },
-  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 430, dmg: 19, range: 165, cd: sec(0.8), speed: 115,
-    s: 170, p: 35, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 21, from: 'airpad',
+  gunship: { key: 'gunship', name: 'Gunship', short: 'GUN', cls: 'air', tier: 2, hp: 480, dmg: 19, range: 165, cd: sec(0.8), speed: 115,
+    s: 165, p: 25, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 21, from: 'airpad',
     ability: { kind: 'speed', name: 'Afterburner', cd: 15, dur: 3 } },
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 69,
     s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks', captures: true,
@@ -135,8 +135,8 @@ export const UNITS: Record<string, UnitDef> = {
   raider: { key: 'raider', name: 'Raiders', short: 'RAI', cls: 'inf', tier: 1, hp: 168, dmg: 8.8, range: 145, cd: sec(0.7), speed: 70,
     s: 55, p: 0, pop: 1.3, time: 7, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 4,
     ability: { kind: 'speed', name: 'Rush', cd: 18, dur: 3 } },
-  tube: { key: 'tube', name: 'Tube team', short: 'TUB', cls: 'inf', tier: 1, hp: 158, dmg: 36, range: 178, cd: sec(2), speed: 64,
-    s: 70, p: 0, pop: 1.3, time: 8, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 11, from: 'barracks', men: 2,
+  tube: { key: 'tube', name: 'Tube team', short: 'TUB', cls: 'inf', tier: 1, hp: 158, dmg: 34, range: 178, cd: sec(2), speed: 64,
+    s: 80, p: 0, pop: 1.3, time: 8, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 11, from: 'barracks', men: 2,
     bonus: { mantis: 1.15 }, ability: { kind: 'rate', name: 'Quick load', cd: 20, dur: 4 } },
   coyote: { key: 'coyote', name: 'Coyote', short: 'COY', cls: 'veh', tier: 1, hp: 164, dmg: 8.6, range: 150, cd: sec(0.6), speed: 128,
     s: 95, p: 0, pop: 1.5, time: 9, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 16, from: 'garage',
@@ -206,7 +206,7 @@ export const UNITS: Record<string, UnitDef> = {
   // ---------- The Recast: androids that repair themselves and come back from their pieces (SIDES, ANDROID below) ----------
   // A little less health than the US units they match, which pays for that. Slow walkers. No flying super unit.
   picket: { key: 'picket', android: true, name: 'Pickets', short: 'PKT', cls: 'inf', tier: 1, hp: 186, dmg: 13, range: 155, cd: sec(0.7), speed: 60,
-    s: 85, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
+    s: 90, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
     ability: { kind: 'rate', name: 'Rapid fire', cd: 20, dur: 4 } },
   riveter: { key: 'riveter', android: true, name: 'Riveters', short: 'RVT', cls: 'inf', tier: 1, hp: 155, dmg: 40, range: 195, cd: sec(2), speed: 56,
     s: 105, p: 0, pop: 2, time: 12, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 12, from: 'barracks', men: 2,
@@ -665,11 +665,11 @@ export interface PowerDef {
 }
 export const POWERS: Record<PowerKind, PowerDef> = {
   flare: { key: 'flare', name: 'Recon flare', tier: 1, cost: 3, cd: 45, r: 420, delay: 0, dur: 20, aimAnywhere: true, info: 'Lights up a wide circle through the dust for 20s' },
-  repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 60, r: 200, delay: 0, dur: 6, info: 'Repairs your units and buildings in the circle by 40% over 6s' },
+  repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 90, r: 200, delay: 0, dur: 6, info: 'Repairs your units and buildings in the circle by 25% over 6s' },
   drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 7, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
   airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, info: 'Two jets bomb a line after a 3s warning everyone can see' },
   screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
-  promote: { key: 'promote', name: 'Promote', tier: 2, cost: 10, cd: 90, r: 200, delay: 0, dur: 0, info: 'Your units in the circle go up one rank (up to General)' },
+  promote: { key: 'promote', name: 'Promote', tier: 2, cost: 8, cd: 90, r: 200, delay: 0, dur: 0, info: 'The three units nearest the middle go up one rank (up to General)' },
   barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
   // US: the balanced side calls in help from above
   paradrop: { key: 'paradrop', side: 'us', name: 'Paradrop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A Rifle squad and a Rocket squad parachute in where you aim (needs free population)' },
@@ -711,7 +711,8 @@ export const STRIKE = {
   dropValue: 200,
   airLen: 420, airBombs: 5, airDmg: 120, // strip length, bombs along it, damage per bomb (radius = POWERS.airstrike.r)
   shells: 12, shellR: 55, shellDmg: 90, // barrage
-  repairShare: 0.4, // of max HP, spread over the duration
+  promoteMax: 3, // units one Promote lifts, nearest the middle first
+  repairShare: 0.25, // of max HP, spread over the duration
   screenSeeIn: 120, // enemies closer than this still see (and shoot) units in a dust screen
 };
 // 8 directions for the airstrike line (no trig in the sim)
