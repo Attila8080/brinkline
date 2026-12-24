@@ -18,7 +18,8 @@ await page.addInitScript(() => {
 let ok = true; const check = (name, cond, extra = '') => { console.log((cond ? 'PASS ' : 'FAIL ') + name, extra); if (!cond) ok = false; };
 await page.goto('http://localhost:8765/index.html'); await page.waitForTimeout(400);
 await page.click('#b-press'); await page.waitForTimeout(300); await page.click('#b-settings'); await page.waitForTimeout(150);
-const pick = async (k, t) => { await page.locator(`[data-dd=${k}] button:visible`).first().click(); await page.locator(`[data-dd=${k}] li:visible`, { hasText: t }).first().click(); await page.waitForTimeout(100); };
+const MODE_BTN = { 'Vs AI': 'ai', Sandbox: 'sandbox', Online: 'online' };
+const pick = async (k, t) => { if (k === 'mode') { await page.click(`[data-mode=${MODE_BTN[t]}]`); await page.waitForTimeout(100); return; } await page.locator(`[data-dd=${k}] button:visible`).first().click(); await page.locator(`[data-dd=${k}] li:visible`, { hasText: t }).first().click(); await page.waitForTimeout(100); };
 check('voices + subtitles menus exist', await page.locator('[data-dd=voice]').count() > 0 && await page.locator('[data-dd=subs]').count() > 0);
 await pick('subs', 'On');
 await pick('mode', 'Sandbox'); await page.click('#b-go'); await page.waitForTimeout(2500); // preload

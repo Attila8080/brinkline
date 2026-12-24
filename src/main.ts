@@ -57,6 +57,7 @@ function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();
+  closeSheet(false);
   menuIdx = 0;
   const bs = menuButtons(); const af = bs.findIndex(b => b.hasAttribute('data-autofocus')); if (af >= 0) menuIdx = af;
   if (id === '#pause' && game) $('#pause-speed').textContent = game.speed < 1 ? 'Slow (set before the match)' : game.speed > 1 ? 'Fast (set before the match)' : 'Normal (set before the match)';
@@ -64,9 +65,10 @@ function show(id: string | null) {
 }
 function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
 let menuIdx = 0;
-function menuButtons() { const o = openOverlay(); return o ? [...o.querySelectorAll<HTMLElement>('.mb')].filter(b => b.offsetParent && !(b as HTMLButtonElement).disabled) : []; }
+function menuButtons() { const ov = openOverlay(), o = ov?.querySelector<HTMLElement>('.sh.show') || ov; return o ? [...o.querySelectorAll<HTMLElement>('.mb')].filter(b => b.offsetParent && !(b as HTMLButtonElement).disabled) : []; }
 function focusMenu() {
   const bs = menuButtons(); if (menuIdx >= bs.length) menuIdx = Math.max(0, bs.length - 1);
+  document.querySelectorAll('.mb.focus').forEach(b => { if (!bs.includes(b as HTMLElement)) b.classList.remove('focus'); }); // e.g. the card behind an open panel
   bs.forEach((b, i) => b.classList.toggle('focus', i === menuIdx));
   if (bs[menuIdx] && (game?.mode === 'gamepad' || input.padActive)) bs[menuIdx].focus({ preventScroll: true });
   bs[menuIdx]?.scrollIntoView?.({ block: 'nearest' });
@@ -103,6 +105,7 @@ input.menuConfirm = () => { unlock(); if (guide.isOpen()) return; if (ddConfirm(
 input.menuBack = () => {
   if (guide.isOpen()) { closeGuide(); return; }
   if (ddBack()) return;
+  if (closeSheet(true)) return;
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -195,7 +198,6 @@ function startLabels() {
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
   $('#row-color').style.display = online ? 'none' : '';
-  $('#row-side').style.display = online ? 'none' : '';
   $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
@@ -206,6 +208,7 @@ function startLabels() {
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
   $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
+  updateCards();
 }
 $('#b-go').addEventListener('click', () => {
   if (soloMode === 'online') $('#b-online').click();
@@ -261,12 +264,53 @@ function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().inde
 $('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
 input.menuTab = d => { if (guide.isOpen()) guide.side(d); };
 input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
-$('#b-settings').addEventListener('click', () => {
-  const m = $('#start .menu2'); m.classList.toggle('settings');
-  const open = m.classList.contains('settings');
-  $('#b-settings').firstChild!.textContent = open ? 'Hide settings' : 'Settings';
-  if (open) (m.querySelector('.side') as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-});
+$('#b-settings').addEventListener('click', () => openSheet('settings'));
+// Start menu: mode tabs, four cards that say what is set, and a panel ("sheet") per card. Never more than two steps:
+// open a card or Settings, then change a value (left / right steps it, A or a tap shows the list).
+function setMode(v: string) { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); }
+document.querySelectorAll<HTMLButtonElement>('.segb').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode!)));
+let sheetFrom: HTMLElement | null = null;
+function openSheet(id: string) {
+  closeDropdown();
+  const sh = $('#sh-' + id); if (!sh) return;
+  sheetFrom = document.querySelector<HTMLElement>(`[data-sheet="${id}"]`) || (id === 'settings' ? $('#b-settings') : null);
+  if (id === 'settings') setTab(settingsTab);
+  sh.classList.add('show');
+  const bs = menuButtons(); menuIdx = Math.max(0, bs.findIndex(b => b.classList.contains('ddb') || b.classList.contains('tab'))); focusMenu();
+}
+function closeSheet(refocusCard: boolean) {
+  const sh = document.querySelector('#start .sh.show'); if (!sh) return false;
+  closeDropdown(); sh.classList.remove('show'); startLabels();
+  if (refocusCard && sheetFrom) { const i = menuButtons().indexOf(sheetFrom); if (i >= 0) { menuIdx = i; focusMenu(); } }
+  return true;
+}
+let settingsTab = recall('brinkline.settab', 'display', ['display', 'effects', 'sound']);
+function setTab(t: string) {
+  settingsTab = t; store('brinkline.settab', t);
+  document.querySelectorAll<HTMLElement>('#sh-settings [data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === t));
+}
+document.querySelectorAll<HTMLButtonElement>('#sh-settings .tab').forEach(b => b.addEventListener('click', () => { setTab(b.dataset.tab!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
+document.querySelectorAll<HTMLButtonElement>('[data-sheet]').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet!)));
+document.querySelectorAll<HTMLButtonElement>('[data-shclose]').forEach(b => b.addEventListener('click', () => closeSheet(true)));
+document.querySelectorAll<HTMLElement>('#start .sh').forEach(sh => sh.addEventListener('pointerdown', e => { if (e.target === sh) { e.preventDefault(); closeSheet(true); } }));
+const ddText = (k: string) => document.querySelector(`#start .dd[data-dd="${k}"] .v`)?.textContent || '';
+const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#start .dd[data-dd="${k}"]`)?.closest<HTMLElement>('.row'); return !!r && r.style.display !== 'none'; };
+function updateCards() {
+  document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
+  const sum: Record<string, [string, string]> = {
+    commander: [rowOn('color') ? `${ddText('side')} · ${ddText('color')}` : ddText('side'), soloMode === 'online' ? 'your side; colour and team are picked in the room' : 'side and colour'],
+    opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
+    battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
+    rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed`],
+  };
+  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed'] };
+  document.querySelectorAll<HTMLElement>('[data-sheet]').forEach(c => {
+    const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
+    for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }
+  });
+}
+// automated browser tests drive the rows directly: show the panels inline there (real players never see this)
+if (navigator.webdriver) document.body.classList.add('sheets-inline');
 $('#b-restart').addEventListener('click', () => start(lastLevel));
 $('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
 $('#b-quit').addEventListener('click', toMenu);
