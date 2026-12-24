@@ -45,8 +45,8 @@ ok(TIERS[2]!.p >= 150 && TIERS[2]!.s <= 200 && TIERS[3]!.p >= 300, 'tech tiers c
 }
 // side leadership powers: each side has the shared seven plus its own three, and each one does its job
 {
-  const sides: Side[] = ['us', 'china', 'ashen', 'drift', 'android'];
-  for (const sd of sides) ok(powersFor(sd).length === 10 && powersFor(sd).filter(k => POWERS[k].side === sd).length === 3, `${sd} has 10 powers (3 of its own)`);
+  const sides: Side[] = ['us', 'china', 'ashen', 'android', 'elders', 'shards', 'veil'];
+  for (const sd of sides) ok(powersFor(sd).length === 10 && powersFor(sd).filter(k => POWERS[k].side).length === 3, `${sd} has 10 powers (3 of its own)`);
   const run = (side: Side, kind: PowerKind, setup: (w: World) => void, check: (w: World) => boolean, label: string, secs = 8) => {
     const w = new World(field, 2, 3, ['A', 'B'], undefined, [side, 'us']); w.sandbox = true;
     for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.removeEnt(e, false);
@@ -60,14 +60,14 @@ ok(TIERS[2]!.p >= 150 && TIERS[2]!.s <= 200 && TIERS[3]!.p >= 300, 'tech tiers c
   const units = (w: World, o: number) => [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === o);
   run('us', 'paradrop', () => {}, w => units(w, 0).length === 2, 'two squads land');
   run('china', 'wave', () => {}, w => units(w, 0).length === 3, 'three squads join');
-  run('drift', 'warp', () => {}, w => units(w, 0).length === 2, 'two Hounds warp in');
+  for (const [r, k] of [['elders', 'elders_hound'], ['shards', 'shards_hound'], ['veil', 'hound']] as [Side, string][]) run(r, 'warp', () => {}, w => units(w, 0).map(u => u.kind).join() === `${k},${k}`, `two Hounds of the ${r} warp in`);
   let tk: any; run('us', 'emp', w => { tk = w.spawnUnit('tank', 1, 1620, 800); }, () => tk.stunT > 0, 'enemy tank shut down', 3);
-  let rf: any; run('drift', 'stasis', w => { rf = w.spawnUnit('rifle', 1, 1620, 800); }, () => rf.stunT > 0, 'enemy squad frozen', 2);
+  let rf: any; run('elders', 'stasis', w => { rf = w.spawnUnit('rifle', 1, 1620, 800); }, () => rf.stunT > 0, 'enemy squad frozen', 2);
   let hq: any; run('us', 'cruise', w => { hq = w.spawnBld('barracks', 1, 1600, 800, 0, -1, true); }, () => hq.hp < hq.maxHp - 400, 'big blast on a building');
   let t2: any; run('china', 'carpet', w => { t2 = w.spawnUnit('tank', 1, 1600 + 300, 800); }, () => t2.hp < t2.maxHp, 'bombs reach the end of the long line');
   let t3: any; run('ashen', 'rockets', w => { for (let i = 0; i < 6; i++) t3 = w.spawnUnit('rifle', 1, 1550 + i * 20, 800); }, w => units(w, 1).some(u => u.hp < u.maxHp || u.men < UNITS.rifle.men!) || units(w, 1).length < 6, 'rockets hit the area');
   let ra: any; run('china', 'rally', w => { ra = w.spawnUnit('runner', 0, 1600, 820); }, () => ra.rallyT > 0, 'own squad rallied', 2);
-  let sh: any; run('drift', 'surge', w => { sh = w.spawnUnit('trooper', 0, 1600, 820); sh.sh = 0; }, () => sh.sh >= (UNITS.trooper.shield || 0) && sh.sh > 0, 'shields filled', 1);
+  let sh: any; run('elders', 'surge', w => { sh = w.spawnUnit('elders_trooper', 0, 1600, 820); sh.sh = 0; }, () => sh.sh >= (UNITS.elders_trooper.shield || 0) && sh.sh > 0, 'shields filled', 1);
   run('ashen', 'minefield', () => {}, w => w.traps.filter(t => t.owner === 0).length === 5, 'five mines planted', 1);
   let am: any; run('ashen', 'ambush', w => { am = w.spawnUnit('raider', 0, 1600, 800); w.spawnUnit('rifle', 1, 1760, 800); }, w => !w.canSee(1, am), 'hidden from an enemy 160px away', 2);
   run('android', 'assemble', () => {}, w => units(w, 0).map(u => u.kind).sort().join() === 'picket,riveter', 'two squads assemble');

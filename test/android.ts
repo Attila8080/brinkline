@@ -34,7 +34,7 @@ const all = Object.values(SIDES.android.trains).flat();
   const rest = SIDE_KEYS.filter(s => s !== 'android').flatMap(s => Object.values(SIDES[s].trains).flat());
   ok(all.length === 11 && !all.some(k => rest.includes(k)) && all.every(k => UNITS[k].android), '11 units, none shared with another side');
   for (const [f, list] of Object.entries(SIDES.android.trains)) for (const k of list) if (!UNITS[k] || UNITS[k].from !== f) ok(false, `${k} is trained at ${f}`);
-  ok(new Set(Object.values(UNITS).map(u => u.short)).size === Object.keys(UNITS).length, 'every unit has its own short name');
+  { const us = Object.values(UNITS).filter(u => !u.base || u.base === u.key); ok(new Set(us.map(u => u.short)).size === us.length, 'every unit has its own short name'); }
   const back = all.filter(k => UNITS[k].cls !== 'air' && !UNITS[k].unique);
   ok(back.length === 9 && back.every(k => MODELS[k].brk && existsSync(`art/${k}_broken.webp`) && existsSync(`art/${k}_top_broken.webp`)), 'every unit that comes back has pictures of its pieces, for both views');
   ok(['hq', 'outpost', 'pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'].every(b => MODELS['an_' + b]), 'every building has their own look');
@@ -81,7 +81,7 @@ const all = Object.values(SIDES.android.trains).flat();
 }
 
 { // an Elder gets no life out of them
-  const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['android', 'drift'], [undefined, 'elders']), p = calm(w.spawnUnit('picket', 0, 1000, 800)), t = calm(w.spawnUnit('trooper', 1, 1080, 800)); t.hp = 40; w.hurt(p, 50, t);
+  const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['android', 'elders']), p = calm(w.spawnUnit('picket', 0, 1000, 800)), t = calm(w.spawnUnit('elders_trooper', 1, 1080, 800)); t.hp = 40; w.hurt(p, 50, t);
   ok(t.hp === 40, 'the Elders cannot drain life from androids'); ok(!!SIDES.android.skill, 'their skill is named in the menu and the guide');
 }
 
@@ -125,7 +125,7 @@ const all = Object.values(SIDES.android.trains).flat();
 
 // ---------- same match twice ----------
 let fell = 0, back = 0; // over all the matches: in a single lost one the enemy may finish every one of them off
-for (const sides of (process.argv[2] === 'quick' ? [] : [['android', 'us'], ['china', 'android'], ['android', 'ashen'], ['drift', 'android'], ['android', 'android']]) as Side[][]) {
+for (const sides of (process.argv[2] === 'quick' ? [] : [['android', 'us'], ['china', 'android'], ['android', 'ashen'], ['veil', 'android'], ['android', 'android']]) as Side[][]) {
   const run = () => {
     const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 77, ['A', 'B'], [0, 1], sides), ais = [new AI(0, 'hard', 5), new AI(1, 'hard', 6)], pend: Cmd[] = [], seen = new Set<string>(), got: Record<string, number> = {}; let bad = 0;
     for (let t = 0; t < sec(60) * 12 && w.winTeam < 0; t++) {
