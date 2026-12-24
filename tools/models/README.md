@@ -26,3 +26,6 @@ strider). The hound has its own four-legged skeleton with the same poses as the 
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
 `ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
 coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.
+`an.js` holds every android unit (`render-game.html?u=an&n=picket`; names: picket, riveter, mender, cipher, roller, mule, anvil, relay, quiver, kite,
+paragon). Design only, not in the game yet, so `gen_jobs.py` does not know them. `pose('broken', t)` shows a unit in pieces (t 0) pulling itself
+together (t 1); named groups (head, torso, armL, track, wheel, launcher ...) stay in one piece. The mule and the paragon walk.
