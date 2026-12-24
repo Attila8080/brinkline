@@ -8,7 +8,8 @@ Parts in the team material (`C.MAG` in kit.js) come out pale grey, with a separa
 Re-render everything into `art/` and regenerate `src/models-data.ts`:
 
     cd tools/models && npm i --no-save three@0.170.0 playwright
-    node measure.cjs tank apc scout artillery warden gunship carrier rifle rocket engineer sniper hq barracks garage pad airpad turret outpost gen bunker mast crate cratep cratev > measure.json
+    node measure.cjs tank apc scout artillery warden gunship carrier rifle rocket engineer sniper hq barracks garage pad airpad turret outpost gen bunker mast crate cratep cratev \
+      pine-0 pine-1 pine-2 pine-3 oak-0 oak-1 oak-2 oak-3 dead-0 dead-1 bush-0 bush-1 bush-2 dry-0 dry-1 dry-2 cactus-0 cactus-1 cactus-2 rockA-0 rockA-1 rockB-0 rockB-1 greyA-0 greyA-1 greyB-0 greyB-1 > measure.json
     python3 gen_jobs.py && node run-game.cjs jobs-game.json && python3 assemble.py
     # one model only: node run-game.cjs jobs-game.json mast && python3 assemble.py (needs the other frames in outg/ too)
 

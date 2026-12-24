@@ -97,13 +97,13 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const gp = gr.textured ? terrainPattern(ctx, m.biome || 'desert', 'ground') : null;
   { // painted terrain at full resolution every frame, only the part of the map on screen
     const cc = [g.s2w(0, 0), g.s2w(w, 0), g.s2w(0, h), g.s2w(w, h)];
-    drawBeyond(ctx, m, gp, Math.min(...cc.map(c => c.x)), Math.min(...cc.map(c => c.y)), Math.max(...cc.map(c => c.x)), Math.max(...cc.map(c => c.y)));
+    SEEN = [Math.min(...cc.map(c => c.x)), Math.min(...cc.map(c => c.y)), Math.max(...cc.map(c => c.x)), Math.max(...cc.map(c => c.y))]; drawBeyond(ctx, m, gp, ...SEEN);
     const x0 = Math.max(0, Math.min(...cc.map(c => c.x)) - 4), y0 = Math.max(0, Math.min(...cc.map(c => c.y)) - 4);
     const x1 = Math.min(m.w, Math.max(...cc.map(c => c.x)) + 4), y1 = Math.min(m.h, Math.max(...cc.map(c => c.y)) + 4);
     if (gp && x1 > x0 && y1 > y0) { ctx.fillStyle = gp; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
   }
   ctx.drawImage(gr.cv, 0, 0, m.w, m.h);
-  drawWater(ctx, m, time, 0.35 + 0.65 * Math.min(1, DN.tint[1] / 255));
+  drawWater(ctx, m, time, 0.35 + 0.65 * Math.min(1, DN.tint[1] / 255), ...SEEN);
   // map edge
   ctx.strokeStyle = 'rgba(30,22,12,0.35)'; ctx.lineWidth = 6; ctx.strokeRect(-3, -3, m.w + 6, m.h + 6);
   // fog: enemy units and crates only where my team sees now; enemy buildings as they were when last seen
@@ -1311,6 +1311,7 @@ function heightCache(G: Grid): HCache {
 // ---- scenery that stands up (scenery.ts): cliffs, rocks, trees, clutter
 // ids of things that a cliff, rock covers this frame: already drawn behind it, and shown as a faint ghost on top
 const hidden = new Map<number, 'land' | 'rock'>();
+let SEEN: [number, number, number, number] = [0, 0, 0, 0]; // world box round the screen
 let SP: Space = { flat: () => {}, iso: () => {}, on: () => true, k: 1 };
 let SVIEW = { x: 0, y: 0, w: 1, h: 1 }; // the screen in sheet space (proj of world)
 function sceneryFrame(g: Game) {

@@ -234,7 +234,7 @@ export function waterOf(m: MapDef): Water | null {
     } return p; };
   const body = new Path2D();
   for (const s of ss) { if (s.rect) { const g = 8, r = s.rect; body.roundRect(r.x + g, r.y + g, r.w - g * 2, r.h - g * 2, 26); } else { body.moveTo(s.circ!.x + s.circ!.r - 8, s.circ!.y); body.arc(s.circ!.x, s.circ!.y, s.circ!.r - 8, 0, Math.PI * 2); } }
-  water = { cv, x: x0, y: y0, w: W * Q, h: H * Q, body, shore: [-3, -8, -13, -18].map(line) };
+  water = { cv, x: x0, y: y0, w: W * Q, h: H * Q, body, shore: [-3, -9, -15].map(line) };
   return water;
 }
 function glintTile() { // pale ripple lines, tileable
@@ -245,12 +245,12 @@ function glintTile() { // pale ripple lines, tileable
   return glints = cv;
 }
 const wpat = new WeakMap<Ctx, CanvasPattern>();
-/** the moving part: two layers of ripples sliding over each other and wavelets coming in to the shore. Ground transform. */
-export function drawWater(c: Ctx, m: MapDef, time: number, light: number) {
-  const w = waterOf(m); if (!w) return;
+/** the moving part: ripples sliding across and wavelets coming in to the shore. Ground transform. */
+export function drawWater(c: Ctx, m: MapDef, time: number, light: number, x0: number, y0: number, x1: number, y1: number) { // x0..y1 = the part of the map on screen
+  const w = waterOf(m); if (!w || w.x > x1 || w.y > y1 || w.x + w.w < x0 || w.y + w.h < y0) return;
   let p = wpat.get(c); if (!p) wpat.set(c, p = c.createPattern(glintTile(), 'repeat')!);
   c.fillStyle = p;
-  for (const [k, vx, vy, a] of [[0.75, 5, 2.2, 0.6], [0.5, -3.6, 3, 0.5]]) { p.setTransform(new DOMMatrix([k, 0, 0, k, time * vx, time * vy + Math.sin(time * 0.7 + k * 9) * 2])); c.globalAlpha = a * light; c.fill(w.body); }
+  for (const [k, vx, vy, a] of [[0.7, 4.4, 2.6, 0.8]]) { p.setTransform(new DOMMatrix([k, 0, 0, k, time * vx, time * vy + Math.sin(time * 0.7 + k * 9) * 2])); c.globalAlpha = a * light; c.fill(w.body); }
   c.strokeStyle = '#eef6ee'; c.lineCap = 'round'; const n = w.shore.length;
   w.shore.forEach((s, i) => { const f = (time * 0.32 + i / n) % 1; c.globalAlpha = (i ? 0.34 * Math.sin(f * Math.PI) ** 2 : 0.3) * light; c.lineWidth = i ? 1.6 : 2; c.stroke(s); });
   c.globalAlpha = 1; c.lineCap = 'butt';
