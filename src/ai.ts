@@ -24,13 +24,15 @@ const ORDER: Record<Side, string[]> = {
   us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
   china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
   ashen: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret', 'gen', 'garage', 'airpad'], // cheap troops from two Barracks, bomb cars from the Garage
+  drift: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'], // shielded squads first, hover tanks at Tier 2; power for them from the generator
 };
 // A side's own habits, on top of the level's profile.
 // taste = how keen it is on each unit (default 1). With one it also leans harder on counters, and never waits for power
 // it does not have. bulk = armies are counted in population, and an Ashen army of the same population is worth less, so
-// it gathers more before it attacks. tech = minutes earlier to Tier 2 (the Ashen need their explosives).
+// it gathers more before it attacks (a Drift one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
 const HABITS: Partial<Record<Side, { taste: Record<string, number>; bulk: number; tech: number }>> = {
   ashen: { taste: { coyote: 1.3, rattler: 2.6, raider: 1.1, tube: 1.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.4, tech: 1.5 },
+  drift: { taste: { hound: 0.9, trooper: 1.2, piercer: 1.1, binder: 0.6, skiff: 0.6, drifter: 1.5, manta: 1.1, needle: 0.9, strider: 1.5 }, bulk: 1, tech: 1 },
 };
 
 export class AI {
@@ -157,8 +159,10 @@ export class AI {
           for (const c of d.weak) wt -= enemyCls[c] * 0.05;
         }
         if (d.captures) wt = w.countUnits(this.me, k, true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
-        if (d.seats && !d.unique) wt = w.countUnits(this.me, k, true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
-        if ((k === 'scout' || k === 'runner') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
+        if (d.dome) wt = w.countUnits(this.me, k, true) < 2 && armyNow > 14 ? 2 : 0; // Aegis: one or two over an army worth covering
+        if (k === 'hound' && w.countUnits(this.me, k, true) >= 4) wt *= 0.3; // Hounds can't take masts or hurt vehicles
+        if (d.seats && d.seats > 1 && !d.unique) wt = w.countUnits(this.me, k, true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
+        if ((k === 'scout' || k === 'runner' || k === 'skiff') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
         if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
         if (d.hits && d.hits[0] === 'air') wt = enemies.some(e => e.kind === 'carrier') ? wt + 4 : enemyCls.air > 0 ? wt : 0; // Porcupine: only against aircraft it has seen
         if (d.ability.kind === 'trap' && w.countUnits(this.me, k, true) >= 2) wt = 0; // Riggers: two keep the traps topped up
@@ -175,7 +179,7 @@ export class AI {
     }
 
     // 5. army orders
-    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures);
+    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures || UNITS[u.kind].dome);
     this.powers(w, out, army, enemies, hq);
     this.apcs(w, out, mine, enemies, hq);
     if (this.prof.captures) this.engineers(w, out, mine, army, enemies);
@@ -270,7 +274,7 @@ export class AI {
   // APCs: pick up idle infantry at home, ride out with the army, let them out when a fight starts or out in the field
   apcs(w: World, out: Command[], mine: Ent[], enemies: Ent[], hq: Ent) {
     for (const apc of mine) {
-      const T = UNITS[apc.kind]; if (!T.seats || apc.stunT > 0) continue;
+      const T = UNITS[apc.kind]; if (!T.seats || T.seats < 2 || apc.stunT > 0) continue; // (a Skiff is used as a scout)
       const danger = enemies.some(e => dd(e, apc) < 330 * 330);
       if (apc.cargo.length && !T.fireOut && (danger || (apc.order.t === 'idle' && dd(apc, hq) > 900 * 900))) { out.push({ t: 'unload', ids: [apc.id] }); continue; }
       const seats = T.seats - apc.cargo.length;
@@ -331,7 +335,7 @@ export class AI {
       if (!u || !t || w.isAlly(this.me, t.owner) || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
     }
     const busy = new Set(this.task.values());
-    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle');
+    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && u.kind !== 'hound' && !UNITS[u.kind].dome);
     for (const t of want) {
       if (busy.has(t.id) || !idle.length) continue;
       idle.sort((a, b) => dd(a, t) - dd(b, t));

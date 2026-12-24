@@ -2,8 +2,8 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB } from './data';
-import { MapDef, Grid } from './map';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
+import { MapDef, Grid, Gait } from './map';
 
 export type Command =
   | { t: 'move'; ids: number[]; x: number; y: number }
@@ -50,6 +50,7 @@ export interface Ent {
   spot: number; // hidden things: which enemy teams have found it (one bit each), see updateSpots
   rig: number; // supply crate: player who rigged it (-1 = an honest crate)
   spent: boolean; // Rattler: already gone off
+  sh: number; shT: number; // shield left (an Aegis: its dome's), and the tick it was last worn down (SHIELD, DOME)
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
@@ -89,6 +90,7 @@ export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towe
 export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
     | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd' | 'bunker' | 'garrison'
+    | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' // the Drift. dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
     | 'trap' | 'fuse'; // trap, kind: set, mast, crate (rigged), close (no room: too near another), sprung, defused
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string; id?: number;
 }
@@ -131,6 +133,8 @@ export function sightOf(e: Ent): number {
   return 0;
 }
 
+// how a ground unit gets about (Grid)
+export const gaitOf = (d: UnitDef): Gait => (d.hover ? 'hover' : d.cls === 'inf');
 const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
 export interface Spell { kind: WeatherKind; start: number; end: number }
@@ -158,6 +162,7 @@ export class World {
   traps: Trap[] = []; // oldest first
   trapId = 1;
   fuses: Fuse[] = [];
+  domes: Ent[] = []; // Aegis units on the map, refreshed every tick
   sneaky = false; // is anyone playing a side with hidden units? (skips the checks otherwise)
   // fog of war, per team: what is seen now and what has ever been seen (SIGHT.cell grid). Derived from positions,
   // so it is the same on every client; used to aim powers and by the AI. The haze on screen draws from it too.
@@ -201,7 +206,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -212,7 +217,7 @@ export class World {
     const d = UNITS[kind];
     const p = d.cls === 'air' ? { x, y } : this.grid.nearestOpen(x, y);
     const e = this.newEnt('unit', kind, owner, p.x, p.y, d.hp, d.radius);
-    e.men = d.men || 1;
+    e.men = d.men || 1; e.sh = d.shield || 0;
     e.fx = this.map.w / 2 > x ? 1 : -1;
     return e;
   }
@@ -262,7 +267,7 @@ export class World {
         const spots = this.formation(us, c.x, c.y);
         us.forEach((u, i) => {
           u.order = { t: c.t, x: spots[i].x, y: spots[i].y, target: 0 };
-          u.path = UNITS[u.kind].cls === 'air' ? [spots[i]] : this.grid.findPath(u.x, u.y, spots[i].x, spots[i].y, UNITS[u.kind].cls === 'inf');
+          u.path = UNITS[u.kind].cls === 'air' ? [spots[i]] : this.grid.findPath(u.x, u.y, spots[i].x, spots[i].y, gaitOf(UNITS[u.kind]));
         });
         break;
       }
@@ -277,7 +282,7 @@ export class World {
             this.leaveBunker(u, false);
           }
           if (this.canHit(UNITS[u.kind], t)) { u.order = { t: 'attack', x: t.x, y: t.y, target: t.id }; u.path = []; u.repath = 0; }
-          else { u.order = { t: 'amove', x: t.x, y: t.y, target: 0 }; u.path = UNITS[u.kind].cls === 'air' ? [{ x: t.x, y: t.y }] : this.grid.findPath(u.x, u.y, t.x, t.y, UNITS[u.kind].cls === 'inf'); } // e.g. a sniper sent at a tank: go there, shoot infantry
+          else { u.order = { t: 'amove', x: t.x, y: t.y, target: 0 }; u.path = UNITS[u.kind].cls === 'air' ? [{ x: t.x, y: t.y }] : this.grid.findPath(u.x, u.y, t.x, t.y, gaitOf(UNITS[u.kind])); } // e.g. a sniper sent at a tank: go there, shoot infantry
         }
         break;
       }
@@ -436,7 +441,7 @@ export class World {
       const cx = (i % cols) - (cols - 1) / 2, cy = Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2;
       const p = { x: x + cx * sp, y: y + cy * sp };
       const air = UNITS[us[i].kind].cls === 'air';
-      out.push(air ? p : this.grid.nearestOpen(p.x, p.y));
+      out.push(air ? p : this.grid.nearestOpen(p.x, p.y, UNITS[us[i].kind].hover ? 'hover' : false));
     }
     return out;
   }
@@ -499,6 +504,8 @@ export class World {
     const a = d.ability;
     if (a.kind === 'unload') { this.unload(u); u.moveT = 0; return; }
     if (a.kind === 'trap') { this.setTrap(u, false); return; }
+    if (this.driftAbility(u, d)) { u.abilCd = sec(a.cd); this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind }); return; }
+    if (a.kind === 'recharge' || a.kind === 'blink' || a.kind === 'sweep' || a.kind === 'shield') return; // nothing to use it on: not wasted
     if (a.kind === 'detonate') { this.splash(u, u.x, u.y, d.aoe!, d.dmg, false); u.spent = true; u.hp = 0; return; }
     if (a.kind === 'aimed') { // only with an enemy it can hit in range, so the cooldown is not wasted
       if (!this.acquire(u.x, u.y, u.owner, d.range, d)) return;
@@ -530,6 +537,84 @@ export class World {
     this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind });
   }
 
+  // the Drift's special moves that act at once; false = not one of them, or nothing to use it on
+  driftAbility(u: Ent, d: UnitDef): boolean {
+    const full = (e: Ent) => UNITS[e.kind].shield || 0;
+    switch (d.ability.kind) {
+      case 'shield': if (u.sh >= full(u)) return false; u.sh = full(u); return true;
+      case 'recharge': { // the ally in reach with the most shield missing; with none, patch up the nearest hurt one
+        let best: Ent | null = null, most = 0;
+        for (const e of this.ents.values()) if (e.type === 'unit' && e.owner === u.owner && e !== u && dist2(u, e) <= DRIFT.recharge * DRIFT.recharge && full(e) - e.sh > most) { most = full(e) - e.sh; best = e; }
+        if (best) best.sh = full(best);
+        else {
+          let bd = DRIFT.recharge * DRIFT.recharge;
+          for (const e of this.ents.values()) if ((e.type === 'unit' || e.type === 'bld') && e.owner === u.owner && e.built && e.hp < this.hpCap(e) && dist2(u, e) < bd) { bd = dist2(u, e); best = e; }
+          if (!best) return false;
+          best.hp = Math.min(this.hpCap(best), best.hp + 160);
+        }
+        this.events.push({ t: 'heal', owner: u.owner, x: best.x, y: best.y });
+        return true;
+      }
+      case 'blink': { // jumps the way it is going (or facing), as far as there is ground to land on
+        const wp = u.order.t !== 'idle' && u.path.length ? u.path[0] : null, dx = wp ? wp.x - u.x : u.fx, dy = wp ? wp.y - u.y : u.fy, l = Math.sqrt(dx * dx + dy * dy);
+        if (l < 0.001) return false;
+        for (let r = wp ? Math.min(DRIFT.blink, Math.max(l, 60)) : DRIFT.blink; r >= 60; r -= 15) {
+          const x = u.x + dx / l * r, y = u.y + dy / l * r;
+          if (this.grid.isBlockedAt(x, y, 'hover') || this.grid.levelAt(x, y) !== this.grid.levelAt(u.x, u.y)) continue;
+          if ([...this.ents.values()].some(e => e.type === 'bld' && dist2(e, { x, y }) < (e.radius + u.radius) * (e.radius + u.radius))) continue;
+          this.events.push({ t: 'blink', owner: u.owner, x: u.x, y: u.y, x2: x, y2: y });
+          u.x = x; u.y = y; u.repath = 0;
+          if (u.order.t === 'move' || u.order.t === 'amove') u.path = this.grid.findPath(x, y, u.order.x, u.order.y, 'hover'); else { u.path = []; if (u.order.t === 'idle') { u.anchorX = x; u.anchorY = y; } }
+          return true;
+        }
+        return false;
+      }
+      case 'sweep': { // the beam runs along the ground from its feet through the nearest enemy: everything on the strip is hit
+        const t = this.acquire(u.x, u.y, u.owner, d.range, d); if (!t) return false;
+        const W = DRIFT.sweep, l = Math.sqrt(dist2(u, t)) || 1, dx = (t.x - u.x) / l, dy = (t.y - u.y) / l;
+        u.fx = dx; u.fy = dy;
+        this.events.push({ t: 'sweep', owner: u.owner, x: u.x, y: u.y, x2: u.x + dx * W.len, y2: u.y + dy * W.len });
+        for (const e of this.ents.values()) {
+          if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(u.owner, e.owner) || e.hp <= 0) continue;
+          const rx = e.x - u.x, ry = e.y - u.y, along = rx * dx + ry * dy, off = rx * dy - ry * dx, h = W.half + e.radius;
+          if (along > 0 && along <= W.len + e.radius && off <= h && off >= -h) this.hurt(e, this.damageFrom(u, e) * W.mul, u, u.owner, true);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+  // shields: come back once left alone. Collects the domes for this tick.
+  shieldStep(units: Ent[]) {
+    this.domes = [];
+    for (const u of units) {
+      const d = UNITS[u.kind]; if (!d.shield || u.hp <= 0) continue;
+      const R = d.dome ? DOME : SHIELD;
+      if (u.sh < d.shield && this.tick - u.shT > R.delay) u.sh = Math.min(d.shield, u.sh + d.shield * R.rate / TICK_HZ);
+      if (d.dome) this.domes.push(u);
+    }
+  }
+  // what is left of a hit on unit t after the dome over it and its own shield
+  soak(t: Ent, dmg: number, by: Ent | null, blast: boolean): number {
+    const d = UNITS[t.kind], k = blast ? SHIELD.blast : 1;
+    if (!d.dome) for (const g of this.domes) { // two domes: the older one takes it
+      const r = UNITS[g.kind].dome!;
+      if (g.hp <= 0 || g.sh <= 0 || !this.isAlly(g.owner, t.owner) || dist2(g, t) > r * r || (by && dist2(g, by) <= r * r)) continue;
+      const m = g.buffT > 0 ? DOME.brace : 1, a = Math.min(g.sh / m, dmg);
+      g.sh = Math.max(0, g.sh - a * m); g.shT = this.tick; dmg -= a;
+      this.events.push({ t: g.sh > 0 ? 'dome' : 'shieldDown', owner: g.owner, x: t.x, y: t.y, x2: g.x, y2: g.y, id: g.id, kind: 'aegis' });
+      if (dmg <= 0) return 0;
+    }
+    if (d.shield && !d.dome) {
+      t.shT = this.tick;
+      if (t.sh > 0) {
+        const a = Math.min(t.sh / k, dmg); t.sh = Math.max(0, t.sh - a * k); dmg -= a;
+        if (t.sh <= 0.001) { t.sh = 0; this.events.push({ t: 'shieldDown', owner: t.owner, x: t.x, y: t.y, id: t.id, kind: t.kind }); }
+      }
+    }
+    return dmg;
+  }
+
   // ---------- combat helpers ----------
   canHit(attacker: UnitDef | null, t: Ent) {
     if (attacker && attacker.hits) return t.type === 'unit' && attacker.hits.includes(UNITS[t.kind].cls);
@@ -542,7 +627,7 @@ export class World {
     let dmg = d.dmg * (1 + u.vet * this.rankBonus(u.owner));
     if (d.men && u.men < d.men) dmg = dmg * u.men / d.men; // fewer soldiers, fewer guns
     if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
-    if (u.buffT > 0 && d.ability.kind === 'aimed') dmg *= SNIPER.aimedMul;
+    if (u.buffT > 0 && d.ability.kind === 'aimed') dmg *= d.ability.mul ?? SNIPER.aimedMul;
     if (t.type === 'unit') {
       const tc: Cls = UNITS[t.kind].cls;
       if (d.bonus && d.bonus[t.kind]) dmg *= d.bonus[t.kind];
@@ -562,12 +647,14 @@ export class World {
   hiRange(a: Ent, t: Ent) { return this.higher(a, t) ? HEIGHT.range : 1; }
   upHigh(e: Ent) { return !!this.grid.hgt && this.levelOf(e) > 0; }
 
-  hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1) {
+  hurt(t: Ent, dmg: number, by: Ent | null, byOwner = by ? by.owner : -1, blast = false) {
     if (t.type === 'unit' && t.vet > 0) dmg = dmg / (1 + t.vet * this.rankBonus(t.owner)); // rank armour
-    if (t.stunT > 0) dmg *= CAPTURE.stunDmgMul; // stunned: vulnerable
+    if (t.stunT > 0 && t.type === 'unit' && UNITS[t.kind].captures) dmg *= CAPTURE.stunDmgMul; // stunned: vulnerable
     if (t.gar) dmg /= t.garArm; // in a bunker: +100% armour
     if (t.hp <= 0) return;
-    const dealt = Math.min(dmg, t.hp);
+    const hit = dmg;
+    if (t.type === 'unit' && (UNITS[t.kind].shield || this.domes.length)) dmg = this.soak(t, dmg, by, blast);
+    const dealt = Math.min(hit, t.hp + (hit - dmg)); // damage soaked up by a shield counts as dealt
     t.hp -= dmg;
     this.squadLoss(t);
     t.hitT = this.tick;
@@ -596,7 +683,7 @@ export class World {
       if (dist2(e, { x, y }) <= rr * rr) {
         let d = dmg;
         if (src.type === 'unit') { d = this.damageFrom(src, e) * (dmg / UNITS[src.kind].dmg); }
-        this.hurt(e, d, src);
+        this.hurt(e, d, src, src.owner, true);
       }
     }
   }
@@ -625,6 +712,10 @@ export class World {
     this.events.push({ t: 'shot', owner: u.owner, x: u.x, y: u.y, x2: t.x, y2: t.y, cls: aimed ? 'aimed' : d.cls, kind: u.kind });
     if (d.aoe && !(t.type === 'unit' && UNITS[t.kind].cls === 'air')) this.splash(u, t.x, t.y, d.aoe, d.dmg, false);
     else this.hurt(t, this.damageFrom(u, t), u);
+    if (u.buffT > 0 && d.ability.kind === 'overload' && t.type === 'unit' && UNITS[t.kind].cls === 'veh') { // the charged hit stops a vehicle dead
+      u.buffT = 0;
+      if (t.hp > 0) { t.stunT = Math.max(t.stunT, UNITS[t.kind].unique ? DRIFT.overloadBig : DRIFT.overload); this.events.push({ t: 'jam', owner: t.owner, x: t.x, y: t.y, id: t.id, x2: t.stunT }); }
+    }
     if (d.once) { u.spent = true; u.hp = 0; u.lastBy = -1; } // used up
     if (d.ability.kind === 'aimed') { if (aimed) u.buffT = 0; u.revealT = SNIPER.revealTime; } // a shot gives a sniper away
   }
@@ -637,7 +728,7 @@ export class World {
     u.fx = dx / d; u.fy = dy / d;
     const nx = d <= speed ? tx : u.x + (dx / d) * speed, ny = d <= speed ? ty : u.y + (dy / d) * speed;
     if (this.grid.hgt && u.type === 'unit' && UNITS[u.kind].cls !== 'air') { // high ground: never walk up or off a cliff, slide along it
-      const inf = UNITS[u.kind].cls === 'inf';
+      const inf = gaitOf(UNITS[u.kind]);
       if (!this.grid.canMove(u.x, u.y, nx, ny, inf)) {
         if (this.grid.canMove(u.x, u.y, nx, u.y, inf)) u.x = nx; else if (this.grid.canMove(u.x, u.y, u.x, ny, inf)) u.y = ny;
         return d <= speed;
@@ -657,7 +748,7 @@ export class World {
   }
 
   chase(u: Ent, t: Ent, speed: number, air: boolean) {
-    const inf = UNITS[u.kind].cls === 'inf';
+    const inf = gaitOf(UNITS[u.kind]);
     if (air || this.grid.lineClear(u.x, u.y, t.x, t.y, inf)) { u.path = []; this.stepToward(u, t.x, t.y, speed); return; }
     if (u.repath <= 0 || !u.path.length) { u.path = this.grid.findPath(u.x, u.y, t.x, t.y, inf); u.repath = 20; }
     u.repath--;
@@ -720,6 +811,7 @@ export class World {
   }
   unload(apc: Ent) {
     if (!apc.cargo.length) return;
+    if (UNITS[apc.kind].hover) { const p = this.grid.nearestOpen(apc.x, apc.y); if (dist2(p, apc) > 100 * 100) return; } // out over water: nowhere to step off
     const ps = apc.cargo; apc.cargo = [];
     this.dropOff(apc, ps);
     this.events.push({ t: 'unload', owner: apc.owner, x: apc.x, y: apc.y, x2: ps.length });
@@ -874,6 +966,7 @@ export class World {
       else if (e.type === 'tower') towers.push(e); else if (e.type === 'crate') crates.push(e);
     }
 
+    if (units.length) this.shieldStep(units);
     // economy, once per second
     if (this.tick % TICK_HZ === 0) this.economy(towers);
 
@@ -937,7 +1030,7 @@ export class World {
           if (b.lvl >= 3) { u.vet = FACTORY.vetRank; u.kills = RULES.vetKills[FACTORY.vetRank - 1]; }
                     const spot = this.formation([u], base.rallyX, base.rallyY)[0];
           u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
-          u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y, ud.cls === 'inf');
+          u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y, gaitOf(ud));
           this.events.push({ t: 'ready', owner: b.owner, x: u.x, y: u.y, kind });
         }
       }
@@ -1035,12 +1128,12 @@ export class World {
         } else {
           // idle: chase only within a leash of where it was told to stand
           if (dist2(u, { x: u.anchorX, y: u.anchorY }) < 220 * 220) this.chase(u, tgt, speed, air);
-          else { u.path = this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, d.cls === 'inf'); u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 }; }
+          else { u.path = this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, gaitOf(d)); u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 }; }
         }
       } else if (u.order.t === 'move' || u.order.t === 'amove') {
         if (this.followPath(u, speed)) { u.order = { t: 'idle', x: u.x, y: u.y, target: 0 }; u.anchorX = u.x; u.anchorY = u.y; }
       } else if (u.order.t === 'idle' && dist2(u, { x: u.anchorX, y: u.anchorY }) > 40 * 40 && !u.path.length) {
-        u.path = air ? [{ x: u.anchorX, y: u.anchorY }] : this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, d.cls === 'inf');
+        u.path = air ? [{ x: u.anchorX, y: u.anchorY }] : this.grid.findPath(u.x, u.y, u.anchorX, u.anchorY, gaitOf(d));
         u.order = { t: 'move', x: u.anchorX, y: u.anchorY, target: 0 };
       }
     }
@@ -1220,7 +1313,7 @@ export class World {
   nudge(u: Ent, dx: number, dy: number, air: boolean) {
     const nx = u.x + dx, ny = u.y + dy;
     if (air) { u.x = Math.max(0, Math.min(this.map.w, nx)); u.y = Math.max(0, Math.min(this.map.h, ny)); return; }
-    const inf = u.type === 'unit' && UNITS[u.kind].cls === 'inf';
+    const inf = u.type === 'unit' && gaitOf(UNITS[u.kind]);
     if (this.grid.canMove(u.x, u.y, nx, u.y, inf)) u.x = nx;
     if (this.grid.canMove(u.x, u.y, u.x, ny, inf)) u.y = ny;
   }
@@ -1391,7 +1484,7 @@ export class World {
       for (const e of this.ents.values()) {
         if ((e.type !== 'unit' && e.type !== 'bld') || e.hp <= 0 || (e.type === 'unit' && UNITS[e.kind].cls === 'air')) continue;
         const rr = B.r + e.radius;
-        if (dist2(e, f) <= rr * rr) this.hurt(e, B.dmg * (this.crowded(e) ? BOMB.crowd : 1), null, this.isEnemy(f.owner, e.owner) ? f.owner : -1);
+        if (dist2(e, f) <= rr * rr) this.hurt(e, B.dmg * (this.crowded(e) ? BOMB.crowd : 1), null, this.isEnemy(f.owner, e.owner) ? f.owner : -1, true);
       }
     }
     if (this.fuses.length) this.fuses = this.fuses.filter(f => this.tick < f.at);
@@ -1448,7 +1541,7 @@ export class World {
     for (const e of this.ents.values()) {
       if (e.type !== 'unit' || !this.isEnemy(owner, e.owner) || e.hp <= 0 || UNITS[e.kind].cls === 'air') continue;
       const rr = r + e.radius;
-      if (dist2(e, { x, y }) <= rr * rr) this.hurt(e, TRAP.dmg * (this.crowded(e) ? BOMB.crowd : 1), null, owner);
+      if (dist2(e, { x, y }) <= rr * rr) this.hurt(e, TRAP.dmg * (this.crowded(e) ? BOMB.crowd : 1), null, owner, true);
     }
   }
   // an explosion of `owner` clears enemy traps lying under it
@@ -1546,7 +1639,7 @@ export class World {
       if ((e.type !== 'unit' && e.type !== 'bld') || !this.isEnemy(owner, e.owner) || e.hp <= 0) continue;
       if (e.type === 'unit' && UNITS[e.kind].cls === 'air') continue;
       const rr = r + e.radius;
-      if (dist2(e, { x, y }) <= rr * rr) this.hurt(e, dmg, null, owner);
+      if (dist2(e, { x, y }) <= rr * rr) this.hurt(e, dmg, null, owner, true);
     }
   }
 
@@ -1609,8 +1702,8 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig);
-      for (const p of e.cargo) { mix(p.id); mix(p.hp); }
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig); mix(e.sh);
+      for (const p of e.cargo) { mix(p.id); mix(p.hp); mix(p.sh); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }
     for (const z of this.zones) { mix(z.id); mix(z.x); mix(z.y); mix(z.n); }

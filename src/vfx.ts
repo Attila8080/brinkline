@@ -42,9 +42,13 @@ function add(p: Partial<P> & { k: PK; x: number; y: number; life: number }) {
   parts.push({ vx: 0, vy: 0, t: 0, size: 4, grow: 0, rot: 0, col: '#fff', x2: 0, y2: 0, h: 0, ...p });
 }
 // how each unit's fire looks: big shells, rockets with a smoke trail, or rounds lobbed high
-const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet', 'hauler', 'drumfire']);
+const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet', 'hauler', 'drumfire', 'drifter', 'needle', 'strider']);
 const ROCKETS = new Set(['rocket', 'gunship', 'lance', 'porcupine', 'hornet', 'tube']);
 const LOBBED: Record<string, { life: number; size: number; n?: number }> = { artillery: { life: 0.55, size: 4 }, mortar: { life: 0.55, size: 3 }, comet: { life: 0.7, size: 3, n: 6 }, drumfire: { life: 0.7, size: 4, n: 5 } };
+// the Drift shoot light: bolts from the small ones, one long beam from the big ones (size)
+const BOLTS: Record<string, number> = { trooper: 1, skiff: 1, manta: 1.3, piercer: 1.7, drifter: 2.2 };
+const BEAMS: Record<string, number> = { needle: 1.6, strider: 2 };
+const TEAL = '#5ff0dc', DOME_R = UNITS.aegis.dome!;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------- wrecks and blood (on screen only; fade out, never stamped for good) ----------
@@ -485,6 +489,21 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         for (let i = 0; i < 3; i++) addHigh({ k: 'missile', x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), l0: 50, x2: e.x2! + rnd(-16, 16), y2: e.y2! + rnd(-16, 16), l1: 2, life: 0.3, size: 0.6, boom: i ? 12 : 18, t: -i * 0.09 });
         continue;
       }
+      if (e.kind === 'hound') { // a bite: no gun, no muzzle
+        for (let i = 0; i < 4; i++) add({ k: 'dust', x: e.x2! + rnd(-5, 5), y: e.y2! + rnd(-5, 5), vx: rnd(-30, 30), vy: rnd(-30, 30), life: 0.4, size: 2, grow: 8, col: '200,168,120' });
+        const tgt = nearestEnt(w, e.x2!, e.y2!); if (tgt) visOf(tgt).flash = 1;
+        continue;
+      }
+      if (BOLTS[e.kind!] || BEAMS[e.kind!]) {
+        const tgt = nearestEnt(w, e.x2!, e.y2!), l1 = tgt ? liftGuess(tgt) : 6, l0 = src ? liftGuess(src) + (e.kind === 'strider' ? 26 : 4) : 10, sz = BOLTS[e.kind!] || BEAMS[e.kind!], full = e.cls === 'aimed' ? 1.6 : 1;
+        if (BEAMS[e.kind!]) addHigh({ k: 'beam', x: mx, y: my, l0, x2: e.x2!, y2: e.y2!, l1, life: 0.35 * full, size: sz * full, col: TEAL });
+        else for (let i = 0; i < (UNITS[e.kind!].men || (sz > 2 ? 1 : 2)); i++) addHigh({ k: 'bolt', x: mx + rnd(-5, 5), y: my + rnd(-5, 5), l0, x2: e.x2! + rnd(-5, 5), y2: e.y2! + rnd(-5, 5), l1, life: Math.min(0.2, 0.08 + d / 2600), size: sz, t: -i * 0.07, col: TEAL });
+        for (let i = 0; i < 3 + sz * 3; i++) add({ k: 'spark', x: e.x2!, y: e.y2!, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.12, 0.3), size: 1.5, col: i % 2 ? '#d8fff8' : TEAL, t: -0.08 });
+        if (sz >= 1.6) { add({ k: 'ring', x: e.x2!, y: e.y2!, life: 0.35, size: 4, grow: 14 + sz * 10, col: 'rgba(95,240,220,0.8)', t: -0.08 }); if (BEAMS[e.kind!]) { hit(e.x2!, e.y2!, 14, 0.08, l1 * 0.6); stamp(c => scorch(c, e.x2!, e.y2!, 10)); } }
+        add({ k: 'flash', x: mx, y: my, life: 0.07, size: 7 + sz * 4, rot: ang });
+        if (tgt) visOf(tgt).flash = 1;
+        continue;
+      }
       const heavy = HEAVY.has(e.kind!) || e.cls === 'bld', rk = ROCKETS.has(e.kind!), lob = LOBBED[e.kind!];
       if (e.cls === 'laser') { // mast laser: a thick pulsing beam from the mast head, a burning spot where it lands
         const lv = e.prev || 1, tw = towerAt(w, e.x, e.y), tgt = nearestEnt(w, e.x2!, e.y2!);
@@ -582,6 +601,26 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x + rnd(-12, 12), y: e.y + rnd(-12, 12), vy: -40, life: 0.6, size: 2, col: '#9dffc0' });
     } else if (e.t === 'ability') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.45, size: 14, grow: 70, col: '#ffffff' });
+    } else if (e.t === 'dome') { // a shot soaked up by an Aegis: a ripple where it would have hit, and the dome flares
+      add({ k: 'ring', x: e.x, y: e.y, life: 0.3, size: 6, grow: 26, col: 'rgba(95,240,220,0.8)' });
+      const g = e.id !== undefined ? w.get(e.id) : undefined; if (g) visOf(g).flash = 1;
+    } else if (e.t === 'shieldDown') { // the shield is gone: it breaks up in splinters
+      const big = e.kind === 'aegis', cx = big ? e.x2 ?? e.x : e.x, cy = big ? e.y2 ?? e.y : e.y, R = big ? DOME_R : 16;
+      add({ k: 'ring', x: cx, y: cy, life: 0.4, size: R * 0.8, grow: R * 0.6, col: 'rgba(160,255,240,0.95)' });
+      for (let i = 0; i < (big ? 36 : 9); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(30, 110); add({ k: 'spark', x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.3, 0.6), size: 2.2, col: i % 2 ? '#d8fff8' : TEAL }); }
+    } else if (e.t === 'blink') { // gone here, there a moment later, with a streak between
+      for (const [bx, by, t] of [[e.x, e.y, 0], [e.x2!, e.y2!, -0.08]]) { add({ k: 'ring', x: bx, y: by, life: 0.45, size: 8, grow: 44, col: TEAL, t }); for (let i = 0; i < 10; i++) add({ k: 'spark', x: bx, y: by, vx: rnd(-90, 90), vy: rnd(-90, 90), life: rnd(0.25, 0.5), size: 2, col: '#d8fff8', t }); }
+      addHigh({ k: 'bolt', x: e.x, y: e.y, l0: 10, x2: e.x2!, y2: e.y2!, l1: 10, life: 0.25, size: 5, col: TEAL });
+    } else if (e.t === 'sweep') { // the Strider's beam walks out along the ground
+      for (let i = 0; i < 9; i++) {
+        const k = (i + 1) / 9, x = e.x + (e.x2! - e.x) * k, y = e.y + (e.y2! - e.y) * k;
+        addHigh({ k: 'beam', x: e.x, y: e.y, l0: 44, x2: x, y2: y, l1: 2, life: 0.16, size: 2.4, col: TEAL, t: -i * 0.06 });
+        hit(x + rnd(-10, 10), y + rnd(-10, 10), 16, i * 0.06, 0); add({ k: 'smoke', x, y, vy: -12, life: 1.2, size: 5, grow: 18, col: '70,65,60', t: -i * 0.06 });
+        stamp(c => scorch(c, x + rnd(-8, 8), y + rnd(-8, 8), 18));
+      }
+    } else if (e.t === 'jam') { // an Overload hit: the vehicle's electrics are out
+      add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 10, grow: 40, col: TEAL });
+      for (let i = 0; i < 14; i++) add({ k: 'spark', x: e.x + rnd(-14, 14), y: e.y + rnd(-14, 14), vx: rnd(-50, 50), vy: rnd(-70, 20), life: rnd(0.3, 0.9), size: 2, col: i % 2 ? '#ffffff' : TEAL, t: -rnd(0, 0.5) });
     } else if (e.t === 'trap') {
       if (e.kind === 'defused') { add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 8, grow: 46, col: '#9dffc0' }); for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-70, 70), vy: rnd(-70, 70), life: 0.4, size: 2, col: '#ffe066' }); }
       else if (e.kind === 'sprung') for (let i = 0; i < 14; i++) add({ k: 'dust', x: e.x, y: e.y, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.8, 1.4), size: 6, grow: 26, col: '180,150,108' });
@@ -874,23 +913,25 @@ export function drawHigh(c: CanvasRenderingContext2D, dt: number, P: Scr, z: num
         break;
       }
       case 'beam': {
-        const A = P(p.x, p.y, p.l0), B = P(p.x2, p.y2, p.l1), lv = p.size;
+        const A = P(p.x, p.y, p.l0), B = P(p.x2, p.y2, p.l1), lv = p.size, teal = p.col === TEAL, halo = teal ? tealGlow() : redGlow();
         const on = (k < 0.12 ? k / 0.12 : 1 - (k - 0.12) / 0.88) * (0.8 + 0.2 * Math.sin(p.t * 90));
         c.globalCompositeOperation = 'lighter';
-        c.globalAlpha = 0.35 * on; c.strokeStyle = '#ff2a1a'; c.lineWidth = (8 + lv * 5) * z; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke();
-        c.globalAlpha = 0.85 * on; c.strokeStyle = '#ff4a30'; c.lineWidth = (3 + lv * 1.6) * z; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke();
+        c.globalAlpha = 0.35 * on; c.strokeStyle = teal ? '#1fa898' : '#ff2a1a'; c.lineWidth = (8 + lv * 5) * z; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke();
+        c.globalAlpha = 0.85 * on; c.strokeStyle = teal ? TEAL : '#ff4a30'; c.lineWidth = (3 + lv * 1.6) * z; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke();
         c.globalAlpha = on; c.strokeStyle = '#fff2e8'; c.lineWidth = (1.2 + lv * 0.6) * z; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke();
         // charge glow at the emitter, burning spot at the target
-        let s = (14 + lv * 6) * z * (0.8 + on * 0.4); c.globalAlpha = on; c.drawImage(redGlow(), A.x - s, A.y - s, s * 2, s * 2);
-        s = (16 + lv * 7) * z; c.drawImage(redGlow(), B.x - s, B.y - s, s * 2, s * 2); c.drawImage(G, B.x - s * 0.5, B.y - s * 0.5, s, s);
+        let s = (14 + lv * 6) * z * (0.8 + on * 0.4); c.globalAlpha = on; c.drawImage(halo, A.x - s, A.y - s, s * 2, s * 2);
+        s = (16 + lv * 7) * z; c.drawImage(halo, B.x - s, B.y - s, s * 2, s * 2); c.drawImage(G, B.x - s * 0.5, B.y - s * 0.5, s, s);
         c.globalCompositeOperation = 'source-over';
         break;
       }
       case 'bolt': { // drone shot: a short pale-blue streak
         const kk = Math.min(1, k * 1.3), A = P(p.x, p.y, p.l0), B = P(p.x2, p.y2, p.l1);
         const hx = A.x + (B.x - A.x) * kk, hy = A.y + (B.y - A.y) * kk, tx = A.x + (B.x - A.x) * Math.max(0, kk - 0.4), ty = A.y + (B.y - A.y) * Math.max(0, kk - 0.4);
-        c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9 * (1 - k * 0.5); c.strokeStyle = '#9fdcff'; c.lineWidth = 2.2 * z;
-        c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke(); c.globalCompositeOperation = 'source-over';
+        c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9 * (1 - k * 0.5); c.strokeStyle = p.col === '#fff' ? '#9fdcff' : p.col; c.lineWidth = 2.2 * p.size * z;
+        c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke();
+        if (p.col !== '#fff') { c.strokeStyle = '#effffc'; c.lineWidth = 0.9 * p.size * z; c.stroke(); } // hot core
+        c.globalCompositeOperation = 'source-over';
         break;
       }
       case 'shock': { // flat ring racing out over the ground
@@ -926,20 +967,23 @@ export function drawHighLights(c: CanvasRenderingContext2D, P: Scr, z: number, a
     if (p.k === 'missile' && !p.done) { const m = mPos(p, k), H = P(m.x, m.y, m.l), s = 22 * p.size * z; c.globalAlpha = a; c.drawImage(G, H.x - s, H.y - s, s * 2, s * 2); }
     else if (p.k === 'beam') {
       const A = P(p.x, p.y, p.l0), B = P(p.x2, p.y2, p.l1), on = k < 0.12 ? k / 0.12 : 1 - (k - 0.12) / 0.88;
-      c.globalAlpha = a * on; c.strokeStyle = '#ff5a40'; c.lineWidth = (3 + p.size * 1.6) * z; c.lineCap = 'round'; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke(); c.lineCap = 'butt';
-      const s = (30 + p.size * 10) * z; c.drawImage(redGlow(), B.x - s, B.y - s, s * 2, s * 2);
+      c.globalAlpha = a * on; c.strokeStyle = p.col === TEAL ? TEAL : '#ff5a40'; c.lineWidth = (3 + p.size * 1.6) * z; c.lineCap = 'round'; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.stroke(); c.lineCap = 'butt';
+      const s = (30 + p.size * 10) * z; c.drawImage(p.col === TEAL ? tealGlow() : redGlow(), B.x - s, B.y - s, s * 2, s * 2);
     }
   }
   c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
 }
-let redSprite: HTMLCanvasElement | null = null;
-function redGlow() {
-  if (redSprite) return redSprite;
+// soft glow sprites for beams: a hot middle fading out through the beam's colour
+const halos: Record<string, HTMLCanvasElement> = {};
+function haloOf(key: string, stops: string[]) {
+  if (halos[key]) return halos[key];
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,235,225,1)'); g.addColorStop(0.2, 'rgba(255,80,50,0.85)'); g.addColorStop(0.55, 'rgba(255,30,20,0.3)'); g.addColorStop(1, 'rgba(255,0,0,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64); redSprite = c; return c;
+  [0, 0.2, 0.55, 1].forEach((at, i) => g.addColorStop(at, stops[i]));
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return (halos[key] = c);
 }
+const redGlow = () => haloOf('red', ['rgba(255,235,225,1)', 'rgba(255,80,50,0.85)', 'rgba(255,30,20,0.3)', 'rgba(255,0,0,0)']);
+const tealGlow = () => haloOf('teal', ['rgba(235,255,250,1)', 'rgba(95,240,220,0.85)', 'rgba(30,170,150,0.3)', 'rgba(0,150,130,0)']);
 
 // ---------- the Carrier's drone hive ----------
 // Drones circle the carrier. When it is in a fight they peel off the deck one after another, swarm the target and

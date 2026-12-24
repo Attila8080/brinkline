@@ -53,14 +53,14 @@ const valueOf = (e: Ent) => e.type === 'unit' ? UNITS[e.kind].s + UNITS[e.kind].
 let counting = false;
 const P = World.prototype as any;
 const origHurt = P.hurt, origRemove = P.removeEnt, origSpawn = P.spawnUnit;
-P.hurt = function (t: Ent, dmg: number, by: Ent | null, byOwner?: number) {
+P.hurt = function (t: Ent, dmg: number, by: Ent | null, byOwner?: number, blast?: boolean) {
   if (counting && by && t.hp > 0) {
     const s = ks(by.kind), dealt = Math.min(dmg, t.hp);
     s.dmg += dealt;
     if (by.type === 'unit' && t.type === 'unit' && UNITS[by.kind].strong.includes(UNITS[t.kind].cls)) s.dmgCounter += dealt;
     if (t.hp - dmg <= 0 && (t.type === 'unit' || t.type === 'bld')) s.killValue += valueOf(t);
   }
-  return origHurt.call(this, t, dmg, by, byOwner);
+  return origHurt.call(this, t, dmg, by, byOwner, blast);
 };
 P.removeEnt = function (e: Ent, died: boolean) { if (counting && died && e.type === 'unit') ks(e.kind).died++; return origRemove.call(this, e, died); };
 P.spawnUnit = function (kind: string, owner: number, x: number, y: number) { if (counting) ks(kind).built++; return origSpawn.call(this, kind, owner, x, y); };
