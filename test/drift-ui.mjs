@@ -2,22 +2,28 @@
 // as the Drift and against them. Also the side picker, the train menu and the unit guide tab.
 // Run: node build.mjs && node test/drift-ui.mjs [folder for screenshots]
 import { chromium } from 'playwright-core';
+import { createServer } from 'http';
+import { readFileSync } from 'fs';
+// served over http, as players get it: a file:// page can neither fetch voices nor read the art's pixels (the Shards' glints)
+const MIME = { html: 'text/html', js: 'text/javascript', webp: 'image/webp', png: 'image/png', m4a: 'audio/mp4' };
+const srv = createServer((q, r) => { const f = decodeURIComponent(q.url.split('?')[0]); try { const d = readFileSync('dist' + f); r.setHeader('content-type', MIME[f.split('.').pop()] || 'application/octet-stream'); r.end(d); } catch { r.statusCode = 404; r.end(); } }).listen(0);
+const base = `http://127.0.0.1:${srv.address().port}/index.html`;
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
 const errs = [];
 for (const [view, side, clan] of [['iso', 'drift', 'veil'], ['iso', 'drift', 'elders'], ['iso', 'drift', 'shards'], ['iso', 'us', ''], ['top', 'drift', 'veil'], ['top', 'drift', 'elders'], ['top', 'drift', 'shards'], ['top', 'us', '']]) {
-  const who = clan || side, art = [];
+  const who = clan || side, art = [], voices = new Set();
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
-  p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); });
+  p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); const v = /audio\/voice\/(.+)\//.exec(r.url()); if (v) voices.add(v[1]); });
   await p.addInitScript(([s, c]) => { localStorage.setItem('brinkline.side', s); if (c) localStorage.setItem('brinkline.clan', c); localStorage.setItem('brinkline.aiside', s === 'us' ? 'drift' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, [side, clan]);
-  await p.goto('file://' + process.cwd() + '/dist/index.html?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
+  await p.goto(base + '?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   ok(await p.isVisible('#row-clan') === (side === 'drift'), `${who}: the clan row shows only for the Drift`);
   if (view === 'iso' && clan === 'elders') { await p.locator('#row-clan').scrollIntoViewIfNeeded(); ok(/Elders/.test(await p.textContent('[data-dd=clan] button')), 'clan picker'); }
   if (view === 'iso' && clan === 'elders') { const t = await p.textContent('[data-dd=side] button'); ok(/Drift/.test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu.png` }); }
   await p.click('[data-dd=diff] button'); await p.locator('[data-dd=diff] li').first().click();
   await p.click('#b-go'); await p.waitForTimeout(1200);
-  if (side === 'drift') ok(art.join() === (clan === 'veil' ? '' : clan), `${view} ${who}: only its own art is fetched (${art.join() || 'none'})`);
+  if (side === 'drift') ok(art.join() === (clan === 'veil' ? '' : clan), `${view} ${who}: only its own art is fetched (${art.join() || 'none'})`), ok([...voices].sort().join() === [clan, 'shared'].sort().join(), `${view} ${who}: and only its own voices (${[...voices]})`);
   const shot = async (n, wait = 350) => { if (out) { await p.waitForTimeout(wait); await p.screenshot({ path: `${out}/${who}-${view}-${n}.png` }); } };
   const s = await p.evaluate(side => {
     const g = window.__game(), w = g.world; g.ai = []; g.ais = [];
@@ -61,4 +67,4 @@ for (const [view, side, clan] of [['iso', 'drift', 'veil'], ['iso', 'drift', 'el
   await c.close();
 }
 ok(!errs.length, `no page errors ${[...new Set(errs)].slice(0, 4).join(' | ')}`);
-await b.close(); console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
+await b.close(); srv.close(); console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

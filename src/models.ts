@@ -71,6 +71,7 @@ const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
 
 export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number; scale?: number;
   char?: boolean; // burnt-out wreck: the same art, charred
+  seed?: number; // sets the rhythm of the glints (Shards), so two units never flash together
   walk?: number; // step of a walking machine's walk (only models with a _walk sheet); leave out when it stands still
   rise?: number } // 0..1: only the lower part has been built so far
 
@@ -79,6 +80,45 @@ function blend(a: number) {
   const f = a / STEP, d = ((Math.floor(f) % N) + N) % N, k = f - Math.floor(f);
   return VIEW.turning && k > 0.06 && k < 0.94 ? { d, d1: (d + 1) % N, k } : { d: dirOf(a), d1: -1, k: 0 };
 }
+
+// The Shards glitter like cut diamonds: small stars flash at the brightest facets, on their own rhythm and quicker as the thing turns.
+const GLINTS = ['190,225,255', '225,205,255', '255,236,200'].map(rgb => { // white fire with a cold, violet or golden edge
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.translate(32, 32);
+  const h = x.createRadialGradient(0, 0, 0, 0, 0, 20); h.addColorStop(0, `rgba(${rgb},0.9)`); h.addColorStop(0.3, `rgba(${rgb},0.35)`); h.addColorStop(1, `rgba(${rgb},0)`);
+  x.fillStyle = h; x.fillRect(-32, -32, 64, 64); x.fillStyle = '#fff'; x.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, r = i % 2 ? 3 : 31; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  x.fill(); return c;
+});
+const G = 40, spots = new Map<string, [number, number][]>(); // brightest facets of a frame, 0..1 across it
+let scratch: CanvasRenderingContext2D | null = null;
+function spotsOf(sheet: string, col: number, row: number, px: number) {
+  const k = sheet + '|' + col + '|' + row; let s = spots.get(k); if (s) return s;
+  const img = Assets.getSprite(sheet); if (!img) return [];
+  s = []; spots.set(k, s);
+  if (!scratch) { const c = document.createElement('canvas'); c.width = c.height = G; scratch = c.getContext('2d', { willReadFrequently: true })!; }
+  scratch.clearRect(0, 0, G, G); scratch.drawImage(img, col * px, row * px, px, px, 0, 0, G, G);
+  let d: Uint8ClampedArray; try { d = scratch.getImageData(0, 0, G, G).data; } catch { scratch = null; return s; } // file:// pages can't read pixels: no glints
+  const lit: [number, number][] = []; // brightness, cell
+  for (let i = 0; i < G * G; i++) if (d[i * 4 + 3] > 150) lit.push([d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2], i]);
+  lit.sort((a, b) => b[0] - a[0]);
+  for (const [, i] of lit) {
+    const x = ((i % G) + 0.5) / G, y = (Math.floor(i / G) + 0.5) / G;
+    if (s.every(([a, b]) => Math.hypot(a - x, b - y) > 0.1)) { s.push([x, y]); if (s.length === 6) break; }
+  }
+  return s;
+}
+// call right after drawing cell col,row of a sheet W wide with its corner at x,y; n = how many facets, size = of a full flash
+export function glint(ctx: CanvasRenderingContext2D, sheet: string, col: number, row: number, px: number, x: number, y: number, W: number, seed: number, turn: number, n: number, size: number) {
+  const t = performance.now() / 1000, a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
+  spotsOf(sheet, col, row, px).slice(0, n).forEach(([sx, sy], i) => {
+    const f = (t * (0.32 + 0.07 * i) + seed * 0.377 + i * 0.29 + turn * 0.9) % 1, k = ((f + 1) % 1) / 0.2; if (k >= 1) return; // lit a fifth of the time
+    const b = Math.sin(k * Math.PI), z = size * (0.45 + 0.55 * b);
+    ctx.globalAlpha = a * b; ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(GLINTS[(i + Math.floor(seed)) % GLINTS.length], x + sx * W - z / 2, y + sy * W - z / 2, z, z);
+  });
+  ctx.globalAlpha = a; ctx.globalCompositeOperation = op;
+}
+const glitters = (key: string, owner: number, o: ModelDraw) => owner >= 0 && !o.char && key.startsWith('shards_');
 
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
@@ -98,6 +138,7 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   at(x, y, o.lift || 0);
   blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
   if (hb.d1 >= 0) { const h2 = body(hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
+  if (glitters(key, owner, o)) m.inf ? glint(ctx, key, o.pose ?? 6, hb.d, m.px, x - W / 2, y - up - W / 2, W, o.seed || 0, o.ang, 2, 9) : glint(ctx, key, hb.d % 8, hb.d >> 3, m.px, x - W / 2, y - up - W / 2, W, o.seed || 0, o.ang, 6, 17);
   if (m.tur && o.tur !== undefined) {
     const tb = blend(o.tur + VIEW.rot), top = pick(key + '_turret', tb.d);
     if (top) {
@@ -120,6 +161,7 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
   const S = m.S * (o.scale || 1), W = m.span * S;
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.ang);
   blit(ctx, hull, -W / 2, -W / 2, W, o.flash);
+  if (glitters(key, owner, o)) glint(ctx, key + '_top', m.inf ? o.pose ?? 6 : 0, 0, m.px, -W / 2, -W / 2, W, o.seed || 0, o.ang, m.inf ? 2 : 6, m.inf ? 9 : 17);
   if (m.tur && o.tur !== undefined) {
     const top = frame(key + '_top_turret', owner, 0, 0, m.tur.px, o.char), TW = m.tur.span * S;
     if (top) { ctx.translate(m.pivot[0] * S, m.pivot[1] * S); ctx.rotate(o.tur - o.ang); blit(ctx, top, -TW / 2, -TW / 2, TW, o.flash); }

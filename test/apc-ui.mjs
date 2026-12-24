@@ -9,7 +9,7 @@ page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.tex
 await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(500);
 await page.tap('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click(); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).click(); await page.tap('#b-go');
+await page.click('[data-mode=ai]'); await page.click('[data-dd=diff] button'); await page.locator('[data-dd=diff] li', { hasText: 'Normal' }).click(); await page.tap('#b-go');
 await page.waitForTimeout(800);
 // set up: an APC and three rifles near my base, crates beside them; the AI pauses
 const ids = await page.evaluate(() => {

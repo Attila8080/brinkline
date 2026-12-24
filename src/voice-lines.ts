@@ -101,6 +101,7 @@ Object.assign(VOICE_LINES, {
 });
 export const SHARED = ['hound', 'strider'];
 export const CLAN_LINES: Record<string, Record<string, string>> = {
+  elders: { trooper_select_4: "Speak, little one.", trooper_attack_1: "Send them to the dark.", piercer_select_1: "We know where armour breaks.", piercer_move_1: "We turn, slowly." },
 };
 
 export const voiceFile = (unit: string, ev: VoiceEvent, n: number) => `${unit}_${ev}_${n}.m4a`;

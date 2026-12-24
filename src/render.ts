@@ -951,7 +951,7 @@ function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: numb
     if (VIEW.iso) men = men.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
     let ok = true;
     for (const m of men) { // members out of step so a squad doesn't march in lockstep
-      const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash };
+      const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash, seed: u.id * 7 + m.i };
       const k = crewOf(u.kind, m.i);
       ok = (VIEW.iso ? drawModelIso(ctx, k, u.owner, m.x, m.y, o, (px, py, l) => upright(ctx, px, py, l)) : drawModelTop(ctx, k, u.owner, m.x, m.y, o)) && ok;
     }
@@ -968,7 +968,7 @@ function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: numb
     return ok;
   }
   const hover = UNITS[u.kind].hover ? 4 + Math.sin(time * 2.2 + u.id) * 1.5 : 0; // floats, bobbing a little
-  const o = { ang, tur: v.tur, flash: v.flash, lift: cls === 'air' ? unitH(u) : hover, walk: v.still < 0.2 ? v.track / 7 : undefined };
+  const o = { ang, seed: u.id, tur: v.tur, flash: v.flash, lift: cls === 'air' ? unitH(u) : hover, walk: v.still < 0.2 ? v.track / 7 : undefined };
   if (!VIEW.iso) return drawModelTop(ctx, u.kind, u.owner, x, y, o);
   const ok = drawModelIso(ctx, u.kind, u.owner, x, y, o, (px, py, l) => upright(ctx, px, py, l));
   ground(ctx); return ok;
