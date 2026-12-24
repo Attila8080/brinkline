@@ -3,7 +3,7 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py), and take it out of LATER.
 
-import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, UnitDef, BldDef, Cls } from './data';
+import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, UnitDef, BldDef, Cls } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
@@ -148,7 +148,7 @@ function scales() {
 }
 
 function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
-  const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, hp = b ? b.hp * (b.s ? SIDES[side].bldHp ?? 1 : 1) : u!.hp, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
+  const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, { hp, shield } = b ? bldStats(b.key, side) : { hp: u!.hp, shield: u!.shield ?? 0 }, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
   const good: string[] = [], weak: string[] = [];
   if (u && gun) {
     for (const [k, name] of GROUPS) {
@@ -162,7 +162,7 @@ function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
   if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
   const cost = c.s ? `${c.s} supply${c.p ? `, ${c.p} power` : ''}` : 'You start with it';
   const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(hp, b ? S.bld : S.unit), 'g-hp') + `<b>${num(hp)}</b>`)
-    + (u?.shield ? row('armour', 'Shield', bar(blocks(u.shield, S.unit), 'g-sh') + `<b>${num(u.shield)}</b>`) : '')
+    + (shield ? row('armour', 'Shield', bar(blocks(shield, b ? S.bld : S.unit), 'g-sh') + `<b>${num(shield)}</b>`) : '')
     + (gun ? row('power', 'Power', bar(blocks(gun.dmg, S.dmg), 'g-pw') + `<b>${gun.dmg}<span class="wide"> a shot</span></b>`) + row('rate', 'Fire rate', bar(blocks(1 / gun.cd, S.rate), 'g-fr') + `<b><span class="wide">every </span>${num(gun.cd / TICK_HZ)} s</b>`)
       : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
     + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');

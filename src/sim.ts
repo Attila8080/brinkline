@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -51,6 +51,7 @@ export interface Ent {
   rig: number; // supply crate: player who rigged it (-1 = an honest crate)
   spent: boolean; // Rattler: already gone off
   sh: number; shT: number; // shield left (an Aegis: its dome's), and the tick it was last worn down (SHIELD, DOME)
+  shMax: number; // buildings: full strength of the shield (0: none). It stays with the building when somebody takes it
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
@@ -206,7 +207,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, shMax: 0,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -224,9 +225,10 @@ export class World {
 
   spawnBld(kind: string, owner: number, x: number, y: number, base: number, slot: number, built: boolean) {
     const d = BLDS[kind];
-    const hp = d.s > 0 ? d.hp * (SIDES[this.players[owner].side].bldHp ?? 1) : d.hp;
+    const { hp, shield } = bldStats(kind, this.players[owner].side);
     const e = this.newEnt('bld', kind, owner, x, y, hp, d.radius);
     e.base = base; e.slot = slot; e.built = built; e.prog = built ? d.time * TICK_HZ : 0;
+    e.shMax = shield; if (built) e.sh = shield; // comes up once the building is finished
     if (!built) e.hp = Math.max(1, Math.floor(hp * 0.1));
     if (kind === 'hq' || kind === 'outpost') e.slots = new Array(kind === 'hq' ? RULES.hqSlots : RULES.outpostSlots).fill(0);
     return e;
@@ -594,6 +596,13 @@ export class World {
       if (d.dome) this.domes.push(u);
     }
   }
+  // the same for a building: no dome, and explosions get no discount
+  soakBld(b: Ent, dmg: number): number {
+    b.shT = this.tick; if (b.sh <= 0) return dmg;
+    const a = Math.min(b.sh, dmg); b.sh -= a;
+    if (b.sh <= 0.001) { b.sh = 0; this.events.push({ t: 'shieldDown', owner: b.owner, x: b.x, y: b.y, id: b.id, kind: b.kind }); }
+    return dmg - a;
+  }
   // what is left of a hit on unit t after the dome over it and its own shield
   soak(t: Ent, dmg: number, by: Ent | null, blast: boolean): number {
     const d = UNITS[t.kind], k = blast ? SHIELD.blast : 1;
@@ -654,6 +663,7 @@ export class World {
     if (t.hp <= 0) return;
     const hit = dmg;
     if (t.type === 'unit' && (UNITS[t.kind].shield || this.domes.length)) dmg = this.soak(t, dmg, by, blast);
+    else if (t.shMax) dmg = this.soakBld(t, dmg);
     const dealt = Math.min(hit, t.hp + (hit - dmg)); // damage soaked up by a shield counts as dealt
     t.hp -= dmg;
     this.squadLoss(t);
@@ -1009,14 +1019,15 @@ export class World {
       if (!b.built) {
         b.prog++;
         b.hp = Math.min(b.maxHp, b.hp + (b.maxHp * 0.9) / sec(d.time));
-        if (b.prog >= sec(d.time)) { b.built = true; this.events.push({ t: 'built', owner: b.owner, x: b.x, y: b.y, kind: b.kind }); }
+        if (b.prog >= sec(d.time)) { b.built = true; b.sh = b.shMax; this.events.push({ t: 'built', owner: b.owner, x: b.x, y: b.y, kind: b.kind }); }
         continue;
       }
+      if (b.sh < b.shMax && this.tick - b.shT > BLD_SHIELD.delay) b.sh = Math.min(b.shMax, b.sh + b.shMax * BLD_SHIELD.rate / TICK_HZ);
       if (b.upProg > 0) { // factory upgrade (production keeps going)
         b.upProg++;
         if (b.upProg >= sec(this.nextLevel(b)!.time)) {
           b.lvl++; b.upProg = 0;
-          if (b.lvl === 2 && (FACTORY_LEVELS[b.kind] || b.kind === 'turret')) { const r = b.hp / b.maxHp; b.maxHp = b.maxHp * (b.kind === 'turret' ? BLD_UP.turretHp : FACTORY.hpMul); b.hp = b.maxHp * r; }
+          if (b.lvl === 2 && (FACTORY_LEVELS[b.kind] || b.kind === 'turret')) { const r = b.hp / b.maxHp, m = b.kind === 'turret' ? BLD_UP.turretHp : FACTORY.hpMul; b.maxHp *= m; b.hp = b.maxHp * r; b.shMax *= m; b.sh *= m; }
           this.events.push({ t: 'upgraded', owner: b.owner, x: b.x, y: b.y, kind: b.kind, prev: b.lvl });
         }
       }
@@ -1031,7 +1042,7 @@ export class World {
                     const spot = this.formation([u], base.rallyX, base.rallyY)[0];
           u.order = { t: 'move', x: spot.x, y: spot.y, target: 0 };
           u.path = ud.cls === 'air' ? [spot] : this.grid.findPath(u.x, u.y, spot.x, spot.y, gaitOf(ud));
-          this.events.push({ t: 'ready', owner: b.owner, x: u.x, y: u.y, kind });
+          this.events.push({ t: 'ready', owner: b.owner, x: u.x, y: u.y, kind, id: u.id });
         }
       }
       const gun = this.gunOf(b);

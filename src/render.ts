@@ -262,7 +262,11 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       }
     }
     upright(ctx, b.x, b.y, H);
-    if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
+    if (b.sh > 0) { shieldShell(ctx, b); upright(ctx, b.x, b.y, H); }
+    if (b.hp < b.maxHp || (b.built && b.sh < b.shMax) || g.selBld === b.id) {
+      const by = b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16); hpBar(ctx, b.x, by, b.radius * 1.8, b, b.owner);
+      if (b.shMax && b.built) shieldBar(ctx, b.x, by - 5, b.radius * 1.8, b.sh / b.shMax);
+    }
     clearZ(ctx);
   }
   for (const u of units) {
@@ -293,6 +297,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
+    if (visOf(u).warp > 0) { warpLight(ctx, p.x, p.y, u, visOf(u).warp); ground(ctx); }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     clearZ(ctx);
   }
@@ -898,6 +903,8 @@ function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   if (RW?.underground(u)) { mound(ctx, u, x, y); ctx.globalAlpha = 0.3; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; return; }
   if (u.kind === 'carrier') { drawUnit0(ctx, u, x, y); drawHive(ctx, u, x, y); return; }
   if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
+  const warp = visOf(u).warp; // still forming in the light
+  if (warp > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * warpSolid(warp); drawUnit0(ctx, u, x, y); ctx.globalAlpha = a; return; }
   drawUnit0(ctx, u, x, y);
 }
 function drawUnit0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
@@ -1190,6 +1197,33 @@ function shieldHit(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) 
   upright(ctx, x, y, UNITS[u.kind].cls === 'air' ? unitH(u) : 0);
   ctx.fillStyle = `rgba(${GLOW},${(a * 0.22).toFixed(3)})`; ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.arc(x, y - top, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+// a building's shield: a thin shell that fades as it wears down and lights up when a hit lands on it
+function shieldShell(ctx: CanvasRenderingContext2D, b: Ent) {
+  const R = b.radius * 1.3, f = b.sh / b.shMax, hit = visOf(b).flash, thin = f < 0.3 ? 0.7 + 0.3 * Math.sin(time * 14 + b.id) : 1; // nearly gone: it flickers
+  const a = Math.min(1, (0.14 + 0.3 * f + hit * 0.5) * thin);
+  const shape = () => { ctx.beginPath(); if (VIEW.iso) { ctx.ellipse(b.x, b.y, R, R * 0.95, 0, Math.PI, 0); ctx.ellipse(b.x, b.y, R, R * 0.5, 0, 0, Math.PI); } else ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.closePath(); };
+  upright(ctx, b.x, b.y, 0);
+  ctx.fillStyle = `rgba(${GLOW},${(a * 0.1 + hit * 0.08).toFixed(3)})`; shape(); ctx.fill();
+  ctx.strokeStyle = `rgba(${GLOW},${(a * 0.3).toFixed(3)})`; ctx.lineWidth = 5; ctx.stroke();
+  ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.5; ctx.stroke();
+}
+// a new unit warping in: rings open on the ground, a column of light stands over them and thins out as the unit turns solid (left: 1 to 0)
+const warpSolid = (left: number) => Math.max(0, Math.min(1, (0.85 - left) / 0.4));
+function warpLight(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent, left: number) {
+  const k = 1 - left, R = Math.max(15, u.radius * 1.25), open = Math.min(1, k / 0.2), a = Math.min(1, left / 0.45) * open, tall = R * 3.2 + 26;
+  ctx.globalCompositeOperation = 'lighter';
+  ground(ctx);
+  ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 2.4;
+  for (const r of [R * open, R * 0.62 * open]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+  const s = R * 1.5; ctx.globalAlpha = a * 0.8; ctx.drawImage(tinted('#5ff0dc'), x - s, y - s, s * 2, s * 2); ctx.globalAlpha = 1;
+  if (VIEW.iso) {
+    upright(ctx, x, y, 0);
+    const g = ctx.createLinearGradient(0, y - tall, 0, y); g.addColorStop(0, `rgba(${GLOW},0)`); g.addColorStop(1, `rgba(${GLOW},${(a * 0.24).toFixed(3)})`);
+    ctx.fillStyle = g;
+    for (const w of [R, R * 0.8, R * 0.6]) { ctx.beginPath(); ctx.ellipse(x, y, w, w * 0.5, 0, 0, Math.PI); ctx.lineTo(x - w, y - tall); ctx.lineTo(x + w, y - tall); ctx.closePath(); ctx.fill(); } // three widths, so its sides are soft
+  }
+  ctx.globalCompositeOperation = 'source-over';
 }
 function drawDome(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
   const d = UNITS[u.kind], R = d.dome!, k = 0.35 + 0.65 * (u.sh / d.shield!), braced = u.buffT > 0, hit = visOf(u).flash;
