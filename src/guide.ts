@@ -1,0 +1,204 @@
+// Unit guide (start menu > About): every unit and building of a side, with picture, stats, strengths and weaknesses.
+// All numbers come from data.ts, so a balance change shows up here by itself. Only the sentences live in this file.
+// A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
+// tools/models/guide-jobs.py), and take it out of LATER.
+
+import { UNITS, BLDS, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, UnitDef, BldDef, Cls } from './data';
+
+type Kind = Cls | 'bld';
+type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
+
+// sides that are planned but not playable yet: a tab with a note
+const LATER = ['Terrorists', 'Aliens', 'Androids'];
+
+export const TEXT: Record<string, string> = {
+  // United States
+  rifle: 'The cheapest all-round squad, and the best early answer to aircraft.',
+  rocket: 'Soldiers with launchers. They stop tanks and trucks early on, but lose to other infantry.',
+  sniper: 'One marksman who outranges other infantry. Shoots only infantry.',
+  engineer: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
+  scout: 'The fastest ground unit, with the longest sight. Use it to grab masts and find the enemy.',
+  apc: `Carries ${APC.seats} infantry squads and builds wooden bunkers in the field. Its gun is light.`,
+  tank: 'The main battle vehicle: tough and hard-hitting. Keep rifle squads near it for aircraft.',
+  artillery: 'Shells from far behind the line and breaks bases. Cannot hit anything very close.',
+  warden: 'Super unit, one per player. A giant tank that fights everything on the ground and in the air.',
+  gunship: 'A fast attack helicopter that hunts vehicles. Rifle squads bring it down.',
+  carrier: `Air super unit, one per player. Very slow, with heavy missiles and ${CARRIER.drones} drones that guard and repair it. Built to beat the Warden.`,
+  // China
+  runner: 'Fast, light soldiers who grab masts early and see far.',
+  guard: 'A big rifle squad in long coats, the core of the army. Good against aircraft.',
+  lance: 'One heavy missile on a tripod. Outranges tanks but reloads slowly.',
+  mortar: 'Shells infantry from behind the line. Cannot hit anything very close.',
+  sapper: 'Unarmed. Dig trenches, heal nearby troops and buildings, take masts quickly and capture enemy buildings.',
+  ox: `A truck that carries ${UNITS.ox.seats} infantry squads. Its gun is only for show.`,
+  mantis: 'A small, cheap tank. Send them in packs.',
+  porcupine: 'Missiles that hit only aircraft. The answer to the US Carrier.',
+  comet: 'Fires a wave of rockets over a wide area, then takes a long time to reload.',
+  tortoise: `Super unit, one per player. A slow fortress: ${UNITS.tortoise.seats} squads ride inside and shoot out.`,
+  hornet: 'A swarm of attack drones that hunts vehicles.',
+  // buildings
+  hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
+  outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
+  pad: `Earns supply, the money for everything you build. The upgrade earns ${pct(BLD_UP.padIncome - 1)} more.`,
+  barracks: 'Upgrades train faster, then send out Sergeants.',
+  garage: 'Upgrades build faster, then send out Sergeants.',
+  airpad: 'Upgrades build faster, then send out Sergeants.',
+  turret: 'A fixed gun that guards your base. The upgrade gives it more damage, reach and health.',
+  gen: `Makes as much power as ${num(BLDS.gen.pincome! / RULES.towerPower)} masts, so you can advance without holding any. One per player.`,
+  bunker: `Built in the field by an APC. ${BUNKER.seats} squads inside shoot out, see further and take less damage. ${BUNKER.max} per player.`,
+  trench: `Dug in the field by Sappers. ${TRENCH.seats} squads inside shoot out and take less damage. ${TRENCH.max} per player.`,
+};
+function pct(k: number) { return Math.round(k * 100) + '%'; }
+function num(n: number) { return String(Math.round(n * 100) / 100); }
+
+const GROUPS: [Kind, string][] = [['inf', 'Infantry'], ['veh', 'Vehicles'], ['air', 'Aircraft'], ['bld', 'Buildings']];
+const PLURAL = Object.fromEntries(GROUPS) as Record<Kind, string>;
+const ARMOUR: Record<Kind, string> = { inf: 'Infantry', veh: 'Vehicle', air: 'Aircraft', bld: 'Building' };
+const unitsOf = (s: Side) => Object.values(SIDES[s].trains).flat();
+const nice = (name: string) => name.replace(/ \(.*/, '');
+
+// what a side can field, in menu order (its own field building last)
+export function entries(side: Side): Entry[] {
+  const us = unitsOf(side).map(k => UNITS[k]);
+  const field = [...new Set(us.map(u => u.field).filter(Boolean))] as string[];
+  const bs = Object.values(BLDS).filter(b => b.key !== 'bunker' && b.key !== 'trench' || field.includes(b.key));
+  return [...us.map(u => ({ key: u.key, name: nice(u.name), kind: u.cls as Kind, unit: u })), ...bs.map(b => ({ key: b.key, name: b.name, kind: 'bld' as Kind, bld: b }))];
+}
+
+// Damage multiplier of a against a class of target, or one kind of unit. Same rule as World.damageFrom / canHit in sim.ts
+// (test/guide.ts checks that they agree). 0 = cannot hit.
+export function mult(a: UnitDef, cls: Kind, key = ''): number {
+  if (!a.dmg) return 0;
+  if (cls === 'bld') return a.hits ? 0 : a.vsBld || 1;
+  if (a.hits ? !a.hits.includes(cls) : cls === 'air' && a.noAir) return 0;
+  return (a.strong.includes(cls) ? RULES.counterMul : 1) * (a.weak.includes(cls) ? RULES.counteredMul : 1) * (a.bonus?.[key] || 1) * (UNITS[key]?.resist?.[a.key] || 1);
+}
+// the units (of any side) that do bonus damage to e, worst first
+export function threats(e: Entry, max = 6): [UnitDef, number][] {
+  return SIDE_KEYS.flatMap(unitsOf).map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
+    .filter(t => t[1] > 1).sort((p, q) => (q[1] * q[0].dmg) / q[0].cd - (p[1] * p[0].dmg) / p[0].cd).slice(0, max);
+}
+
+function ability(u: UnitDef): string {
+  const a = u.ability, s = ` for ${a.dur} seconds`;
+  const does: Partial<Record<UnitDef['ability']['kind'], string>> = {
+    speed: 'double speed' + s, rate: 'double fire rate' + s, armor: 'half damage taken' + s, dmg: '50% more damage' + s,
+    aimed: `${SNIPER.aimedMul} times the damage on the next shot`, grenade: 'hurts everything on the ground in a small area', heal: 'heals the nearest damaged friend at once',
+  };
+  return does[a.kind] ? ` ${a.name}: ${does[a.kind]}.` : '';
+}
+const joined = (l: string[]) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0] || '');
+function about(e: Entry, side: Side) {
+  const t = e.bld && SIDES[side].trains[e.key];
+  return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[e.key] || '') + (e.unit ? ability(e.unit) : '');
+}
+
+// ---------- drawing ----------
+const PATHS: Record<string, string> = {
+  inf: '<circle cx="10" cy="5" r="3"/><path d="M4 18v-4a6 6 0 0 1 12 0v4"/>',
+  veh: '<path d="M6 9V5h7v4M13 7h5M2 9h15l1 4H2z"/><circle cx="5" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="15" cy="15" r="2"/>',
+  air: '<path d="M10 2l1.5 6L18 12v2l-6.5-1.5L11 16l2 2H7l2-2-.5-3.5L2 14v-2l6.5-4z"/>',
+  bld: '<path d="M2 18h16M4 18V8l6-5 6 5v10M8 18v-5h4v5"/>',
+  armour: '<path d="M10 2l7 2.5V10c0 4-3 6.5-7 8-4-1.5-7-4-7-8V4.5z"/>',
+  health: '<path d="M8 3h4v5h5v4h-5v5H8v-5H3V8h5z"/>',
+  power: '<path d="M10 1l2 5 5-3-2 5 4 2-4 2 2 5-5-3-2 5-2-5-5 3 2-5-4-2 4-2-2-5 5 3z"/>',
+  rate: '<circle cx="10" cy="11" r="7"/><path d="M10 11V7M10 11l3 2M8 1.5h4"/>',
+};
+const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
+const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
+// 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale
+type Range = [number, number];
+const range = (v: number[]): Range => { const p = v.filter(n => n > 0); return [Math.min(...p), Math.max(...p)]; };
+const blocks = (v: number, [lo, hi]: Range) => Math.max(1, Math.min(10, 1 + Math.round((9 * Math.log(v / lo)) / Math.log(hi / lo))));
+const bar = (n: number, c: string) => `<span class="gbar ${c}" aria-hidden="true">${'<i class="on"></i>'.repeat(n)}${'<i></i>'.repeat(10 - n)}</span>`;
+const row = (i: string, label: string, val: string) => `<div>${ico(i)}<dt>${label}</dt><dd>${val}</dd></div>`;
+const chip = (icon: string, name: string, val: string) => `<li>${icon}${name} <b>${val}</b></li>`;
+const none = (t: string) => `<li class="none">${t}</li>`;
+
+function scales() {
+  const us = SIDE_KEYS.flatMap(unitsOf).map(k => UNITS[k]), bs = Object.values(BLDS), guns = [...us, ...bs.flatMap(b => (b.gun ? [b.gun] : []))].filter(g => g.dmg);
+  return { unit: range(us.map(u => u.hp)), bld: range(bs.map(b => b.hp)), dmg: range(guns.map(g => g.dmg)), rate: range(guns.map(g => 1 / g.cd)) };
+}
+
+function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
+  const u = e.unit, b = e.bld, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
+  const good: string[] = [], weak: string[] = [];
+  if (u && gun) {
+    for (const [k, name] of GROUPS) {
+      const m = mult(u, k);
+      if (m > 1) good.push(chip(ico(k), name, '×' + num(m))); else if (m < 1) weak.push(chip(ico(k), name, m ? '×' + num(m) : "can't hit"));
+    }
+    for (const k in u.bonus) good.push(chip(pic(k), nice(UNITS[k].name), '×' + num(mult(u, UNITS[k].cls, k))));
+  }
+  const bad = threats(e).map(([a, m]) => chip(pic(a.key), nice(a.name), '×' + num(m)));
+  if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
+  const cost = d.s ? `${d.s} supply${d.p ? `, ${d.p} power` : ''}` : 'You start with it';
+  const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(d.hp, b ? S.bld : S.unit), 'g-hp') + `<b>${d.hp}</b>`)
+    + (gun ? row('power', 'Power', bar(blocks(gun.dmg, S.dmg), 'g-pw') + `<b>${gun.dmg}<span class="wide"> a shot</span></b>`) + row('rate', 'Fire rate', bar(blocks(1 / gun.cd, S.rate), 'g-fr') + `<b><span class="wide">every </span>${num(gun.cd / TICK_HZ)} s</b>`)
+      : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
+    + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');
+  const box = (cls: string, title: string, items: string[], empty: string) => `<div class="${cls}"><h4>${title}</h4><ul>${items.join('') || none(empty)}</ul></div>`;
+  return `<article data-unit="${e.key}"><div class="gpic"><div>${pic(e.key)}</div><h3>${e.name}<small>Tier ${d.tier}</small><small>${cost}</small></h3></div>
+<div class="gtxt"><p>${about(e, side)}</p><dl>${stats}</dl></div>
+<div class="gvs">${b ? (gun ? box('good', 'Strong against', [], 'Hits infantry, vehicles and aircraft equally') : '') : box('good', 'Strong against', good, gun ? 'No bonus against any type' : 'Unarmed') + box('weak', 'Weak against', weak, gun ? 'No weak type' : 'Anything armed')}
+${box('weak', 'Takes extra damage from', bad, 'Nothing')}</div></article>`;
+}
+
+// ---------- the page ----------
+export class Guide {
+  private root = document.querySelector('#guide') as HTMLElement;
+  private list = this.root.querySelector('.glist') as HTMLElement;
+  private sides = this.root.querySelector('.gsides') as HTMLElement;
+  private types = this.root.querySelector('.gtypes') as HTMLElement;
+  private tab = -1;
+
+  constructor(back: () => void) {
+    this.sides.innerHTML = [...SIDE_KEYS.map(k => SIDES[k].short), ...LATER].map((n, i) => `<button role="tab" data-i="${i}">${n}</button>`).join('');
+    this.types.innerHTML = GROUPS.map(([k, n]) => `<button data-g="${k}">${n}</button>`).join('');
+    const btn = (e: Event) => (e.target as HTMLElement).closest('button');
+    this.sides.addEventListener('click', e => { const b = btn(e); if (b) this.pick(+b.dataset.i!); });
+    this.types.addEventListener('click', e => { const b = btn(e); if (b) this.jump(b.dataset.g as Kind); });
+    this.root.querySelector('.gback')!.addEventListener('click', back);
+    this.list.addEventListener('scroll', () => this.mark(), { passive: true });
+  }
+  isOpen() { return this.root.classList.contains('show'); }
+  // call once the screen is showing; `pad`: a controller is in use
+  opened(pad: boolean) { this.root.classList.toggle('pad-on', pad); if (this.tab < 0) this.pick(0); else this.mark(); this.list.focus({ preventScroll: true }); }
+
+  pick(i: number) {
+    const n = this.sides.children.length; this.tab = i = (i + n) % n;
+    [...this.sides.children].forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
+    const side = SIDE_KEYS[i];
+    this.types.classList.toggle('off', !side);
+    if (side) {
+      const es = entries(side), S = scales();
+      this.list.innerHTML = GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
+        + `<p class="gnote">× numbers are damage: ×${num(RULES.counterMul)} is half as much again, ×${num(RULES.counteredMul)} is a third less. Power is damage a shot and fire rate is the time between shots. More blocks means more health, more damage or faster fire. Units and buildings have separate health scales. Numbers are before ranks and upgrades.</p>`;
+    } else this.list.innerHTML = `<div class="gsoon"><h2>${LATER[i - SIDE_KEYS.length]}</h2><p>This side is not in the game yet. Its units will be listed here when it is.</p></div>`;
+    this.list.scrollTop = 0; this.mark();
+  }
+  private top(el: Element) { return el.getBoundingClientRect().top - this.list.getBoundingClientRect().top; }
+  jump(k: Kind) { const h = this.list.querySelector(`[data-h=${k}]`); if (h) { this.list.scrollTop += this.top(h); this.mark(k); } }
+  // light up the box of the section on screen
+  private current: Kind = 'inf';
+  private mark(k?: Kind) {
+    if (!k) { k = 'inf'; for (const h of this.list.querySelectorAll<HTMLElement>('[data-h]')) if (this.top(h) < 40) k = h.dataset.h as Kind; }
+    this.current = k;
+    for (const b of this.types.children) b.toggleAttribute('aria-current', (b as HTMLElement).dataset.g === k);
+  }
+
+  // controller and keyboard: left/right = unit type, up/down = previous/next entry, LB/RB (Q/E) = side, sticks scroll
+  nav(dx: number, dy: number) {
+    if (dx) { const ks = GROUPS.map(g => g[0]); this.jump(ks[(ks.indexOf(this.current) + dx + ks.length) % ks.length]); return; }
+    const as = [...this.list.querySelectorAll('article')], gap = 8;
+    const to = dy > 0 ? as.find(a => this.top(a) > gap + 4) : as.reverse().find(a => this.top(a) < gap - 4);
+    if (to) this.list.scrollTop += this.top(to) - gap; else this.list.scrollTop = dy > 0 ? this.list.scrollHeight : 0;
+  }
+  side(d: number) { this.pick(this.tab + d); }
+  scroll(v: number, dt: number) { if (v) this.list.scrollTop += v * Math.abs(v) * 2200 * dt; }
+  key(e: KeyboardEvent): boolean { // true = handled here
+    const k = e.key.toLowerCase();
+    if (k === 'q' || k === 'e') { this.side(k === 'e' ? 1 : -1); return true; }
+    return ['enter', ' ', 'tab', 'pageup', 'pagedown', 'home', 'end'].includes(k); // the browser does these: press the focused button, move focus, page
+  }
+}
