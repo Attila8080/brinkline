@@ -3,7 +3,7 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py), and take it out of LATER.
 
-import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, UnitDef, BldDef, Cls } from './data';
+import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, CLANS, CLAN_KEYS, UnitDef, BldDef, Cls } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
@@ -147,6 +147,11 @@ function scales() {
   return { unit: range(us.map(u => u.hp)), bld: range(bs.map(b => b.hp)), dmg: range(guns.map(g => g.dmg)), rate: range(guns.map(g => 1 / g.cd)) };
 }
 
+// what the side is good at from the start; the Drift has one skill per clan
+function skillBox(side: Side) {
+  const own = SIDES[side].skill, rows = own ? [['', own] as const] : CLAN_KEYS.map(k => [CLANS[k].name + ': ', CLANS[k].skill] as const);
+  return `<section class="gskill"><h3>Native skill${rows.length > 1 ? 's' : ''}</h3>${rows.map(([who, s]) => `<p><b>${who}${s.name}.</b> ${s.info}</p>`).join('')}</section>`;
+}
 function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
   const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, hp = b ? b.hp * (b.s ? SIDES[side].bldHp ?? 1 : 1) : u!.hp, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
   const good: string[] = [], weak: string[] = [];
@@ -201,7 +206,7 @@ export class Guide {
     this.types.classList.toggle('off', !side);
     if (side) {
       const es = entries(side), S = scales();
-      this.list.innerHTML = GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
+      this.list.innerHTML = skillBox(side) + GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
         + `<p class="gnote">× numbers are damage: ×${num(RULES.counterMul)} is half as much again, ×${num(RULES.counteredMul)} is a third less. Power is damage a shot and fire rate is the time between shots. More blocks means more health, more damage or faster fire. Units and buildings have separate health scales. Numbers are before ranks and upgrades.</p>`;
     } else this.list.innerHTML = `<div class="gsoon"><h2>${LATER[i - SIDE_KEYS.length]}</h2><p>This side is not in the game yet. Its units will be listed here when it is.</p></div>`;
     this.list.scrollTop = 0; this.mark();
