@@ -48,12 +48,12 @@ export class Matchmaker {
 // The match a quick room starts with: every person and AI on their own side (free for all), a random map,
 // total destruction, normal speed, random weather. Same shape as a host's start message, so the relay's
 // checkStart() cleans it and picks the seed exactly as for any other room.
-export function quickStartCfg(peers: { id: number; name: string; side?: string }[], fillAi: boolean, sides = ['us']) {
+export function quickStartCfg(peers: { id: number; name: string; side?: string; clan?: string }[], fillAi: boolean, sides = ['us']) {
   const n = fillAi ? MAX_PEERS : peers.length;
   const players: any[] = [], roll = new Uint8Array(MAX_PEERS); crypto.getRandomValues(roll); // each AI gets a random side
   for (let i = 0; i < n; i++) {
     const p = peers[i];
-    players.push(p ? { pid: i, name: p.name, peer: p.id, team: i, color: i, side: p.side } : { pid: i, ai: QUICK_AI, team: i, color: i, side: sides[roll[i] % sides.length] });
+    players.push(p ? { pid: i, name: p.name, peer: p.id, team: i, color: i, side: p.side, clan: p.clan } : { pid: i, ai: QUICK_AI, team: i, color: i, side: sides[roll[i] % sides.length] });
   }
   return { players, delay: QUICK_DELAY, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random' };
 }

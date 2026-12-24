@@ -5,11 +5,12 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
+import { Assets } from './assets';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, Clan, clansFor, setPlayerClans } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
-import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
+import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices, setVoiceClan } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 
@@ -112,13 +113,14 @@ export interface Setup {
   win?: WinKey; // how the match is won (default Total destruction)
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
+  clans?: (Clan | undefined)[]; // the Drift's look and voice; left out = picked from the seed. Never part of the simulation
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; aiSides?: Side[] } = {}): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; clan?: Clan; aiSides?: Side[] } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
   const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
   // seat colours from the preset, with seat 0's colour swapped for the one you picked
@@ -129,7 +131,7 @@ export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, 
   for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
   if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
   const sides = ps.map((_, i) => (i ? opt.aiSides?.[i - 1] : opt.side) || 'us');
-  return { speed, map, sides, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+  return { speed, map, sides, clans: ps.map((_, i) => (i ? undefined : opt.clan)), players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
 }
 // map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
 // (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
@@ -226,7 +228,9 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    preloadVoices(); preloadSfx();
+    const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i])), drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
+    setPlayerClans(drift); for (const c of drift) Assets.loadClan(c);
+    setVoiceClan(clans[this.me]); preloadVoices(this.world.players[this.me].side === 'drift'); preloadSfx();
   }
 
   get pl() { return this.world.players[this.me]; }

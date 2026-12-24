@@ -6,7 +6,7 @@
 
 import { VIEW } from './game';
 import { Assets } from './assets';
-import { PCOL } from './data';
+import { PCOL, PCLAN, UNITS } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
 
 export { MODELS, PROPS };
@@ -14,6 +14,11 @@ const N = 32, STEP = (Math.PI * 2) / N;
 const NEUTRAL: [number, number, number] = [185, 185, 173];
 const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
 
+// the model a unit is drawn with: its owner's clan's own one, once that is loaded
+export function skinOf(key: string, owner: number) {
+  const c = PCLAN[owner]; if (!c || c === 'veil' || !UNITS[key]?.clan) return key;
+  const k = c + '_' + key; return MODELS[k] && Assets.getSprite(k) && Assets.getSprite(k + '_top') ? k : key;
+}
 export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
 
 function hexRgb(h: string): [number, number, number] {
@@ -77,6 +82,7 @@ function blend(a: number) {
 
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
+  key = skinOf(key, owner);
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
   const hb = blend(o.ang + VIEW.rot);
@@ -107,6 +113,7 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
 
 // Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
 export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
+  key = skinOf(key, owner);
   const m = MODELS[key]; if (!m) return false;
   const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : (m.walk && o.walk !== undefined && !o.char && frame(key + '_top_walk', owner, Math.floor(o.walk) % m.walk, 0, m.px)) || frame(key + '_top', owner, 0, 0, m.px, o.char);
   if (!hull) return false;
@@ -123,6 +130,7 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
 
 // A fallen soldier: the standing frame toppled sideways about its feet (k = 0 standing .. 1 down), fading with `a`.
 export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number, at: (x: number, y: number, lift: number) => void) {
+  key = skinOf(key, owner);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key, owner, 6, dirOf(ang + VIEW.rot), m.px); if (!img) return;
   const W = m.span * m.S, up = ELEV_COS * m.S * m.cy, ea = k * k; // falls slowly first, then fast
@@ -133,6 +141,7 @@ export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner:
   ctx.restore(); ctx.globalAlpha = g;
 }
 export function drawFallenTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number) {
+  key = skinOf(key, owner);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key + '_top', owner, 6, 0, m.px); if (!img) return;
   const W = m.span * m.S, g = ctx.globalAlpha;

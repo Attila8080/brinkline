@@ -6,15 +6,19 @@ const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
 const errs = [];
-for (const view of ['iso', 'top']) for (const side of ['drift', 'us']) {
+for (const [view, side, clan] of [['iso', 'drift', 'veil'], ['iso', 'drift', 'elders'], ['iso', 'drift', 'shards'], ['iso', 'us', ''], ['top', 'drift', 'veil'], ['top', 'drift', 'elders'], ['top', 'drift', 'shards'], ['top', 'us', '']]) {
+  const who = clan || side, art = [];
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
-  p.on('pageerror', e => errs.push(e.message));
-  await p.addInitScript(s => { localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.aiside', s === 'us' ? 'drift' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, side);
+  p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); });
+  await p.addInitScript(([s, c]) => { localStorage.setItem('brinkline.side', s); if (c) localStorage.setItem('brinkline.clan', c); localStorage.setItem('brinkline.aiside', s === 'us' ? 'drift' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, [side, clan]);
   await p.goto('file://' + process.cwd() + '/dist/index.html?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
-  if (view === 'iso' && side === 'drift') { const t = await p.textContent('[data-dd=side] button'); ok(/Drift/.test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu.png` }); }
+  ok(await p.isVisible('#row-clan') === (side === 'drift'), `${who}: the clan row shows only for the Drift`);
+  if (view === 'iso' && clan === 'elders') { await p.locator('#row-clan').scrollIntoViewIfNeeded(); ok(/Elders/.test(await p.textContent('[data-dd=clan] button')), 'clan picker'); }
+  if (view === 'iso' && clan === 'elders') { const t = await p.textContent('[data-dd=side] button'); ok(/Drift/.test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu.png` }); }
   await p.click('[data-dd=diff] button'); await p.locator('[data-dd=diff] li').first().click();
-  await p.click('#b-go'); await p.waitForTimeout(900);
-  const shot = async (n, wait = 350) => { if (out) { await p.waitForTimeout(wait); await p.screenshot({ path: `${out}/${side}-${view}-${n}.png` }); } };
+  await p.click('#b-go'); await p.waitForTimeout(1200);
+  if (side === 'drift') ok(art.join() === (clan === 'veil' ? '' : clan), `${view} ${who}: only its own art is fetched (${art.join() || 'none'})`);
+  const shot = async (n, wait = 350) => { if (out) { await p.waitForTimeout(wait); await p.screenshot({ path: `${out}/${who}-${view}-${n}.png` }); } };
   const s = await p.evaluate(side => {
     const g = window.__game(), w = g.world; g.ai = []; g.ais = [];
     g.pl.supply = 3000; g.pl.power = 900; g.pl.tier = 3;
@@ -49,7 +53,7 @@ for (const view of ['iso', 'top']) for (const side of ['drift', 'us']) {
   await shot('moves', 150);
   await p.waitForTimeout(2500); await shot('after', 0);
   const got = await p.evaluate(() => Object.keys(window.__got));
-  for (const k of ['shot:trooper', 'shot:drifter', 'shot:strider', 'shot:hound', 'dome', 'sweep', 'blink']) ok(got.includes(k), `${view} ${side}: ${k}`);
+  for (const k of ['shot:trooper', 'shot:drifter', 'shot:strider', 'shot:hound', 'dome', 'sweep', 'blink']) ok(got.includes(k), `${view} ${who}: ${k}`);
   if (side === 'drift') {
     const t = await p.evaluate(() => { const g = window.__game(), hq = g.world.get(g.pl.hq); g.lookAt(hq.x, hq.y); const u = g.trainRadial('garage', null, null, hq.x, hq.y); g.radial = u; g.onChange(); return u.items.map(i => i.label); });
     ok(['Skiff', 'Aegis', 'Needle'].every(k => t.some(l => l.includes(k))), `${view}: garage menu ${t}`); await shot('train');
