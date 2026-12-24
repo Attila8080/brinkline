@@ -1,6 +1,6 @@
 import { THREE, M, V, at, box, cyl, sph, bar, lit } from './kit.js';
 import { MAT, makeSoldier } from './soldier.js';
-// Brinkline android side (working name "the Lattice"), one file: an.js?n=<unit>. Same look as its buildings (an-bld.js): clean
+// Brinkline android side (working name "the Recast"), one file: an.js?n=<unit>. Same look as its buildings (an-bld.js): clean
 // white casings on a black frame, thin red light, one red eye. Foot units use the shared soldier skeleton, stripped to a frame
 // and re-cased, and they stand to fire. Faces +X, Y up, 1 unit ~ 1 m. Team parts use MAG like every other model.
 const N = new URLSearchParams(location.search).get('n') || 'picket';
