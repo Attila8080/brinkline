@@ -163,7 +163,9 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 @media(max-width:600px){.letters{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .bigcode{color:var(--amber);letter-spacing:.12em}
 #me-qr{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:8px 0}#me-qr[hidden]{display:none}#me-qr .qr{width:min(220px,40vh);aspect-ratio:1;flex:none}#me-qr .qr svg{width:100%;height:100%;display:block;border-radius:6px}#me-qr p{flex:1;min-width:200px;margin:0}
-.seats{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;margin:4px 0 14px;max-width:520px}
+.seats{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px;margin:4px 0 14px;max-width:580px}
+#row-onside{display:flex;align-items:center;gap:10px;max-width:420px;margin:0 0 12px}#row-onside .dd{flex:1}
+.sidebtn{min-width:72px}.sidebtn[disabled]{opacity:.85;cursor:default}
 .colbtn{min-width:96px;display:flex;align-items:center;gap:6px;justify-content:flex-start}
 .colbtn .dot{width:14px;height:14px;border-radius:50%;display:inline-block;flex:none}
 .colbtn[disabled]{opacity:.85;cursor:default}
@@ -288,6 +290,8 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="row"><label>Mode</label><div class="dd" data-dd="mode"></div></div>
     <div class="row" id="row-players"><label>Players</label><div class="dd" data-dd="players"></div></div>
     <div class="row" id="row-teams"><label>Teams</label><div class="dd" data-dd="teams"></div></div>
+    <div class="row" id="row-side"><label>Your side</label><div class="dd" data-dd="side"></div></div>
+    <div class="row" id="row-aiside"><label>AI side</label><div class="dd" data-dd="aiside"></div></div>
     <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
     <div class="row" id="row-diff"><label>Difficulty</label><div class="dd" data-dd="diff"></div></div>
     <div class="row" id="row-win"><label>Win by</label><div class="dd" data-dd="win"></div></div>
@@ -342,6 +346,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
       <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p><b>Sides</b> (pick yours before the match; the AI's is random unless you choose): the <b>United States</b> is balanced, with snipers, gunships and strong veterans. <b>China</b> fights with numbers: bigger squads, cheaper light tanks and drones, up to 70 population instead of 60, but each soldier is weaker and veterans gain less. The Ox truck carries 5 squads. Sappers dig trenches (select them, then press them again) and capture buildings. Porcupines shoot only aircraft. The Tortoise super unit carries 3 squads that shoot out of it. A captured factory trains your own side's units.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
@@ -352,6 +357,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
   <h2>Play online</h2>
   <p class="sub" id="on-status">Quick Match finds you a game with anyone online. Or make a room and share its code, or join a friend's room.</p>
   <label class="namerow">Your name <input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
+  <div class="row" id="row-onside"><label>Your side</label><div class="dd" data-dd="side"></div></div>
   <div class="mbs">
     <button class="mb primary" id="b-quick">Quick Match</button>
     <button class="mb" id="b-create">Create room</button>
@@ -393,7 +399,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <button class="mb" id="b-qm-ai" hidden>Play the AI now</button>
     <button class="mb" id="b-qm-cancel">Cancel</button>
   </div>
-  <p class="fine">Free for all, up to 4 players, random map, total destruction. With two or more people in, the match starts after 45 seconds and any empty seats go to the AI (Normal). Your name is the one shown on the Play online screen.</p>
+  <p class="fine">Free for all, up to 4 players, random map, total destruction. With two or more people in, the match starts after 45 seconds and any empty seats go to the AI (Normal). Your name and side are the ones on the Play online screen.</p>
 </div></div>
 
 <div class="overlay" id="lobby"><div class="panel">

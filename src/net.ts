@@ -2,7 +2,7 @@
 // The relay only ever sees room codes, nicknames and game orders. Players never connect to each other,
 // so nobody learns anyone else's IP address. No DOM in here, so Node tests use it too.
 
-import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS, WeatherSetting, weatherOf } from './data';
+import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS, WeatherSetting, weatherOf, Side, sideOf } from './data';
 import { AiLevel } from './ai';
 import { pickMap, mapsFor, isRandom, setOfChoice } from './map';
 
@@ -11,7 +11,7 @@ export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
 export const CODE_LEN = 5;
 export const MAX_PLAYERS = 4;
 export const NAME_MAX = 16;
-export const PROTOCOL = 2; // keep in sync with server/room.ts: the relay starts matches and picks the seed
+export const PROTOCOL = 3; // keep in sync with server/room.ts: the relay starts matches and picks the seed
 
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
@@ -23,9 +23,9 @@ export type SlotState =
   | { s: 'ai'; level: Exclude<AiLevel, 'passive'> };
 export type Mode = TeamsKey | 'custom'; // team preset, or 'custom' once someone picks a colour by hand
 
-export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; win?: WinKey; weather?: WeatherSetting }
+export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; sides?: Side[]; win?: WinKey; weather?: WeatherSetting }
 
-export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number; color?: number }
+export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number; color?: number; side?: Side }
 export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey; map?: string; win?: WinKey; weather?: WeatherSetting }
 // any value a peer sends that is not a known speed falls back to normal
 export const speedOf = (k: unknown): number => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SPEEDS, k) ? SPEEDS[k as SpeedKey] : 1);
@@ -40,6 +40,7 @@ export function seatPeer(l: Lobby, p: Peer): boolean {
   if (i < 0) i = l.slots.findIndex(s => s.s === 'ai'); // an AI gives its seat to a person
   if (i < 0) return false;
   l.slots[i] = { s: 'human', peer: p.id, name: p.name };
+  l.sides = slotSides(l); l.sides[i] = 'us'; // until they say otherwise
   return true;
 }
 export function unseatPeer(l: Lobby, peer: number) {
@@ -49,6 +50,8 @@ export function lobbyPlayers(l: Lobby) { return l.slots.filter(s => s.s === 'hum
 const clampCol = (c: unknown, i: number) => (typeof c === 'number' && c >= 0 && c <= 3 ? Math.floor(c) : i);
 // colour (= team) of every seat
 export function slotColors(l: Lobby) { return l.slots.map((_, i) => clampCol(l.colors?.[i], i)); }
+// who every seat fights as (US, China)
+export function slotSides(l: Lobby): Side[] { return l.slots.map((_, i) => sideOf(l.sides?.[i])); }
 // colours of the filled seats only, in player order
 export function playerColors(l: Lobby) { const c = slotColors(l); return l.slots.flatMap((s, i) => (s.s === 'human' || s.s === 'ai' ? [c[i]] : [])); }
 // apply a team preset: colours follow the filled seats in order (seat 1 keeps its colour)
@@ -71,8 +74,9 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s !== 'human' && s.s !== 'ai') return;
     const pid = players.length;
     const team = slotColors(l)[i]; // the same colour = the same team
-    if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team });
-    else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team });
+    const side = slotSides(l)[i];
+    if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team, side });
+    else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team, side });
   });
   return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: mapsFor(players.length).some(m => m.id === l.map) || isRandom(l.map) ? l.map : 'random-' + setOfChoice(l.map) });
 }

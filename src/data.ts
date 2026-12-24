@@ -24,6 +24,11 @@ export interface UnitDef {
   aoe?: number; vsBld?: number;
   heal?: number; capMul: number; radius: number;
   men?: number; // squad size: soldiers fall one by one as the squad loses health, and healing never brings one back
+  seats?: number; // carries this many infantry squads (APC, Ox, Tortoise)
+  fireOut?: boolean; // passengers shoot from inside (Tortoise)
+  captures?: boolean; // gets into enemy buildings and takes them (Engineer, Sappers)
+  field?: 'bunker' | 'trench'; // what it can build out on the map (FIELD below)
+  sight?: number; // px, instead of the default for its class (SIGHT)
   bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
   resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
   from: 'barracks' | 'garage' | 'airpad'; unique?: boolean;
@@ -35,7 +40,7 @@ export const UNITS: Record<string, UnitDef> = {
     s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage',
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
   apc: { key: 'apc', name: 'APC', short: 'APC', cls: 'veh', tier: 1, hp: 430, dmg: 6, range: 150, cd: sec(0.5), speed: 106,
-    s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage',
+    s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage', seats: 3, field: 'bunker',
     ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
   rifle: { key: 'rifle', name: 'Rifle squad', short: 'RFL', cls: 'inf', tier: 1, hp: 220, dmg: 12, range: 150, cd: sec(0.7), speed: 67,
     s: 75, p: 0, pop: 2, time: 9, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 3,
@@ -50,7 +55,7 @@ export const UNITS: Record<string, UnitDef> = {
     s: 170, p: 35, pop: 3, time: 16, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 21, from: 'airpad',
     ability: { kind: 'speed', name: 'Afterburner', cd: 15, dur: 3 } },
   engineer: { key: 'engineer', name: 'Engineer', short: 'ENG', cls: 'inf', tier: 2, hp: 155, dmg: 0, range: 0, cd: sec(1), speed: 69,
-    s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks',
+    s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks', captures: true,
     ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
   // Long-range marksman: shoots infantry only (no effect on vehicles, aircraft or buildings). Aimed shot = next shot x3.
   // With the Camouflage research (SNIPER below) a sniper that keeps still is hidden in the dust.
@@ -67,8 +72,48 @@ export const UNITS: Record<string, UnitDef> = {
   // anything close and slowly repairs it (CARRIER below). One per player. Built to beat the Warden.
   carrier: { key: 'carrier', name: 'Carrier (air super unit)', short: 'CAR', cls: 'air', tier: 3, hp: 4600, dmg: 150, range: 320, cd: sec(8), speed: 28,
     s: 1100, p: 450, pop: 12, time: 62, strong: ['veh'], weak: [], aoe: 40, vsBld: 1.5, capMul: 0, radius: 48, from: 'airpad', unique: true,
-    bonus: { warden: 2 }, resist: { warden: 0.6 },
+    bonus: { warden: 2, tortoise: 1.5 }, resist: { warden: 0.6 },
     ability: { kind: 'rate', name: 'Missile salvo', cd: 40, dur: 10 } },
+
+  // ---------- China: numbers of personnel (SIDES below) ----------
+  // Bigger squads and more of them, each soldier and tank weaker than the US one. No sniper, gunship or air super unit.
+  // A sniper drops one soldier a shot, so big squads take less from it (resist).
+  runner: { key: 'runner', name: 'Runners', short: 'RUN', cls: 'inf', tier: 1, hp: 190, dmg: 9.5, range: 120, cd: sec(0.6), speed: 92,
+    s: 60, p: 0, pop: 1, time: 6, strong: [], weak: ['veh'], capMul: 1.5, radius: 12, from: 'barracks', men: 4, sight: 390,
+    resist: { sniper: 0.75 }, ability: { kind: 'speed', name: 'Sprint', cd: 15, dur: 3 } },
+  guard: { key: 'guard', name: 'Guard squad', short: 'GRD', cls: 'inf', tier: 1, hp: 340, dmg: 14, range: 140, cd: sec(0.7), speed: 65,
+    s: 100, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], capMul: 1, radius: 13, from: 'barracks', men: 6,
+    resist: { sniper: 0.75 }, ability: { kind: 'rate', name: 'Volley fire', cd: 20, dur: 4 } },
+  // one heavy missile on a tripod: outranges tanks, reloads slowly
+  lance: { key: 'lance', name: 'Lance team', short: 'LNC', cls: 'inf', tier: 1, hp: 185, dmg: 60, range: 230, cd: sec(3.2), speed: 62,
+    s: 100, p: 0, pop: 2, time: 12, strong: ['veh'], weak: ['inf'], noAir: true, capMul: 1, radius: 11, from: 'barracks', men: 3,
+    resist: { sniper: 0.75 }, ability: { kind: 'rate', name: 'Fast reload', cd: 22, dur: 5 } },
+  mortar: { key: 'mortar', name: 'Mortar team', short: 'MRT', cls: 'inf', tier: 2, hp: 130, dmg: 32, range: 260, minRange: 90, cd: sec(3), speed: 60,
+    s: 120, p: 20, pop: 2, time: 14, strong: ['inf'], weak: ['veh'], noAir: true, aoe: 36, vsBld: 1.5, capMul: 1, radius: 12, from: 'barracks', men: 3,
+    resist: { sniper: 0.75 }, ability: { kind: 'rate', name: 'Rapid fire', cd: 22, dur: 5 } },
+  sapper: { key: 'sapper', name: 'Sappers', short: 'SAP', cls: 'inf', tier: 2, hp: 170, dmg: 0, range: 0, cd: sec(1), speed: 66,
+    s: 110, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], heal: 10, capMul: 2.5, radius: 11, from: 'barracks', men: 2, captures: true, field: 'trench',
+    resist: { sniper: 0.75 }, ability: { kind: 'heal', name: 'Patch', cd: 12, dur: 0 } },
+  ox: { key: 'ox', name: 'Ox truck', short: 'OX', cls: 'veh', tier: 1, hp: 500, dmg: 3, range: 120, cd: sec(0.6), speed: 92,
+    s: 130, p: 0, pop: 2, time: 11, strong: [], weak: ['veh', 'air'], capMul: 1, radius: 22, from: 'garage', seats: 5,
+    ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
+  mantis: { key: 'mantis', name: 'Mantis light tank', short: 'MNT', cls: 'veh', tier: 2, hp: 370, dmg: 22, range: 170, cd: sec(1.2), speed: 78,
+    s: 125, p: 20, pop: 3, time: 10, strong: ['inf'], weak: ['air'], capMul: 1, radius: 18, from: 'garage',
+    ability: { kind: 'speed', name: 'Dash', cd: 18, dur: 3 } },
+  // missile vehicle for aircraft only; the answer to the US Carrier
+  porcupine: { key: 'porcupine', name: 'Porcupine', short: 'PRC', cls: 'veh', tier: 2, hp: 340, dmg: 21, range: 230, cd: sec(0.8), speed: 72,
+    s: 150, p: 30, pop: 3, time: 14, strong: ['air'], weak: [], hits: ['air'], capMul: 1, radius: 19, from: 'garage',
+    bonus: { carrier: 1.5 }, ability: { kind: 'rate', name: 'Ripple fire', cd: 22, dur: 4 } },
+  hornet: { key: 'hornet', name: 'Hornet swarm', short: 'HRN', cls: 'air', tier: 2, hp: 370, dmg: 14, range: 120, cd: sec(0.8), speed: 125,
+    s: 100, p: 15, pop: 2, time: 9, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 18, from: 'airpad', men: 6,
+    ability: { kind: 'speed', name: 'Swarm', cd: 15, dur: 3 } },
+  comet: { key: 'comet', name: 'Comet truck', short: 'CMT', cls: 'veh', tier: 3, hp: 280, dmg: 56, range: 330, minRange: 120, cd: sec(6.5), speed: 60,
+    s: 280, p: 90, pop: 4, time: 20, strong: [], weak: ['veh', 'air'], noAir: true, aoe: 65, vsBld: 1.5, capMul: 1, radius: 22, from: 'garage',
+    ability: { kind: 'rate', name: 'Double salvo', cd: 30, dur: 7 } },
+  // super unit: a slow fortress. Three squads ride inside and shoot out of it. Cannot hit aircraft.
+  tortoise: { key: 'tortoise', name: 'Tortoise (super unit)', short: 'TRT', cls: 'veh', tier: 3, hp: 4000, dmg: 85, range: 200, cd: sec(2.2), speed: 34,
+    s: 900, p: 380, pop: 12, time: 52, strong: ['inf', 'veh'], weak: [], noAir: true, aoe: 35, vsBld: 1.5, capMul: 2, radius: 40, from: 'garage', unique: true,
+    seats: 3, fireOut: true, ability: { kind: 'armor', name: 'Shell up', cd: 35, dur: 6 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -90,7 +135,34 @@ export const BLDS: Record<string, BldDef> = {
   gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 350, p: 0, time: 40, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
   // built in the field by an APC (BUNKER below), never in a base slot
   bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 28, tier: 1 },
+  // dug in the field by Sappers (TRENCH below)
+  trench: { key: 'trench', name: 'Trench', short: 'TRN', hp: 450, s: 60, p: 0, time: 10, radius: 28, tier: 1 },
 };
+
+// ---------- Sides ----------
+// Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
+// A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
+export type Side = 'us' | 'china';
+export interface SideDef {
+  name: string; short: string; info: string;
+  trains: Record<string, string[]>; // factory kind -> units
+  start: [string, number, number][]; // units at the start: kind, px toward the middle of the map, px down
+  crate: string[]; // what a vehicle crate can give
+  popCap?: number; // instead of RULES.popCap
+  rankBonus?: number; // instead of RANKS.bonus
+}
+export const SIDES: Record<Side, SideDef> = {
+  us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
+    trains: { barracks: BLDS.barracks.trains!, garage: BLDS.garage.trains!, airpad: BLDS.airpad.trains! },
+    start: [['rifle', 230, -30], ['rifle', 230, 30], ['scout', 265, 0]], crate: ['scout', 'apc', 'tank', 'artillery'] },
+  china: { name: 'China', short: 'China', info: 'more troops, bigger squads',
+    trains: { barracks: ['runner', 'guard', 'lance', 'mortar', 'sapper'], garage: ['ox', 'mantis', 'porcupine', 'comet', 'tortoise'], airpad: ['hornet'] },
+    start: [['guard', 230, 0], ['runner', 235, -36], ['runner', 235, 36]], crate: ['ox', 'mantis', 'porcupine', 'comet'],
+    popCap: 70, rankBonus: 0.1 },
+};
+export const SIDE_KEYS = Object.keys(SIDES) as Side[];
+export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
+export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
 
 export const TIERS = [
@@ -123,7 +195,7 @@ export const RULES = {
 // Carries infantry only. Infantry ordered onto it walk up and climb in; clicking it again (or Unload) lets them out behind it.
 // Passengers are off the map while inside: they cannot shoot, be shot, see, capture or pick up crates.
 export const APC = {
-  seats: 3,
+  seats: UNITS.apc.seats!, // the Ox and Tortoise have their own (UnitDef.seats)
   boardRange: 16, // px gap between APC and infantry at which they climb in
   ejectDmg: 0.3, // share of max HP passengers lose when the APC is destroyed (they bail out alive)
 };
@@ -143,6 +215,10 @@ export const BUNKER = {
   clear: 10, // px of free ground it needs round its footprint (away from buildings, masts, sites, rocks)
   ejectDmg: 0.2, // share of (normal) max HP occupants lose when the bunker is destroyed
 };
+
+// China's Sappers dig these: cheaper than a bunker, more of them, two squads each and less cover. Same rules otherwise.
+export const TRENCH: typeof BUNKER = { seats: 2, max: 5, perPlayer: true, sightMul: 1.2, armourMul: 1.5, hpMul: 1.5, buildReach: 40, clear: 8, ejectDmg: 0.1 };
+export const FIELD: Record<string, typeof BUNKER> = { bunker: BUNKER, trench: TRENCH };
 
 // ---------- Engineer captures ----------
 // An engineer that reaches an enemy building takes it over and is used up. A Command base needs two engineers:

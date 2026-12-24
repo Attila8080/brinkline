@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, APC, WIN_MODES } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -20,7 +20,10 @@ export const AI_PROFILES: Record<AiLevel, AiProfile> = {
   passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: [], factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false },
 };
 
-const ORDER = ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'];
+const ORDER: Record<Side, string[]> = {
+  us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
+  china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
+};
 
 export class AI {
   rng: Rng;
@@ -69,7 +72,7 @@ export class AI {
       const have: Record<string, number> = {};
       for (const b of blds) have[b.kind] = (have[b.kind] || 0) + 1;
       const tally: Record<string, number> = {};
-      for (const k of ORDER) {
+      for (const k of ORDER[pl.side]) {
         tally[k] = (tally[k] || 0) + 1;
         if ((have[k] || 0) >= tally[k]) continue;
         const d = BLDS[k];
@@ -125,14 +128,15 @@ export class AI {
       }
     }
 
-    // 4. train units, countering what the enemy fields (up to the level's army size)
-    const armyNow = mine.reduce((s, u) => s + (UNITS[u.kind].dmg > 0 || u.kind === 'engineer' ? UNITS[u.kind].pop : 0) + u.cargo.reduce((q, c) => q + UNITS[c.kind].pop, 0), 0)
+    // 4. train units, countering what the enemy fields (up to the level's army size; a side with a bigger population cap fields more)
+    const size = pl.popCap / RULES.popCap;
+    const armyNow = mine.reduce((s, u) => s + (UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures ? UNITS[u.kind].pop : 0) + u.cargo.reduce((q, c) => q + UNITS[c.kind].pop, 0), 0)
       + blds.reduce((s, b) => s + b.queue.reduce((q, k) => q + UNITS[k].pop, 0), 0);
     const enemyCls: Record<Cls, number> = { inf: 0, veh: 0, air: 0 };
     for (const e of enemies) enemyCls[UNITS[e.kind].cls] += UNITS[e.kind].pop;
     const reserve = (constructing ? 0 : 90) + saveFor;
     for (const b of blds) {
-      const trains = BLDS[b.kind].trains;
+      const trains = trainsOf(b.kind, pl.side);
       if (!b.built || !trains || b.queue.length >= this.prof.queue) continue;
       const opts = trains.filter(k => UNITS[k].tier <= pl.tier && !(UNITS[k].unique && w.countUnits(this.me, k, true) > 0));
       if (!opts.length) continue;
@@ -144,18 +148,20 @@ export class AI {
           for (const c of d.strong) wt += enemyCls[c] * 0.15;
           for (const c of d.weak) wt -= enemyCls[c] * 0.05;
         }
-        if (k === 'engineer') wt = w.countUnits(this.me, 'engineer', true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
-        if (k === 'apc') wt = w.countUnits(this.me, 'apc', true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
-        if (k === 'scout' && mine.filter(u => u.kind === 'scout').length >= 3) wt *= 0.3;
+        if (d.captures) wt = w.countUnits(this.me, k, true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
+        if (d.seats && !d.unique) wt = w.countUnits(this.me, k, true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
+        if ((k === 'scout' || k === 'runner') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
         if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
+        if (d.hits && d.hits[0] === 'air') wt = enemies.some(e => e.kind === 'carrier') ? wt + 4 : enemyCls.air > 0 ? wt : 0; // Porcupine: only against aircraft it has seen
+        if (wt === 0) continue; // it has enough of these, or no use for one now
         if (wt > bw) { bw = wt; best = k; }
       }
       const d = UNITS[best];
-      if (best && pl.supply >= d.s + reserve && pl.power >= d.p && pl.pop + d.pop <= pl.popCap && armyNow + d.pop <= this.prof.armyCap) out.push({ t: 'train', bld: b.id, kind: best });
+      if (best && pl.supply >= d.s + reserve && pl.power >= d.p && pl.pop + d.pop <= pl.popCap && armyNow + d.pop <= this.prof.armyCap * size) out.push({ t: 'train', bld: b.id, kind: best });
     }
 
     // 5. army orders
-    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || u.kind === 'engineer');
+    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures);
     this.powers(w, out, army, enemies, hq);
     this.apcs(w, out, mine, enemies, hq);
     if (this.prof.captures) this.engineers(w, out, mine, army, enemies);
@@ -170,7 +176,7 @@ export class AI {
     if (this.level === 'passive') { this.towers(w, out, army.filter(u => dd(u, hq) < 900 * 900), towers, hq, 900); return out; }
 
     const earliest = this.prof.firstAttack;
-    const wave = Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap);
+    const wave = Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size;
     if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.waveStart = armyPop; this.task.clear(); }
     if (this.attacking) {
       const beaten = army.length < 3 || (this.prof.retreat && armyPop * 2 < this.waveStart);
@@ -250,12 +256,12 @@ export class AI {
   // APCs: pick up idle infantry at home, ride out with the army, let them out when a fight starts or out in the field
   apcs(w: World, out: Command[], mine: Ent[], enemies: Ent[], hq: Ent) {
     for (const apc of mine) {
-      if (apc.kind !== 'apc' || apc.stunT > 0) continue;
+      const T = UNITS[apc.kind]; if (!T.seats || apc.stunT > 0) continue;
       const danger = enemies.some(e => dd(e, apc) < 330 * 330);
-      if (apc.cargo.length && (danger || (apc.order.t === 'idle' && dd(apc, hq) > 900 * 900))) { out.push({ t: 'unload', ids: [apc.id] }); continue; }
-      const seats = APC.seats - apc.cargo.length;
+      if (apc.cargo.length && !T.fireOut && (danger || (apc.order.t === 'idle' && dd(apc, hq) > 900 * 900))) { out.push({ t: 'unload', ids: [apc.id] }); continue; }
+      const seats = T.seats - apc.cargo.length;
       if (!seats || danger || apc.order.t !== 'idle' || dd(apc, hq) > 900 * 900 || mine.some(u => u.order.t === 'load' && u.order.target === apc.id)) continue;
-      const riders = mine.filter(u => UNITS[u.kind].cls === 'inf' && u.kind !== 'engineer' && u.order.t === 'idle' && !this.task.has(u.id) && dd(u, apc) < 500 * 500)
+      const riders = mine.filter(u => UNITS[u.kind].cls === 'inf' && !UNITS[u.kind].captures && u.order.t === 'idle' && !this.task.has(u.id) && dd(u, apc) < 500 * 500)
         .sort((a, b) => dd(a, apc) - dd(b, apc)).slice(0, seats);
       if (riders.length) out.push({ t: 'load', ids: riders.map(u => u.id), apc: apc.id });
     }
@@ -263,7 +269,7 @@ export class AI {
 
   // engineers: take a lone enemy building near the army; two together take a Command base the army has reached
   engineers(w: World, out: Command[], mine: Ent[], army: Ent[], enemies: Ent[]) {
-    const engs = mine.filter(u => u.kind === 'engineer' && u.stunT <= 0);
+    const engs = mine.filter(u => UNITS[u.kind].captures && u.stunT <= 0);
     if (!engs.length) return;
     const busy = (u: Ent) => u.order.t === 'attack' && w.get(u.order.target)?.type === 'bld';
     const free = engs.filter(u => !busy(u));
@@ -284,7 +290,7 @@ export class AI {
     }
     // one engineer at the nearest unguarded building (not a Command base)
     for (const u of free) {
-      const b = blds.filter(x => x.kind !== 'hq' && x.kind !== 'bunker' && dd(x, u) < 900 * 900 && guarded(x, 300) === 0).sort((a, c) => dd(a, u) - dd(c, u))[0];
+      const b = blds.filter(x => x.kind !== 'hq' && !FIELD[x.kind] && dd(x, u) < 900 * 900 && guarded(x, 300) === 0).sort((a, c) => dd(a, u) - dd(c, u))[0];
       if (b) { out.push({ t: 'attack', ids: [u.id], target: b.id }); return; }
     }
   }

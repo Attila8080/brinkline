@@ -68,8 +68,8 @@ P.spawnUnit = function (kind: string, owner: number, x: number, y: number) { if 
 // ---------- strategies ----------
 // Each strategy is the real AI with a different profile, build list and unit mix. Its orders still pass
 // through the same reaction-time and APM budget as the base AI.
-interface Strat { name: string; prof: Partial<AiProfile>; builds?: string[]; mix?: Record<string, number> }
-const BASE: AiProfile = { ...AI_PROFILES.normal, income: 1, armyCap: 40, waveMax: 36, apm: 30 };
+export interface Strat { name: string; prof: Partial<AiProfile>; builds?: string[]; mix?: Record<string, number> }
+export const BASE: AiProfile = { ...AI_PROFILES.normal, income: 1, armyCap: 40, waveMax: 36, apm: 30 };
 export const STRATS: Record<string, Strat> = {
   balanced: { name: 'Balanced (current AI, counters)', prof: {} },
   rush: { name: 'Scout rush', prof: { firstAttack: 2.5, attackAt: 8, grow: 2, pause: 20, maxTier: 1, tier2: 99 }, builds: ['garage', 'pad', 'garage', 'pad', 'pad'], mix: { scout: 1 } },
@@ -81,7 +81,7 @@ export const STRATS: Record<string, Strat> = {
   tech: { name: 'Turtle to Warden + artillery', prof: { firstAttack: 13, attackAt: 24, tier2: 3, tier3: 7.5 }, builds: ['pad', 'barracks', 'turret', 'pad', 'garage', 'pad', 'turret', 'airpad'], mix: { warden: 6, artillery: 2, tank: 1, rifle: 1, rocket: 1 } },
 };
 
-class StratAI extends AI {
+export class StratAI extends AI {
   p: AiProfile;
   constructor(me: number, public st: Strat, seed: number, base: AiProfile = BASE) { super(me, 'normal', seed); this.p = { ...base, ...st.prof }; this.attackAt = this.p.attackAt; }
   get prof() { return this.p; }
@@ -94,7 +94,7 @@ class StratAI extends AI {
     for (const c of out) {
       if (c.t === 'build' && this.st.builds) continue; // replaced below
       if (c.t === 'train' && this.st.mix) {
-        const b = w.get(c.bld)!; const opts = (BLDS[b.kind].trains || []).filter(k => this.st.mix![k] && UNITS[k].tier <= pl.tier
+        const b = w.get(c.bld)!; const opts = (DATA.trainsOf(b.kind, pl.side) || []).filter(k => this.st.mix![k] && UNITS[k].tier <= pl.tier
           && !(UNITS[k].unique && w.countUnits(this.me, k, true) > 0) && pl.supply >= UNITS[k].s && pl.power >= UNITS[k].p);
         if (!opts.length) continue;
         let tot = opts.reduce((a, k) => a + this.st.mix![k], 0), r = this.rng.next() * tot, pick = opts[0];
