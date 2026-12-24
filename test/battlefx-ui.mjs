@@ -10,7 +10,7 @@ page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.tex
 await page.goto('file:///home/user/brinkline/dist/index.html');
 await page.waitForTimeout(500);
 await page.click('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click();
+await page.click('[data-mode=ai]');
 await page.click('[data-dd=map] button'); await page.locator('[data-dd=map] li', { hasText: 'Fault Line' }).first().click();
 await page.click('#b-go'); await page.waitForTimeout(800);
 await page.evaluate(() => {
