@@ -10,6 +10,7 @@ export const CELL = 50;
 
 export type Biome = 'desert' | 'grassland' | 'rocky';
 export type ObstacleKind = 'rock' | 'trees' | 'water';
+export type BarrierLook = 'rock' | 'chasm' | 'peak'; // how a rock obstacle is drawn (barriers.ts); left out = chosen there
 export interface MapDef {
   id?: string; name: string; w: number; h: number;
   biome?: Biome; players?: number;
@@ -17,8 +18,8 @@ export interface MapDef {
   sites: { x: number; y: number }[]; // expansion sites
   towers: { x: number; y: number; value: number }[];
   crateSpots: { x: number; y: number }[];
-  rocks: { x: number; y: number; w: number; h: number; kind?: ObstacleKind }[]; // rectangles in px; blocked for ground units, air flies over
-  blobs?: { x: number; y: number; r: number; kind?: ObstacleKind }[]; // round obstacles
+  rocks: { x: number; y: number; w: number; h: number; kind?: ObstacleKind; look?: BarrierLook }[]; // rectangles in px; blocked for ground units, air flies over
+  blobs?: { x: number; y: number; r: number; kind?: ObstacleKind; look?: BarrierLook }[]; // round obstacles
   arena?: { cx: number; cy: number; r: number; kind: string }; // round playable area; outside it is blocked
   elev?: string; // Elevated maps only: height grid, one char per cell (maps-elev.ts); these maps are played in iso view
 }
@@ -51,6 +52,8 @@ export function makeMap(): MapDef {
   m.towers.push({ x: base.w / 2, y: base.h / 2, value: 2 }); // centre tower is worth double
   for (const c of half.crateSpots) m.crateSpots.push(c, mirror(base, c));
   for (const r of half.rocks) { m.rocks.push(r, { x: base.w - r.x - r.w, y: base.h - r.y - r.h, w: r.w, h: r.h }); }
+  // the fault itself: two crevasses down each side of the middle (sized so both sides fill the same number of grid cells)
+  for (const r of [{ x: 1105, y: 0, w: 70, h: 150 }, { x: 1255, y: 320, w: 70, h: 170 }]) for (const p of [r, { ...r, x: base.w - r.x - r.w, y: base.h - r.y - r.h }]) m.rocks.push({ ...p, look: 'chasm' });
   return m;
 }
 
@@ -79,6 +82,8 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   m.towers.push({ x: w / 2, y: h / 2, value: 2 });
   for (const c of [{ x: 725, y: 125 }, { x: 1250, y: 825 }, { x: 125, y: 625 }, { x: 1450, y: 575 }]) m.crateSpots.push(...four(c));
   for (const r of [{ x: 650, y: 400, w: 100, h: 200 }, { x: 1150, y: 300, w: 200, h: 100 }, { x: 600, y: 950, w: 200, h: 100 }, { x: 1200, y: 950, w: 100, h: 150 }]) m.rocks.push(...fourRect(r));
+  // crevasses on the four approaches to the centre
+  for (const r of [{ x: w / 2 - 50, y: 550, w: 100, h: 200 }, { x: w / 2 - 50, y: h - 750, w: 100, h: 200 }, { x: 900, y: h / 2 - 50, w: 200, h: 100 }, { x: w - 1100, y: h / 2 - 50, w: 200, h: 100 }]) m.rocks.push({ ...r, look: 'chasm' });
   return m;
 }
 

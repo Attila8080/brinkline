@@ -6,7 +6,7 @@ import { VIEW, HL, proj, unproj } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { terrainPattern, terrainKey } from './terrain';
 import { rockOutline, treeOutline, treeCrowns, obstacles, biomeOf, inPoly, seeded, Shape } from './vfx';
-import { barrierLook, peaksOf, paintPeaks, Peaks } from './barriers';
+import { barrierLook, peaksOf, peakBase, paintPeaks, Peaks } from './barriers';
 import { propsOf } from './models';
 import { Prop } from './models-data';
 
@@ -51,8 +51,14 @@ export const lookOf = (sun: Sun, biome: string) => `${Math.round(sun.x * 16)},${
 /** the smallest sheet-space box round some ground points, with room above for height */
 export function sheetBox(pts: Pt[], up: number, pad: number): Box { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { const q = proj(p.x, p.y); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); } return { x: x0 - pad, y: y0 - up - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + up + pad * 2 }; }
 
+/** smooth random hills between -0.5 and 0.5, one per whole step */
+function valueNoise(seed: number) {
+  const R = seeded(seed), T = Float32Array.from({ length: 4096 }, () => R());
+  return (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), w = fy * fy * (3 - 2 * fy), n = (a: number, b: number) => T[((b & 63) << 6) | (a & 63)]; return (n(i, j) * (1 - u) + n(i + 1, j) * u) * (1 - w) + (n(i, j + 1) * (1 - u) + n(i + 1, j + 1) * u) * w - 0.5; };
+}
+
 // ---------- rock faces ----------
-export interface Face { path: Path2D; m: DOMMatrix; nx: number; ny: number; d: number }
+export interface Face { tone?: number; path: Path2D; m: DOMMatrix; nx: number; ny: number; d: number }
 const TEXK = 400 / 1024; // world px per texel
 // one upright face from a to b: b0/b1 = height of the foot at each end, t0/t1 = of the top; at/bt = top corners when the wall leans back
 export function face(a: Pt, b: Pt, nx: number, ny: number, b0: number, b1: number, t0: number, t1: number, u: number, at = a, bt = b): Face | null {
@@ -82,7 +88,7 @@ function wallsOf(o: Pt[], top: Pt[], h0: number, h1: number, skip?: (i: number) 
 }
 export const pathOf = (o: Pt[]) => { const p = new Path2D(); o.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); return p; };
 const smooth = (o: Pt[], n: number) => { for (let k = 0; k < n; k++) o = o.map((p, i) => { const a = o[(i + o.length - 1) % o.length], b = o[(i + 1) % o.length]; return { x: (a.x + p.x * 2 + b.x) / 4, y: (a.y + p.y * 2 + b.y) / 4 }; }); return o; };
-const inset = (o: Pt[], d: number, R?: () => number, paired = true) => { // pull an outline in by about d px, square to its own edge
+export const inset = (o: Pt[], d: number, R?: () => number, paired = true) => { // pull an outline in by about d px, square to its own edge
   const n = o.length, A = o.reduce((s, p, i) => { const q = o[(i + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) > 0 ? 1 : -1;
   const a = R ? R() * 6 : 0, f = R ? 2 + Math.floor(R() * 2) : 0; // a slow wobble, so shelves are uneven but never jagged
   const q = o.map((p, i) => { const u = o[(i + n - 2) % n], v = o[(i + 2) % n], dx = v.x - u.x, dy = v.y - u.y, L = Math.hypot(dx, dy) || 1, t = (i / n) * Math.PI * 2, k = d * A * (R ? 1 + 0.25 * Math.sin(t * f + a) + 0.12 * Math.sin(t * (f + 4) + a * 2) : 1) / L; return { x: p.x - dy * k, y: p.y + dx * k }; });
@@ -103,7 +109,7 @@ export function rocksOf(m: MapDef): Rock[] {
   rockMap = m;
   rocks = obstacles(m, 'rock').filter(s => barrierLook(m, s) !== 'chasm').map(s => {
     const base = rockOutline(s), bb = box(base);
-    if (barrierLook(m, s) === 'peak') { const peak = peaksOf(s); return { base, H: peak.H, bb, peak, tiers: [], foot: pathOf(base), rot: 1e9, pic: null, picRot: 1e9, all: null, faces: [], mid: { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 } }; }
+    if (barrierLook(m, s) === 'peak') { const peak = peaksOf(s), base = peakBase(s), bb = box(base); return { base, H: peak.H, bb, peak, tiers: [], foot: pathOf(base), rot: 1e9, pic: null, picRot: 1e9, all: null, faces: [], mid: { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 } }; }
     const R = seeded(Math.round(bb.x0 * 13 + bb.y0 * 7)), size = Math.min(bb.x1 - bb.x0, bb.y1 - bb.y0);
     const foot = smooth(base, 2), h1 = 22 + R() * 8, t1 = inset(foot, Math.min(9, size * 0.1), R), tiers = [{ o: foot, top: t1, h0: 0, h1, path: pathOf(t1) }];
     if (size > 70) { // an upper shelf, off to one side
@@ -190,6 +196,14 @@ export function clutterOf(m: MapDef, G: Grid): Bit[] {
       bits.push({ x, y, p, k, flip });
     }
   }
+  if (G.hgt) { // fallen stones along the foot of every cliff, a few on its lip, and a rock slide where only soldiers can climb
+    buildLand(G); const kinds = (m.biome || 'desert') === 'desert' ? ['rockA', 'rockB'] : ['greyA', 'greyB'], drop = (x: number, y: number, k: number) => { const set = propsOf(kinds[R() < 0.7 ? 0 : 1]), p = set[(R() * set.length) | 0]; if (p && !near(m.towers, x, y, 45) && !near(m.sites, x, y, 90)) bits.push({ x, y, p, k, flip: R() < 0.5 }); };
+    for (const b of bands) for (const l of b.loops) l.pts.forEach((p, i) => { if (l.open[i] || l.out[i] < 3) return; const f = l.n[i];
+      if (R() < 0.2) { const d = l.out[i] * 1.35 + R() * 12; drop(p.x + f.x * d, p.y + f.y * d, 0.3 + R() * R() * 0.65); }
+      if (R() < 0.08) { const d = -8 - R() * 14; drop(p.x + f.x * d, p.y + f.y * d, 0.35 + R() * R() * 0.6); }
+      if (l.open[(i + 1) % l.pts.length] || l.open[(i + l.pts.length - 1) % l.pts.length]) for (let k = 0; k < 9; k++) drop(p.x + f.x * (k * 4 - 6) + (R() - 0.5) * 34, p.y + f.y * (k * 4 - 6) + (R() - 0.5) * 34, 0.55 + R() * 0.85); /* a heap of boulders where a wall ends at a ramp */ });
+    for (const b of bands) for (const q of b.quads) if (q.scr && R() < 0.3) { const p = bend(G, q.x + R() * q.w, q.y + R() * q.w); drop(p.x, p.y, 0.35 + R() * 0.55); }
+  }
   if (waterOf(m)) for (const q of shoreBits) { const set = propsOf(R() < 0.62 ? 'bush' : R() < 0.6 ? 'dry' : m.biome === 'grassland' ? 'greyA' : 'rockA'), p = set[(R() * set.length) | 0]; if (p && !near(m.towers, q.x, q.y, 45)) bits.push({ ...q, p, k: 0.4 + R() * 0.4, flip: R() < 0.5 }); }
   return bits;
 }
@@ -214,8 +228,7 @@ export function waterOf(m: MapDef): Water | null {
   }
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x - p.hw); y0 = Math.min(y0, p.y - p.hh); x1 = Math.max(x1, p.x + p.hw); y1 = Math.max(y1, p.y + p.hh); }
   x0 -= 60; y0 -= 60; x1 += 60; y1 += 60;
-  const NR = seeded(Math.round(m.w * 11 + m.h * 7 + P[0].x)), NT = Float32Array.from({ length: 4096 }, () => NR());
-  const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), w = fy * fy * (3 - 2 * fy), n = (a: number, b: number) => NT[((b & 63) << 6) | (a & 63)]; return (n(i, j) * (1 - u) + n(i + 1, j) * u) * (1 - w) + (n(i, j + 1) * (1 - u) + n(i + 1, j + 1) * u) * w - 0.5; };
+  const noise = valueNoise(Math.round(m.w * 11 + m.h * 7 + P[0].x));
   const cap = (l: Link, x: number, y: number) => { const dx = l.bx - l.ax, dy = l.by - l.ay, t = Math.max(0, Math.min(1, ((x - l.ax) * dx + (y - l.ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - l.ax - dx * t, y - l.ay - dy * t) - l.r; };
   const inChain = P.map((_, i) => links.some(l => (l.ax === P[i].x && l.ay === P[i].y) || (l.bx === P[i].x && l.by === P[i].y)));
   // signed distance to the shore (minus = in the water); the whole picture is bent by slow noise, so no edge stays straight
@@ -294,12 +307,18 @@ export function drawBeyond(c: Ctx, m: MapDef, pat: CanvasPattern | null, vx0: nu
 export const VOID: Record<string, string> = { desert: '#3f3222', grassland: '#262d1c', rocky: '#2a2b2c' };
 
 // ---------- Elevated maps: plateaus with natural cliffs, and smooth ramps ----------
-interface Quad { x: number; y: number; w: number; a: number; b: number; c: number; d: number; worn: number; scr: boolean }
-interface Loop { pts: Pt[]; open: boolean[] } // open: no wall on the piece from i to i + 1 (a ramp joins there)
+interface Quad { x: number; y: number; w: number; path: Path2D; a: number; b: number; c: number; d: number; worn: number; scr: boolean }
+interface Loop { pts: Pt[]; open: boolean[]; n: Pt[]; out: number[]; mid: number[] } // n = outward direction, out = how far the scree reaches at the foot, mid = height of the ledge (0..1)
+// // open: no wall on the piece from i to i + 1 (a ramp joins there)
 interface Band { top: Path2D; loops: Loop[]; rim: Path2D; quads: Quad[]; sides: { a: Pt; b: Pt; nx: number; ny: number; b0: number; b1: number; t0: number; t1: number }[];
   rot: number; walls: Face[]; back: (Quad | Face)[]; front: (Quad | Face)[]; pic: Pic | null; all: Box }
-const WORN: Record<string, string> = { desert: 'rgba(104,64,28,0.24)', grassland: 'rgba(190,158,98,0.4)', rocky: 'rgba(214,192,150,0.24)' };
-let LG: Grid | null = null, bands: Band[] = [];
+const WORN: Record<string, string> = { desert: 'rgba(104,64,28,0.24)', grassland: 'rgba(190,158,98,0.4)', rocky: 'rgba(214,192,150,0.36)' };
+let LG: Grid | null = null, bands: Band[] = [], landNoise = valueNoise(1);
+// the map's cells are square; everything drawn of the high ground goes through this same slow bend, so edges wander but still meet
+function bend(G: Grid, x: number, y: number): Pt {
+  const f = (v: number, max: number, d: number) => (v <= 0 || v >= max ? v : Math.max(1, Math.min(max - 1, v + d))), a = landNoise(x / 170, y / 170), b = landNoise(x / 170 + 33, y / 170 + 21), c = landNoise(x / 58 + 11, y / 58), e = landNoise(x / 58, y / 58 + 47);
+  return { x: f(x, G.cols * CELL, a * 58 + c * 30), y: f(y, G.rows * CELL, b * 58 + e * 30) };
+}
 function loopsOf(G: Grid, L: number): Loop[] {
   const H = G.hgt!, C = G.cols, Rw = G.rows, inn = (x: number, y: number) => x >= 0 && y >= 0 && x < C && y < Rw && H[y * C + x] >= L * LEVEL;
   // boundary edges with the high side on the left, keyed by their start corner
@@ -317,20 +336,21 @@ function loopsOf(G: Grid, L: number): Loop[] {
     const es: E[] = []; let e = s;
     while (!e.used) { e.used = true; es.push(e); const nx = (from.get(key(e.x1, e.y1)) || []).filter(q => !q.used); if (!nx.length) break;
       const dx = e.x1 - e.x0, dy = e.y1 - e.y0; nx.sort((a, b) => (dx * (b.y1 - b.y0) - dy * (b.x1 - b.x0)) - (dx * (a.y1 - a.y0) - dy * (a.x1 - a.x0))); e = nx[nx.length - 1]; }
-    // two points per cell side, softened into a natural line; sides that meet a ramp or the map edge stay put
+    // four points per cell side, softened into a natural line; points that meet a ramp or the map edge stay on the cell line before the bend
     let pts: Pt[] = []; const pin: boolean[] = [], open: boolean[] = [];
-    es.forEach((q, i) => { const pr = es[(i + es.length - 1) % es.length];
-      pts.push({ x: q.x0 * CELL, y: q.y0 * CELL }, { x: ((q.x0 + q.x1) / 2) * CELL, y: ((q.y0 + q.y1) / 2) * CELL }); pin.push(q.fixed || pr.fixed, q.fixed); open.push(q.open, q.open); });
+    es.forEach((q, i) => { const pr = es[(i + es.length - 1) % es.length]; for (let k = 0; k < 4; k++) { pts.push({ x: (q.x0 + (q.x1 - q.x0) * k / 4) * CELL, y: (q.y0 + (q.y1 - q.y0) * k / 4) * CELL }); pin.push(q.fixed || (!k && pr.fixed)); open.push(q.open); } });
     const n = pts.length;
-    for (let k = 0; k < 5; k++) pts = pts.map((p, i) => { if (pin[i]) return p; const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n]; return { x: a.x * 0.25 + p.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + p.y * 0.5 + b.y * 0.25 }; });
-    const R = seeded(Math.round(pts[0].x * 7 + pts[0].y * 3 + L)), ph = R() * 6;
-    pts = pts.map((p, i) => pin[i] ? p : { x: p.x + Math.sin(i * 1.7 + ph) * 3 + (R() - 0.5) * 5, y: p.y + Math.cos(i * 1.3 + ph) * 3 + (R() - 0.5) * 5 });
-    loops.push({ pts, open });
+    for (let k = 0; k < 22; k++) pts = pts.map((p, i) => { if (pin[i]) return p; const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n]; return { x: a.x * 0.25 + p.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + p.y * 0.5 + b.y * 0.25 }; });
+    pts = pts.map((p, i) => { const q = bend(G, p.x, p.y); return pin[i] ? q : { x: q.x + landNoise(p.x / 17, p.y / 17) * 9, y: q.y + landNoise(p.x / 17 + 5, p.y / 17 + 9) * 9 }; });
+    const nr = pts.map((_, i) => { const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, D = Math.hypot(dx, dy) || 1; return { x: -dy / D, y: dx / D }; });
+    const near = (i: number) => { for (let k = 0; k < 5; k++) if (pin[(i + k) % n] || pin[(i + n - k) % n]) return k / 5; return 1; };
+    const out = pts.map((p, i) => near(i) * Math.max(4, 15 + landNoise(p.x / 46, p.y / 46 + 80) * 30)), mid = pts.map(p => 0.42 + landNoise(p.x / 64 + 70, p.y / 64) * 0.5);
+    loops.push({ pts, open, n: nr, out, mid });
   }
   return loops;
 }
 function buildLand(G: Grid) {
-  if (LG === G) return; LG = G; bands = [];
+  if (LG === G) return; LG = G; bands = []; landNoise = valueNoise(G.cols * 131 + G.rows * 17 + G.map.name.length);
   const H = G.hgt!, C = G.cols, Rw = G.rows; let hi = 0; for (const h of H) hi = Math.max(hi, h);
   for (let L = 1; L <= Math.ceil(hi / LEVEL); L++) {
     const loops = loopsOf(G, L), top = new Path2D(), rim = new Path2D();
@@ -338,29 +358,31 @@ function buildLand(G: Grid) {
       l.pts.forEach((p, i) => { if (l.open[i]) return; const q = l.pts[(i + 1) % l.pts.length]; rim.moveTo(p.x, p.y); rim.lineTo(q.x, q.y); }); }
     bands.push({ top, rim, loops, quads: [], sides: [], rot: 1e9, walls: [], back: [], front: [], pic: null, all: { x: 0, y: 0, w: 0, h: 0 } });
   }
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= C || y >= Rw ? -1 : H[y * C + x]), h2 = CELL / 2, e = 0.01;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= C || y >= Rw ? -1 : H[y * C + x]), h2 = CELL / 4, e = 0.01;
   for (let y = 0; y < Rw; y++) for (let x = 0; x < C; x++) {
     const i = y * C + x, h = H[i], ramp = (h & 15) !== 0; let near = ramp, band = Math.ceil(h / LEVEL);
     for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const n = at(x + ox, y + oy); if (n >= 0 && (n & 15) && Math.abs(n - h) <= 6) { near = true; band = Math.max(band, Math.ceil(n / LEVEL)); } }
     if (!near || !band) continue;
     const B = bands[band - 1], scr = ramp && G.blocked[i] === 1 && G.blockedInf[i] === 0;
-    for (let k = 0; k < 4; k++) { // the slope, in quarter cells: a tilted plane through the exact heights units stand at
-      const X = x * CELL + (k & 1) * h2, Y = y * CELL + (k >> 1) * h2, z = (a: number, b: number) => G.liftAt(X + (a ? h2 - e : e), Y + (b ? h2 - e : e)) * (HL / LEVEL);
+    for (let k = 0; k < 16; k++) { // the slope, in small tiles: tilted planes through the exact heights units stand at, their corners bent like the cliffs
+      const X = x * CELL + (k & 3) * h2, Y = y * CELL + (k >> 2) * h2, z = (a: number, b: number) => G.liftAt(X + (a ? h2 - e : e), Y + (b ? h2 - e : e)) * (HL / LEVEL);
       const z00 = z(0, 0), z10 = z(1, 0), z01 = z(0, 1), z11 = z(1, 1), gx = (z10 - z00 + z11 - z01) / 2 / h2, gy = (z01 - z00 + z11 - z10) / 2 / h2;
       if (!ramp && Math.abs(gx) + Math.abs(gy) < 0.004) continue;
-      const mid = (z00 + z10 + z01 + z11) / 4; B.quads.push({ x: X, y: Y, w: h2, a: mid - gx * (X + h2 / 2) - gy * (Y + h2 / 2), b: gx, c: gy, d: 0, worn: 0, scr });
+      const C4 = [bend(G, X, Y), bend(G, X + h2, Y), bend(G, X + h2, Y + h2), bend(G, X, Y + h2)], mx = (C4[0].x + C4[2].x) / 2, my = (C4[0].y + C4[2].y) / 2;
+      const o = C4.map(p => { const dx = p.x - mx, dy = p.y - my, D = Math.hypot(dx, dy) || 1; return { x: p.x + dx / D * 0.7, y: p.y + dy / D * 0.7 }; }); // a hair larger, so no seams show
+      const mid = (z00 + z10 + z01 + z11) / 4; B.quads.push({ x: X, y: Y, w: h2, path: pathOf(o), a: mid - gx * mx - gy * my, b: gx, c: gy, d: 0, worn: 0, scr });
     }
     if (!ramp) continue;
     for (const [dx, dy, x0, y0, x1, y1] of [[0, -1, 1, 0, 0, 0], [-1, 0, 0, 0, 0, 1], [0, 1, 0, 1, 1, 1], [1, 0, 1, 1, 1, 0]]) { // open flanks of the ramp
       const n = at(x + dx, y + dy); if (n >= 0 && (n >= h || G.edgeOK(i, (y + dy) * C + x + dx))) continue;
       const P = (a: number, b: number, inside: boolean) => { const s = inside ? -e : e; return G.liftAt((x + a) * CELL + (dx ? dx * s : a ? -e : e), (y + b) * CELL + (dy ? dy * s : b ? -e : e)) * (HL / LEVEL); };
-      const low = Math.max(0, n) * (HL / LEVEL); B.sides.push({ a: { x: (x + x0) * CELL, y: (y + y0) * CELL }, b: { x: (x + x1) * CELL, y: (y + y1) * CELL }, nx: dx, ny: dy, b0: low, b1: low, t0: P(x0, y0, true), t1: P(x1, y1, true) });
+      const low = Math.max(0, n) * (HL / LEVEL); B.sides.push({ a: bend(G, (x + x0) * CELL, (y + y0) * CELL), b: bend(G, (x + x1) * CELL, (y + y1) * CELL), nx: dx, ny: dy, b0: low, b1: low, t0: P(x0, y0, true), t1: P(x1, y1, true) });
     }
   }
   // the worn track up a ramp is strongest in the middle of the slope and fades out toward its sides
   for (const B of bands) { const m = new Map<number, number>(), id = (q: Quad, a: number, b: number) => (Math.round(q.y / h2) + b) * 9999 + Math.round(q.x / h2) + a;
     for (const q of B.quads) m.set(id(q, 0, 0), Math.max(0, Math.min(1, (Math.hypot(q.b, q.c) - 0.02) / 0.06)));
-    for (const q of B.quads) { let t = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) t += m.get(id(q, a, b)) || 0; q.worn = Math.min(1, Math.max(0, t / 25 - 0.15) * 1.3); } }
+    for (const q of B.quads) { let t = 0, n = 0; for (let b = -5; b <= 5; b++) for (let a = -5; a <= 5; a++) if (a * a + b * b < 28) { n++; t += m.get(id(q, a, b)) || 0; } q.worn = Math.min(1, Math.max(0, t / n - 0.46 + landNoise(q.x / 40, q.y / 40) * 0.25) * 2.2); } }
 }
 /** level (1, 2) of the high ground that hides this ground point from the camera, or 0 */
 export function hiddenBy(G: Grid, x: number, y: number) {
@@ -376,7 +398,7 @@ export function drawLand(c: Ctx, G: Grid, m: MapDef, S: Space, sun: Sun, shadow:
   buildLand(G);
   const biome = m.biome || 'desert', B = biomeOf(m), pat = terrainPattern(c, biome, 'ground') || B.base, k = rotKey();
   const main = c, live = S, cliffP = terrainPattern(c, biome, 'cliff'), rock = topPat(c, biome), sl = Math.hypot(sun.x, sun.y) || 1;
-  const isFace = (f: Quad | Face): f is Face => 'path' in f;
+  const isFace = (f: Quad | Face): f is Face => 'nx' in f;
   bands.forEach((b, bi) => {
     const L = bi + 1, z = L * HL, z0 = bi * HL;
     if (b.rot !== k) {
@@ -384,7 +406,14 @@ export function drawLand(c: Ctx, G: Grid, m: MapDef, S: Space, sun: Sun, shadow:
       for (const l of b.loops) { // the high side is on the left of every piece, so outward is to the right of travel
         let u = 0; const n = l.pts.length;
         for (let i = 0; i < n; i++) { const p = l.pts[i], q = l.pts[(i + 1) % n], dx = q.x - p.x, dy = q.y - p.y, D = Math.hypot(dx, dy) || 1;
-          if (!l.open[i]) { const f = face(p, q, -dy / D, dx / D, z0, z0, z, z, u); if (f) b.walls.push(f); } u += D; }
+          if (!l.open[i]) { // scree at the foot, a ledge part-way up, then the sheer wall
+            const j = (i + 1) % n, off = (k: number, m: number): Pt => ({ x: l.pts[k].x + l.n[k].x * l.out[k] * m, y: l.pts[k].y + l.n[k].y * l.out[k] * m }), h = (k: number, f: number) => z0 + HL * l.mid[k] * f, nx = -dy / D, ny = dx / D;
+            const put = (a: Pt, bb: Pt, b0: number, b1: number, t0: number, t1: number, at: Pt, bt: Pt, tone: number) => { const f = face(a, bb, nx, ny, b0, b1, t0, t1, u + tone * 60, at, bt); if (f) { f.tone = tone; f.d = proj((p.x + q.x) / 2, (p.y + q.y) / 2).y + (tone === 2 ? 0 : 0.5 + tone); b.walls.push(f); } };
+            put(p, q, h(i, 0.8), h(j, 0.8), z, z, p, q, 2);
+            put(off(i, 0.62), off(j, 0.62), h(i, 0.35), h(j, 0.35), h(i, 1), h(j, 1), off(i, 0.3), off(j, 0.3), 0);
+            put(off(i, 0.3), off(j, 0.3), h(i, 1), h(j, 1), h(i, 1) + 1, h(j, 1) + 1, p, q, 3);
+            put(off(i, 1.35), off(j, 1.35), z0, z0, h(i, 0.42), h(j, 0.42), off(i, 0.6), off(j, 0.6), 1); }
+          u += D; }
       }
       b.walls.sort((p, q) => p.d - q.d);
       const d = toCam(), hid = (x: number, y: number) => { for (const t of [30, 60, 90]) { const X = x + d.x * t, Y = y + d.y * t; if (X > 0 && Y > 0 && X < m.w && Y < m.h && G.hgt![G.cellOf(X, Y)] >= L * LEVEL) return true; } return false; };
@@ -408,8 +437,8 @@ export function drawLand(c: Ctx, G: Grid, m: MapDef, S: Space, sun: Sun, shadow:
         if (isFace(q)) { S.iso(); drawFace(c, q, cliffP, sun, B.cliffLit); continue; }
         if (!S.on(q.x, q.y, q.x + q.w, q.y + q.w)) continue;
         const s = S.k; c.setTransform(t.a, t.b - q.b * s, t.c, t.d - q.c * s, t.e, t.f - q.a * s);
-        const lum = (q.b * sun.x + q.c * sun.y) / sl; // + = the slope climbs away from the sun side, so it lies in shade
-        const fill = (f: string | CanvasPattern) => { c.fillStyle = f; c.fillRect(q.x - 0.4, q.y - 0.4, q.w + 0.8, q.w + 0.8); };
+        const lum = (q.b * sun.x + q.c * sun.y) / sl * (0.35 + 0.65 * q.worn); // + = the slope climbs away from the sun side, so it lies in shade
+        const fill = (f: string | CanvasPattern) => { c.fillStyle = f; c.fill(q.path); };
         fill(pat); if (over) fill(over);
         if (q.scr && rock) { c.globalAlpha = biome === 'grassland' ? 0.4 : 0.6; fill(rock); c.globalAlpha = 1; }
         const hz = (q.a + q.b * (q.x + q.w / 2) + q.c * (q.y + q.w / 2)) / HL; if (hz > 0.05) fill(`rgba(255,246,222,${(0.07 * hz).toFixed(3)})`);
@@ -422,7 +451,7 @@ export function drawLand(c: Ctx, G: Grid, m: MapDef, S: Space, sun: Sun, shadow:
     if (rock && biome !== 'grassland') { c.save(); c.clip(b.top, 'evenodd'); c.strokeStyle = rock; for (const w of [70, 48, 28, 14]) { c.globalAlpha = 0.13; c.lineWidth = w; c.stroke(b.rim); } c.restore(); } // bare rock along the edges
     c.fillStyle = `rgba(255,246,222,${0.07 * L})`; c.fill(b.top, 'evenodd');
     c.strokeStyle = 'rgba(30,20,10,0.3)'; c.lineWidth = 6; c.stroke(b.rim); c.strokeStyle = 'rgba(255,240,212,0.62)'; c.lineWidth = 2.4; c.stroke(b.rim); // a clear edge, also where the drop faces away
-    S.iso(); for (const f of b.walls) drawFace(c, f, cliffP, sun, B.cliffLit);
+    S.iso(); for (const f of b.walls) { drawFace(c, f, cliffP, sun, B.cliffLit); if (f.tone === 1) { c.globalAlpha = 0.5; c.fillStyle = B.base; c.fill(f.path); c.globalAlpha = 1; } else if (f.tone === 3) { c.fillStyle = 'rgba(255,240,212,0.1)'; c.fill(f.path); } }
     slope(b.front);
     };
     // new craters and tracks reach the high ground's picture every few seconds

@@ -3,7 +3,7 @@
 // time are fine (lockstep only covers sim.ts). Each client may draw a slightly different puff of
 // smoke; every client still runs the identical game.
 
-import { MapDef } from './map';
+import { MapDef, BarrierLook } from './map';
 import { SimEvent, World, Ent } from './sim';
 import { UNITS, CARRIER } from './data';
 import { waterOf } from './scenery';
@@ -255,7 +255,7 @@ function paintMarks(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, R: () =
   if (m.arena) paintArenaEdge(c, m, B);
 }
 
-export type Shape = { rect?: { x: number; y: number; w: number; h: number }; circ?: { x: number; y: number; r: number } };
+export type Shape = { rect?: { x: number; y: number; w: number; h: number; look?: BarrierLook }; circ?: { x: number; y: number; r: number; look?: BarrierLook } };
 // every obstacle as a shape, grouped by kind
 export function obstacles(m: MapDef, kind: string): Shape[] {
   const out: Shape[] = [];

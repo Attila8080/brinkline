@@ -4,7 +4,7 @@ import { MapDef } from './map';
 import { proj } from './game';
 import { terrainPattern } from './terrain';
 import { Shape, obstacles, biomeOf, inPoly, seeded, rockOutline } from './vfx';
-import { Pt, Sun, Space, Box, Pic, Face, face, drawFace, picture, sheetBox, lookOf, pathOf, box, rotKey } from './scenery';
+import { Pt, Sun, Space, Box, Pic, Face, face, drawFace, picture, sheetBox, lookOf, pathOf, box, rotKey, inset } from './scenery';
 type Ctx = CanvasRenderingContext2D;
 
 const dims = (s: Shape) => s.rect ? { x: s.rect.x + s.rect.w / 2, y: s.rect.y + s.rect.h / 2, w: s.rect.w, h: s.rect.h } : { x: s.circ!.x, y: s.circ!.y, w: s.circ!.r * 2, h: s.circ!.r * 2 };
@@ -15,10 +15,10 @@ export function barrierLook(m: MapDef, s: Shape): 'rock' | 'chasm' | 'peak' {
   if (looksMap !== m) {
     looksMap = m; looks = new Map(); const look = m.biome === 'rocky' ? 'peak' : (m.biome || 'desert') === 'desert' ? 'chasm' : null;
     const groups: { d: number; l: Shape[] }[] = [];
-    if (look) for (const q of obstacles(m, 'rock')) { const p = dims(q); if (p.w * p.h < 130 * 130 && !q.rect) continue; const d = Math.hypot(p.x - m.w / 2, p.y - m.h / 2), g = groups.find(o => Math.abs(o.d - d) < 9); if (g) g.l.push(q); else groups.push({ d, l: [q] }); }
+    if (look) for (const q of obstacles(m, 'rock')) { if ((q.rect || q.circ)!.look) continue; const p = dims(q); if (p.w * p.h < 130 * 130 && !q.rect) continue; const d = Math.hypot(p.x - m.w / 2, p.y - m.h / 2), g = groups.find(o => Math.abs(o.d - d) < 9); if (g) g.l.push(q); else groups.push({ d, l: [q] }); }
     groups.sort((a, b) => a.d - b.d).forEach((g, i) => { if (i % 2 === 0) for (const q of g.l) looks.set(keyOf(q), look!); });
   }
-  return looks.get(keyOf(s)) || 'rock';
+  return (s.rect || s.circ)!.look || looks.get(keyOf(s)) || 'rock';
 }
 const rngOf = (s: Shape) => { const d = dims(s); return seeded(Math.round(d.x * 17 + d.y * 5 + d.w)); };
 
@@ -97,8 +97,10 @@ export function paintChasmsFlat(c: Ctx, m: MapDef) {
 
 // ---------- mountains ----------
 export interface Peaks { tri: { a: number; b: number; c: number }[]; v: { x: number; y: number; z: number }[]; shade: { o: Pt[]; h: number }[]; H: number; snow: number }
+/** a mountain's foot spreads a little past the ground it blocks: low slopes that a passing tank may brush */
+export const peakBase = (s: Shape) => inset(rockOutline(s), s.circ ? -20 : -14);
 export function peaksOf(s: Shape): Peaks {
-  const base = rockOutline(s), p = dims(s), R = rngOf(s), size = Math.min(p.w, p.h), long = Math.max(p.w, p.h), H = (62 + size * 0.42) * (0.84 + R() * 0.34), across = p.h > p.w;
+  const base = peakBase(s), q = dims(s), G2 = s.circ ? 36 : 22, p = { ...q, w: q.w + G2, h: q.h + G2 }, R = rngOf(s), size = Math.min(p.w, p.h), long = Math.max(p.w, p.h), H = (66 + size * 0.68) * (0.84 + R() * 0.34), across = p.h > p.w;
   // a row of summits along the longer side, the tallest near the middle, with lower shoulders between and in front
   const tops: { x: number; y: number; z: number; r: number; f: number }[] = [], n = Math.max(1, Math.round(long / (size * 0.72)));
   const add = (u: number, v: number, z: number, r: number) => tops.push({ x: p.x + (across ? v : u), y: p.y + (across ? u : v), z, r, f: R() * 6.28 });
@@ -123,7 +125,7 @@ export function peaksOf(s: Shape): Peaks {
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
 export function paintPeaks(c: Ctx, P: Peaks, foot: Path2D, S: Space, sun: Sun, pat: CanvasPattern | null, live = false) { // live = the camera is turning: no fine rock grain, to stay quick
   if (live) pat = null;
-  S.flat(0); c.lineJoin = 'round'; c.strokeStyle = 'rgba(20,18,16,0.12)'; for (const w of [20, 10]) { c.lineWidth = w; c.stroke(foot); }
+  S.flat(0); c.lineJoin = 'round'; c.strokeStyle = 'rgba(52,50,48,0.16)'; for (const w of [52, 38, 26, 14]) { c.lineWidth = w; c.stroke(foot); }
   S.iso(); const q = P.v.map(v => { const s = proj(v.x, v.y); return { x: s.x, y: s.y - v.z, g: s.y }; }), l = Math.hypot(sun.x, sun.y) || 1, sx = -sun.x / l * 0.78, sy = -sun.y / l * 0.78, sz = 0.62;
   const list = P.tri.map(t => ({ t, d: q[t.a].g + q[t.b].g + q[t.c].g })).sort((a, b) => a.d - b.d);
   if (pat) pat.setTransform(new DOMMatrix([0.4, 0, 0, 0.4, 0, 0]));
@@ -140,7 +142,7 @@ export function paintPeaks(c: Ctx, P: Peaks, foot: Path2D, S: Space, sun: Sun, p
 }
 /** the top-down view: the same mountain lit from the side, straight from above */
 export function paintPeaksFlat(c: Ctx, s: Shape) {
-  const P = peaksOf(s), o = rockOutline(s); c.save(); c.fillStyle = 'rgba(16,14,14,0.34)'; c.save(); c.translate(16, 14); c.fill(pathOf(o)); c.restore();
+  const P = peaksOf(s), o = peakBase(s); c.save(); c.fillStyle = 'rgba(16,14,14,0.34)'; c.save(); c.translate(16, 14); c.fill(pathOf(o)); c.restore();
   for (const t of P.tri) {
     const a = P.v[t.a], b = P.v[t.b], d = P.v[t.c], ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = d.x - a.x, vy = d.y - a.y, vz = d.z - a.z;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const n = (Math.hypot(nx, ny, nz) || 1) * (nz < 0 ? -1 : 1); nx /= n; ny /= n; nz /= n;
