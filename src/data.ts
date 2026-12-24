@@ -137,7 +137,7 @@ export const UNITS: Record<string, UnitDef> = {
     s: 55, p: 0, pop: 1.3, time: 7, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 4,
     ability: { kind: 'speed', name: 'Rush', cd: 18, dur: 3 } },
   tube: { key: 'tube', name: 'Tube team', short: 'TUB', cls: 'inf', tier: 1, hp: 158, dmg: 34, range: 178, cd: sec(2), speed: 64,
-    s: 80, p: 0, pop: 1.3, time: 8, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 11, from: 'barracks', men: 2,
+    s: 75, p: 0, pop: 1.3, time: 8, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 11, from: 'barracks', men: 2,
     bonus: { mantis: 1.15 }, ability: { kind: 'rate', name: 'Quick load', cd: 20, dur: 4 } },
   coyote: { key: 'coyote', name: 'Coyote', short: 'COY', cls: 'veh', tier: 1, hp: 164, dmg: 8.6, range: 150, cd: sec(0.6), speed: 128,
     s: 95, p: 0, pop: 1.5, time: 9, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 16, from: 'garage',
@@ -272,9 +272,9 @@ export type Alien = 'elders' | 'shards' | 'veil';
 // What each race makes of the shared alien numbers (hp, shield, speed, price: times the entry in UNITS), its army limit, and the
 // light of its shields and guns (rgb, hex, deep). A race may also replace single numbers of one unit (own).
 export const RACES: Record<Alien, { hp: number; shield: number; speed: number; price: number; popCap: number; own?: Record<string, Partial<UnitDef>>; rgb: string; hex: string; deep: string }> = {
-  elders: { hp: 1.3, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
-  shards: { hp: 0.75, shield: 1.4, speed: 1, price: 1, popCap: 50, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
-  veil: { hp: 0.9, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+  elders: { hp: 1.24, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  shards: { hp: 0.79, shield: 1.4, speed: 1, price: 1, popCap: 50, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
+  veil: { hp: 0.92, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
 };
 export const ALIEN_KEYS = Object.keys(RACES) as Alien[];
 export const isAlien = (s: unknown): s is Alien => ALIEN_KEYS.includes(s as Alien);
