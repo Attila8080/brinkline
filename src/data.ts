@@ -234,7 +234,8 @@ export interface SideDef {
   popCap?: number; // instead of RULES.popCap
   rankBonus?: number; // instead of RANKS.bonus
   bldCost?: number; // what buildings cost it in supply, as a share of BLDS
-  bldHp?: number; // health of the buildings it puts up, as a share of BLDS (the Command base it starts with is not affected)
+  bldHp?: number; // health of the buildings it puts up, as a share of BLDS (the Command base it starts with is not affected, unless it has a shield)
+  bldShield?: number; // its buildings, Command base included, carry a shield worth this share of their BLDS health (BLD_SHIELD)
 }
 export const SIDES: Record<Side, SideDef> = {
   us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
@@ -251,8 +252,13 @@ export const SIDES: Record<Side, SideDef> = {
   drift: { name: 'The Drift', short: 'Drift', info: 'aliens: few troops, shields, dogs',
     trains: { barracks: ['hound', 'trooper', 'piercer', 'binder'], garage: ['skiff', 'drifter', 'aegis', 'needle', 'strider'], airpad: ['manta'] },
     start: [['trooper', 230, -30], ['hound', 230, 30], ['skiff', 265, 0]], crate: ['skiff', 'drifter', 'aegis', 'needle'],
-    popCap: 50 },
+    popCap: 50, bldHp: 0.7, bldShield: 0.4 },
 };
+// a building's full health and shield when this side puts it up
+export function bldStats(kind: string, side: Side) {
+  const d = BLDS[kind], S = SIDES[side];
+  return { hp: d.s > 0 || S.bldShield ? Math.round(d.hp * (S.bldHp ?? 1)) : d.hp, shield: Math.round(d.hp * (S.bldShield ?? 0)) };
+}
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
 // Alien clans: a look and a voice, nothing else. Units, stats and orders are the same, so the simulation never sees them.
@@ -343,6 +349,8 @@ export const BOMB = { early: 0.4, hauler: { dmg: 330, r: 150, fuse: sec(4) }, cr
 // Damage comes off the shield first and the rest carries on to health. Left alone for `delay`, it comes back at `rate` of
 // its full strength a second. Explosions (area damage) wear a shield down at `blast` strength.
 export const SHIELD = { delay: sec(6), rate: 0.08, blast: 0.5 };
+// Buildings: slower to come back, and explosions wear them down at full strength, so artillery still breaks a base.
+export const BLD_SHIELD = { delay: sec(10), rate: 0.04 };
 // The Aegis: shots from outside the dome at its side's units inside come off the dome's shield. brace: share of that it takes while braced.
 export const DOME = { delay: sec(8), rate: 0.08, brace: 0.4 };
 export const DRIFT = {

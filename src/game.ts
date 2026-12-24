@@ -229,7 +229,7 @@ export class Game {
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
     const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i])), drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
-    setPlayerClans(drift); for (const c of drift) Assets.loadClan(c);
+    setPlayerClans(drift); for (const [i, c] of clans.entries()) if (this.world.players[i].side === 'drift') Assets.loadClan(c);
     setVoiceClan(clans[this.me]); preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
 
@@ -375,7 +375,7 @@ export class Game {
           break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
         case 'shieldDown': case 'blink': case 'sweep': case 'jam': {
-          const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('drift_' + e.t.toLowerCase(), (e.t === 'shieldDown' && e.kind !== 'aegis' ? 0.25 : 0.6) * ear, this.panOf(e.x, e.y));
+          const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('drift_' + e.t.toLowerCase(), (e.t === 'shieldDown' && e.kind !== 'aegis' && !BLDS[e.kind!] ? 0.25 : 0.6) * ear, this.panOf(e.x, e.y));
           if (e.t === 'jam' && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 36, max: 36, color: '#5ff0dc', text: 'Jammed' });
           break;
         }
@@ -1135,7 +1135,7 @@ export class Game {
       if (!b) return '';
       if (b.type === 'site') return 'Expansion site';
       if (b.type === 'tower') return `Signal mast · ${b.laser ? 'laser Level ' + b.laser : 'no laser'} · generator Level ${b.gen + 1} · +${+this.world.mastPower(b).toFixed(2)}⚡/s${b.upProg ? (b.upGen ? ' · generator upgrading…' : ' · fitting laser…') : ''}`;
-      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${FIELD[b.kind] && b.built ? `  · ${this.world.occupants(b).length}/${FIELD[b.kind].seats} inside` : ''}${BLDS[b.kind].pincome && b.built ? `  · +${+BLDS[b.kind].pincome!.toFixed(2)}⚡/s` : ''}`;
+      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${Math.round(b.maxHp)}${b.shMax && b.built ? `  · shield ${Math.ceil(b.sh)}/${Math.round(b.shMax)}` : ''}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${FIELD[b.kind] && b.built ? `  · ${this.world.occupants(b).length}/${FIELD[b.kind].seats} inside` : ''}${BLDS[b.kind].pincome && b.built ? `  · +${+BLDS[b.kind].pincome!.toFixed(2)}⚡/s` : ''}`;
     }
     if (!this.sel.size) return '';
     const counts: Record<string, number> = {};

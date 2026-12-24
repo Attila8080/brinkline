@@ -4,7 +4,7 @@
 import { World, Command, Cmd, Ent, SimEvent } from '../src/sim';
 import { MapDef, mapFor } from '../src/map';
 import { AI } from '../src/ai';
-import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor } from '../src/data';
+import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, BLD_SHIELD, BLDS, FACTORY, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor } from '../src/data';
 import { validCommand } from '../src/lockstep';
 import { checkStart, SIDES as RELAY_SIDES, CLANS as RELAY_CLANS } from '../server/room';
 import { quickStartCfg } from '../server/quick';
@@ -49,6 +49,28 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   const hp = t.hp; idle(w, sec(14)); ok(t.sh === S && t.hp === hp, 'all the way, and health does not');
   w.hurt(t, 80, null, 1, true); ok(near(t.sh, S - 40), 'explosions do half damage to it');
   t.sh = 5; press(w, t); ok(t.sh === S && t.abilCd > 0, 'Surge fills it at once');
+}
+
+// ---------- buildings: shields, less health ----------
+{
+  const w = fresh(), D = BLDS.barracks, hq = w.get(w.players[0].hq)!, foe = w.get(w.players[1].hq)!, HP = Math.round(D.hp * 0.7), S = Math.round(D.hp * 0.4);
+  ok(hq.maxHp === BLDS.hq.hp * 0.7 && hq.sh === BLDS.hq.hp * 0.4 && foe.maxHp === BLDS.hq.hp && !foe.shMax && !foe.sh, 'the Command base too: 70% health and a shield worth 40%; the other side has neither');
+  step(w, 0, { t: 'build', base: hq.id, slot: 0, kind: 'barracks' }); const b = [...w.ents.values()].find(e => e.kind === 'barracks')!;
+  ok(!!b && !b.built && b.sh === 0, 'no shield while it goes up');
+  idle(w, sec(D.time) + 1); ok(b.built && b.maxHp === HP && near(b.hp, HP) && b.sh === S, 'finished: full health, full shield');
+  w.hurt(b, 100, null, 1); ok(near(b.sh, S - 100) && near(b.hp, HP), 'hits come off the shield first');
+  w.hurt(b, 100, null, 1, true); ok(near(b.sh, S - 200), 'explosions at full strength');
+  w.hurt(b, S, null, 1); ok(b.sh === 0 && near(b.hp, HP - 200) && w.events.some(e => e.t === 'shieldDown' && e.kind === 'barracks'), 'then the rest off its health');
+  idle(w, BLD_SHIELD.delay - 1); ok(b.sh === 0, 'hit lately, it stays down');
+  idle(w, TICK_HZ + 2); ok(near(b.sh, S * BLD_SHIELD.rate, S * BLD_SHIELD.rate * 0.15), `then it comes back at ${BLD_SHIELD.rate * 100}% a second`);
+  const hp = b.hp; idle(w, sec(26)); ok(b.sh === S && b.hp === hp, 'all the way, and health does not');
+  step(w, 0, { t: 'upgrade', bld: b.id } as any); idle(w, sec(120)); ok(b.lvl === 2 ? near(b.shMax, S * FACTORY.hpMul) && near(b.sh, b.shMax) : false, 'a factory upgrade strengthens the shield as well');
+  w.takeBld(b, 1); w.hurt(b, 50, null, 0); ok(b.owner === 1 && near(b.sh, b.shMax - 50), 'captured, it keeps its shield'); ok(b.maker === 0, 'and the look of the side that built it');
+}
+{ // new troops are announced with their id, so the light can find them
+  const w = fresh(), hq = w.get(w.players[0].hq)!, b = w.spawnBld('barracks', 0, hq.x + 150, hq.y, hq.id, 0, true); hq.slots[0] = b.id;
+  step(w, 0, { t: 'train', bld: b.id, kind: 'trooper' } as any); let e: SimEvent | undefined; for (let i = 0; i < sec(60) && !e; i++) { w.step([]); e = w.events.find(v => v.t === 'ready'); }
+  ok(!!e && w.get(e.id!)?.kind === 'trooper', 'a finished unit is announced with its id');
 }
 
 // ---------- the Aegis ----------

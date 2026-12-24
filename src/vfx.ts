@@ -5,7 +5,7 @@
 
 import { MapDef, BarrierLook } from './map';
 import { SimEvent, World, Ent } from './sim';
-import { UNITS, CARRIER, CLANS, glowOf } from './data';
+import { UNITS, BLDS, CARRIER, CLANS, glowOf } from './data';
 import { skinOf } from './models';
 import { waterOf } from './scenery';
 import { barrierLook, paintChasmsFlat, paintPeaksFlat } from './barriers';
@@ -23,12 +23,12 @@ export const PAL = {
 export const LIGHT = { x: 6, y: 7 }; // shadow offset per unit of height (sun high, top-left)
 
 // ---------- per-entity visual state ----------
-export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; face?: number; hive?: Hive }
+export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; warp: number; face?: number; hive?: Hive }
 const vis = new Map<number, Vis>();
 let frameNo = 0;
 export function visOf(e: Ent): Vis {
   let v = vis.get(e.id);
-  if (!v) { v = { tur: Math.atan2(e.fy || 0, e.fx || 1), aimT: 0, recoil: 0, flash: 0, hpShown: e.hp, lastHp: e.hp, track: 0, lx: e.x, ly: e.y, dustT: 0, seen: frameNo, still: 9 }; vis.set(e.id, v); }
+  if (!v) { v = { tur: Math.atan2(e.fy || 0, e.fx || 1), aimT: 0, recoil: 0, flash: 0, hpShown: e.hp, lastHp: e.hp, track: 0, lx: e.x, ly: e.y, dustT: 0, seen: frameNo, still: 9, warp: 0 }; vis.set(e.id, v); }
   v.seen = frameNo;
   return v;
 }
@@ -607,9 +607,11 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       add({ k: 'ring', x: e.x, y: e.y, life: 0.3, size: 6, grow: 26, col: `rgba(${GLOW},0.8)` });
       const g = e.id !== undefined ? w.get(e.id) : undefined; if (g) visOf(g).flash = 1;
     } else if (e.t === 'shieldDown') { // the shield is gone: it breaks up in splinters
-      const big = e.kind === 'aegis', cx = big ? e.x2 ?? e.x : e.x, cy = big ? e.y2 ?? e.y : e.y, R = big ? DOME_R : 16;
+      const big = e.kind === 'aegis', cx = big ? e.x2 ?? e.x : e.x, cy = big ? e.y2 ?? e.y : e.y, home = BLDS[e.kind!], R = big ? DOME_R : home ? home.radius * 1.2 : 16;
       add({ k: 'ring', x: cx, y: cy, life: 0.4, size: R * 0.8, grow: R * 0.6, col: TINT });
-      for (let i = 0; i < (big ? 36 : 9); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(30, 110); add({ k: 'spark', x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.3, 0.6), size: 2.2, col: i % 2 ? '#f2fcff' : TINT }); }
+      for (let i = 0; i < (big ? 36 : home ? 22 : 9); i++) { const a = rnd(0, Math.PI * 2), sp = rnd(30, 110); add({ k: 'spark', x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.3, 0.6), size: 2.2, col: i % 2 ? '#f2fcff' : TINT }); }
+    } else if (e.t === 'ready') { // the Drift's new troops come in on a column of light (render.ts warpLight)
+      if (w.players[e.owner]?.side === 'drift' && e.id !== undefined) { const u = w.get(e.id); if (u) visOf(u).warp = 1; }
     } else if (e.t === 'blink') { // gone here, there a moment later, with a streak between
       for (const [bx, by, t] of [[e.x, e.y, 0], [e.x2!, e.y2!, -0.08]]) { add({ k: 'ring', x: bx, y: by, life: 0.45, size: 8, grow: 44, col: TINT, t }); for (let i = 0; i < 10; i++) add({ k: 'spark', x: bx, y: by, vx: rnd(-90, 90), vy: rnd(-90, 90), life: rnd(0.25, 0.5), size: 2, col: '#f2fcff', t }); }
       addHigh({ k: 'bolt', x: e.x, y: e.y, l0: 10, x2: e.x2!, y2: e.y2!, l1: 10, life: 0.25, size: 5, col: TINT });
@@ -690,7 +692,7 @@ export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent)
   for (const e of w.ents.values()) {
     if (e.type !== 'unit' && e.type !== 'bld') continue;
     const v = visOf(e);
-    v.recoil = Math.max(0, v.recoil - dt * 5); v.flash = Math.max(0, v.flash - dt * 8);
+    v.recoil = Math.max(0, v.recoil - dt * 5); v.flash = Math.max(0, v.flash - dt * 8); v.warp = Math.max(0, v.warp - dt); // about a second of light
     if (e.hp < v.lastHp) v.flash = 1;
     v.lastHp = e.hp;
     v.hpShown += (e.hp - v.hpShown) * Math.min(1, dt * 3);

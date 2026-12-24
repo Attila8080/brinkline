@@ -8,7 +8,7 @@ import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, glowOf } from './data';
 import { Assets } from './assets';
-import { hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
+import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
@@ -262,7 +262,11 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       }
     }
     upright(ctx, b.x, b.y, H);
-    if (b.hp < b.maxHp || g.selBld === b.id) hpBar(ctx, b.x, b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16), b.radius * 1.8, b, b.owner);
+    if (b.sh > 0) { shieldShell(ctx, b); upright(ctx, b.x, b.y, H); }
+    if (b.hp < b.maxHp || (b.built && b.sh < b.shMax) || g.selBld === b.id) {
+      const by = b.y - (ISO ? b.radius * 0.75 + 14 : b.radius + 16); hpBar(ctx, b.x, by, b.radius * 1.8, b, b.owner);
+      if (b.shMax && b.built) shieldBar(ctx, b.x, by - 5, b.radius * 1.8, b.sh / b.shMax, b.maker);
+    }
     clearZ(ctx);
   }
   for (const u of units) {
@@ -293,6 +297,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
+    if (visOf(u).warp > 0) { warpLight(ctx, p.x, p.y, u, visOf(u).warp); ground(ctx); }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     clearZ(ctx);
   }
@@ -513,8 +518,12 @@ function shade3d(ctx: CanvasRenderingContext2D, key: string, x: number, y: numbe
   const p = modelShadow(key, ang, SUN.x, SUN.y, tur, scale); if (!p) return;
   ctx.translate(x, y); ctx.fill(p); ctx.translate(-x, -y);
 }
+// a building keeps the look of the side that put it up, also after somebody takes it (the paint is the new owner's)
+const modelOf = (b: Ent) => bldModel(b.kind, RW?.players[b.maker]?.side, b.maker);
+const keyOf = (b: Ent) => modelOf(b).key;
 function shadowBld(ctx: CanvasRenderingContext2D, b: Ent) {
-  if (b.built && hasModel(b.kind)) { shade3d(ctx, b.kind, b.x, b.y, 0, visOf(b).tur); return; }
+  if (!modelOf(b).ready) return;
+  if (b.built && hasModel(keyOf(b))) { shade3d(ctx, keyOf(b), b.x, b.y, 0, visOf(b).tur); return; }
   const r = b.radius, hgt = b.built ? (b.kind === 'hq' ? 2.2 : b.kind === 'pad' || b.kind === 'airpad' ? 0.7 : 1.4) : 0.4;
   const ox = LIGHT.x * hgt, oy = LIGHT.y * hgt;
   if (b.kind === 'hq' || b.kind === 'outpost') { poly(ctx, b.x + ox, b.y + oy, r, 6, Math.PI / 6); ctx.fill(); }
@@ -532,6 +541,7 @@ function drawHulk(ctx: CanvasRenderingContext2D, kind: string, x: number, y: num
 }
 
 function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
+  const { key, ready } = modelOf(b); if (!ready) return; // its pictures are still on their way
   const v = visOf(b);
   const p = palFor(b.owner);
   if (!b.built) {
@@ -539,14 +549,14 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
     const r = b.radius, k = b.prog / (BLDS[b.kind].time * 20);
     ctx.fillStyle = PAL.concreteDark; roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.fill();
     ctx.save(); roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.clip();
-    ctx.globalAlpha = 0.35 + k * 0.5; if (!hasModel(b.kind) || !drawModelTop(ctx, b.kind, b.owner, b.x, b.y, { ang: 0 })) bldBody(ctx, b, p, v); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.35 + k * 0.5; if (!hasModel(key) || !drawModelTop(ctx, key, b.owner, b.x, b.y, { ang: 0 })) bldBody(ctx, b, p, v); ctx.globalAlpha = 1;
     ctx.strokeStyle = `rgba(232,196,64,${0.55 - k * 0.4})`; ctx.lineWidth = 3;
     for (let i = -r * 2; i < r * 2; i += 10) { ctx.beginPath(); ctx.moveTo(b.x + i, b.y - r); ctx.lineTo(b.x + i + r * 2, b.y + r); ctx.stroke(); }
     ctx.restore();
     ctx.strokeStyle = p.team; ctx.lineWidth = 2; roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.stroke();
     return;
   }
-  if (hasModel(b.kind) && drawModelTop(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, tur: MODELS[b.kind].tur ? v.tur : undefined, flash: v.flash })) { /* 3D model art */ }
+  if (hasModel(key) && drawModelTop(ctx, key, b.owner, b.x, b.y, { ang: 0, tur: MODELS[key].tur ? v.tur : undefined, flash: v.flash, seed: b.id })) { /* 3D model art */ }
   else {
     bldBody(ctx, b, p, v);
     if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
@@ -898,6 +908,8 @@ function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   if (RW?.underground(u)) { mound(ctx, u, x, y); ctx.globalAlpha = 0.3; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; return; }
   if (u.kind === 'carrier') { drawUnit0(ctx, u, x, y); drawHive(ctx, u, x, y); return; }
   if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
+  const warp = visOf(u).warp; // still forming in the light
+  if (warp > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * warpSolid(warp); drawUnit0(ctx, u, x, y); ctx.globalAlpha = a; return; }
   drawUnit0(ctx, u, x, y);
 }
 function drawUnit0(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
@@ -1192,6 +1204,34 @@ function shieldHit(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) 
   ctx.fillStyle = `rgba(${GLOW},${(a * 0.22).toFixed(3)})`; ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.arc(x, y - top, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 }
+// a building's shield: a thin shell that fades as it wears down and lights up when a hit lands on it
+function shieldShell(ctx: CanvasRenderingContext2D, b: Ent) {
+  const GLOW = glowOf(b.maker).rgb;
+  const R = b.radius * 1.3, f = b.sh / b.shMax, hit = visOf(b).flash, thin = f < 0.3 ? 0.7 + 0.3 * Math.sin(time * 14 + b.id) : 1; // nearly gone: it flickers
+  const a = Math.min(1, (0.14 + 0.3 * f + hit * 0.5) * thin);
+  const shape = () => { ctx.beginPath(); if (VIEW.iso) { ctx.ellipse(b.x, b.y, R, R * 0.95, 0, Math.PI, 0); ctx.ellipse(b.x, b.y, R, R * 0.5, 0, 0, Math.PI); } else ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.closePath(); };
+  upright(ctx, b.x, b.y, 0);
+  ctx.fillStyle = `rgba(${GLOW},${(a * 0.1 + hit * 0.08).toFixed(3)})`; shape(); ctx.fill();
+  ctx.strokeStyle = `rgba(${GLOW},${(a * 0.3).toFixed(3)})`; ctx.lineWidth = 5; ctx.stroke();
+  ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.5; ctx.stroke();
+}
+// a new unit warping in: rings open on the ground, a column of light stands over them and thins out as the unit turns solid (left: 1 to 0)
+const warpSolid = (left: number) => Math.max(0, Math.min(1, (0.85 - left) / 0.4));
+function warpLight(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent, left: number) {
+  const { rgb: GLOW, hex } = glowOf(u.owner), k = 1 - left, R = Math.max(15, u.radius * 1.25), open = Math.min(1, k / 0.2), a = Math.min(1, left / 0.45) * open, tall = R * 3.2 + 26;
+  ctx.globalCompositeOperation = 'lighter';
+  ground(ctx);
+  ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 2.4;
+  for (const r of [R * open, R * 0.62 * open]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+  const s = R * 1.5; ctx.globalAlpha = a * 0.8; ctx.drawImage(tinted(hex), x - s, y - s, s * 2, s * 2); ctx.globalAlpha = 1;
+  if (VIEW.iso) {
+    upright(ctx, x, y, 0);
+    const g = ctx.createLinearGradient(0, y - tall, 0, y); g.addColorStop(0, `rgba(${GLOW},0)`); g.addColorStop(1, `rgba(${GLOW},${(a * 0.24).toFixed(3)})`);
+    ctx.fillStyle = g;
+    for (const w of [R, R * 0.8, R * 0.6]) { ctx.beginPath(); ctx.ellipse(x, y, w, w * 0.5, 0, 0, Math.PI); ctx.lineTo(x - w, y - tall); ctx.lineTo(x + w, y - tall); ctx.closePath(); ctx.fill(); } // three widths, so its sides are soft
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
 function drawDome(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
   const GLOW = glowOf(u.owner).rgb;
   const d = UNITS[u.kind], R = d.dome!, k = 0.35 + 0.65 * (u.sh / d.shield!), braced = u.buffT > 0, hit = visOf(u).flash;
@@ -1446,7 +1486,7 @@ function sceneryFrame(g: Game) {
 function drawStanding(ctx: CanvasRenderingContext2D, e: Ent, x: number, y: number) {
   setZ(x, y); ground(ctx); ctx.fillStyle = PAL.shadow;
   if (e.type === 'unit') { if (e.owner >= 0) teamDisc(ctx, e, x, y + 1, e.radius * 1.05 + 3, false); ctx.fillStyle = PAL.shadow; if (hasModel(e.kind)) unitShade(ctx, e, x, y, unitH(e)); drawUnitIso(ctx, e, x, y); }
-  else if (e.type === 'bld') { if (e.built && hasModel(e.kind)) shade3d(ctx, e.kind, x, y, 0, visOf(e).tur); drawBldIso(ctx, e); }
+  else if (e.type === 'bld') { if (e.built && hasModel(keyOf(e))) shade3d(ctx, keyOf(e), x, y, 0, visOf(e).tur); drawBldIso(ctx, e); }
   else if (e.type === 'tower') { if (hasModel('mast')) shade3d(ctx, 'mast', x, y, 0, undefined, e.value > 1 ? 1.3 : 1); drawTowerIso(ctx, e); }
   else drawCrateIso(ctx, e);
   clearZ(ctx);
@@ -1492,7 +1532,7 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   for (const r of rocks) { if (!r.peak) castShadow(ctx, r.tiers[0].top, r.tiers[0].h1); }
   { const one = new Path2D(); for (const r of rocks) for (const q of r.peak?.shade || []) { const T = { x: q.o.reduce((a, p) => a + p.x, 0) / 6 + SUN.x * q.h, y: q.o.reduce((a, p) => a + p.y, 0) / 6 + SUN.y * q.h }; hull(q.o.concat(T)).forEach((p, i) => (i ? one.lineTo(p.x, p.y) : one.moveTo(p.x, p.y))); one.closePath(); } ctx.fill(one); } // each summit's own pointed shadow
   const zOn = (x: number, y: number) => { if (HG) { setZ(x, y); ground(ctx); ctx.fillStyle = PAL.shadow; } };
-  for (const b of blds) { if (hidden.has(b.id)) continue; zOn(b.x, b.y); if (b.built && hasModel(b.kind)) { shade3d(ctx, b.kind, b.x, b.y, 0, visOf(b).tur); continue; } castShadow(ctx, fpPoints(b), b.built ? bldH(b) : 4); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
+  for (const b of blds) { if (hidden.has(b.id)) continue; zOn(b.x, b.y); const { key, ready } = modelOf(b); if (!ready) continue; if (b.built && hasModel(key)) { shade3d(ctx, key, b.x, b.y, 0, visOf(b).tur); continue; } castShadow(ctx, fpPoints(b), b.built ? bldH(b) : 4); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
   for (const t of towers) {
     if (hidden.has(t.id)) continue;
     zOn(t.x, t.y);
@@ -1504,6 +1544,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   for (const u of units) { if (hidden.has(u.id)) continue; const p = pos.get(u.id)!; const H = unitH(u); zOn(p.x, p.y); if (hasModel(u.kind)) { unitShade(ctx, u, p.x, p.y, H); continue; } unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
   clearZ(ctx);
 
+  prepareLive(RS.z * RS.dpr, [...blds.map(b => ({ key: keyOf(b), owner: b.owner, o: { ang: 0, tur: b.built && MODELS[keyOf(b)]?.tur ? visOf(b).tur : undefined } })),
+    ...towers.map(t => ({ key: 'mast', owner: t.owner, o: { ang: 0, scale: t.value > 1 ? 1.3 : 1 } }))]);
   // ---- everything standing on the ground, back to front
   type Item = { d: number; x: number; y: number; f: () => void; id?: number }; // x, y: the point whose ground lifts it (high ground)
   const items: Item[] = [], put = (x: number, y: number, f: () => void, id?: number, bias = 0) => { if (id === undefined || !hidden.has(id)) items.push({ d: depth(x, y) + bias, x, y, f, id }); };
@@ -1541,11 +1583,11 @@ function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, 
 
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   const H = bldH(b), r = b.radius, p = palFor(b.owner);
-  const built = b.built;
-  if (built && hasModel(b.kind)) { // 3D model art, rendered at this camera angle
+  const built = b.built, { key, ready } = modelOf(b); if (!ready) return;
+  if (built && hasModel(key)) { // 3D model art, rendered at this camera angle
     const v = visOf(b);
-    drawModelIso(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, tur: MODELS[b.kind].tur ? v.tur : undefined, flash: v.flash }, (px, py, l) => upright(ctx, px, py, l));
-    if (b.kind === 'gen') { // the core throbs through its roof grille
+    drawModelIso(ctx, key, b.owner, b.x, b.y, { ang: 0, tur: MODELS[key].tur ? v.tur : undefined, flash: v.flash, seed: b.id }, (px, py, l) => upright(ctx, px, py, l));
+    if (key === 'gen') { // the core throbs through its roof grille
       const S = MODELS.gen.S, k = 0.55 + 0.45 * Math.sin(time * 4 + b.id), gx = b.x - 0.7 * S, gy = b.y + 0.8 * S;
       upright(ctx, gx, gy, 5.6 * S * 0.866); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + 0.4 * k;
       ctx.drawImage(tinted('#ffd34a'), gx - 20, gy - 16, 40, 32); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -1558,7 +1600,7 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
     }
     return;
   }
-  if (!built && hasModel(b.kind)) { drawSiteIso(ctx, b); return; }
+  if (!built && hasModel(key)) { drawSiteIso(ctx, b); return; }
   // concrete walls; the garage is clad in corrugated metal, the bunker is bare logs
   const metalWall = built && b.kind === 'garage', wood = built && !!FIELD[b.kind];
   const lit = built ? (wood ? '#9c6d3f' : metalWall ? p.light : '#a8a190') : '#8a8472';
@@ -1607,7 +1649,7 @@ function drawSiteIso(ctx: CanvasRenderingContext2D, b: Ent) {
     ctx.lineCap = 'butt';
   };
   face(false);
-  drawModelIso(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, rise: k }, (px, py, l) => upright(ctx, px, py, l + 2));
+  drawModelIso(ctx, keyOf(b), b.owner, b.x, b.y, { ang: 0, rise: k }, (px, py, l) => upright(ctx, px, py, l + 2));
   face(true);
   // welders at work
   const f = Math.floor(time * 9 + b.id), i = f % 4, t = hash01(f), a = sq[i], c = sq[(i + 1) % 4], wx = b.x + (a.x + (c.x - a.x) * t - b.x) * 0.8, wy = b.y + (a.y + (c.y - a.y) * t - b.y) * 0.8;
