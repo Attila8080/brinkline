@@ -15,3 +15,6 @@ Re-render everything into `art/` and regenerate `src/models-data.ts`:
 
 Camera: orthographic, 30 degrees down (matches VIEW.tilt 0.5), from azimuth 45; frame d = heading d * 11.25 deg.
 Rendered without ground shadow: the game draws shadows from each model's biggest solids, following the sun.
+
+`cn.js` holds every China unit (`render-game.html?u=cn&n=guard`; names: runner, guard, lance, lance-crew, mortar, mortar-crew, sapper,
+trench, ox, mantis, porcupine, comet, hornet, tortoise). Previews only: not yet in `gen_jobs.py` or the game.
