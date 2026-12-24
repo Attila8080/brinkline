@@ -93,17 +93,19 @@ const elders = {
 
 // ---------- Shards: cut crystal, sharp points, pieces that float ----------
 const F1 = M(K[0], { r: 0.28, m: 0.45 }), F2 = M(K[1], { r: 0.3, m: 0.5 }), F3 = M(K[2], { r: 0.4, m: 0.5 }), ICE = M(K[3], { r: 0.25, m: 0.15 }), FM = M(0xff00ff, { r: 0.4 });
-function shard(a, b, r, m, k = 0.35, n = 5, w = 1) { // a crystal from a to b, thickest (r) at share k of its length
-  const A = V(...a), B = V(...b), d = B.clone().sub(A), L = d.length(), pts = [[0, 0, 0], [0, L, 0]];
-  for (let i = 0; i < n; i++) { const q = i * 2 * Math.PI / n; pts.push([Math.cos(q) * r, L * k, Math.sin(q) * r * w]); }
-  const o = hull3(pts, m); o.position.copy(A); o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); return o;
+// crystals are cut like diamonds: many small facets, glassy, and marked `gem` so they flash as the light moves (render-game.html)
+const cutOf = new Map(), cut = m => { if (m === GLOW) return m; if (!cutOf.has(m)) { const c = m === FM ? m.clone() : M({ [F1.uuid]: 0x9fb6c9, [ICE.uuid]: 0xeaf6ff }[m.uuid] ?? 0x9fb6c9, { r: 0.08, m: 0.25 }); c.userData.gem = m === FM ? 0.6 : 1; c.envMapIntensity = 5; cutOf.set(m, c); } return cutOf.get(m); };
+function shard(a, b, r, m, k = 0.35, n = 5, w = 1) { // a crystal from a to b, thickest (r) at share k of its length, with a second ring of facets above
+  const A = V(...a), B = V(...b), d = B.clone().sub(A), L = d.length(), pts = [[0, 0, 0], [0, L, 0]], q = n + 1, k2 = k + (1 - k) * 0.42, r2 = 0.76;
+  for (let i = 0; i < q; i++) { const e = i * 2 * Math.PI / q, f = e + Math.PI / q; pts.push([Math.cos(e) * r, L * k, Math.sin(e) * r * w], [Math.cos(f) * r * r2, L * k2, Math.sin(f) * r * r2 * w], [Math.cos(f) * r * 0.72, L * k * 0.5, Math.sin(f) * r * 0.72 * w]); }
+  const o = hull3(pts, cut(m)); o.position.copy(A); o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); return o;
 }
 const hex = (r, y, o = 0, n = 6) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n + o) * r, y, Math.sin(i * 2 * Math.PI / n + o) * r]);
 const slab = (r0, r1, y0, y1, m, n = 6, o = 0) => hull3([...hex(r0, y0, o, n), ...hex(r1, y1, o, n)], m);
-const gem = (r, h, x, y, z, m) => { const o = at(new THREE.Mesh(new THREE.OctahedronGeometry(1), m), x, y, z); o.scale.set(r, h, r); return o; };
+const gem = (r, h, x, y, z, m) => { const o = at(hull3([[0, 1, 0], [0, -1, 0], ...hex(0.8, 0.42, 0, 8), ...hex(1, 0.05, Math.PI / 8, 8), ...hex(0.72, -0.4, 0, 8)], cut(m)), x, y, z); o.scale.set(r, h, r); return o; };
 const shards = {
   hq(t, u) { // a crown of leaning crystals round one that never touches the ground
-    t.add(slab(12.2, 13.4, 0, 0.7, F3), slab(12.0, 9.4, 0.7, 1.7, F1), slab(9.55, 9.55, 1.35, 1.5, GLOW), slab(9.0, 6.4, 1.7, 3.3, F2), slab(5.0, 4.2, 3.3, 3.6, GLOW), gem(2.7, 5.4, 0, 9.4, 0, GLOW));
+    t.add(slab(12.2, 13.4, 0, 0.7, F3), slab(12.0, 9.4, 0.7, 1.7, F1), slab(9.55, 9.55, 1.35, 1.5, GLOW), slab(9.0, 6.4, 1.7, 3.3, F2), slab(5.0, 4.2, 3.3, 3.6, GLOW), gem(2.7, 5.4, 0, 9.4, 0, ICE));
     turn(t, 6, (p, i) => p.add(shard([8.6, 0.6, 0], [i % 2 ? 6.2 : 5.2, i % 2 ? 9.2 : 12.6, 0], i % 2 ? 1.35 : 1.75, i % 2 ? ICE : FM, 0.32, 5, 0.75), shard([10.2, 0.6, 1.5], [10.9, i % 2 ? 4.4 : 3.2, 1.9], 0.7, F1, 0.35, 5), shard([9.8, 0.6, -1.7], [10.6, 2.8, -2.2], 0.55, ICE, 0.35, 4)), 0.5);
     turn(t, 6, (p, i) => { if (i) p.add(hull3([[10.6, 1.3, -2.6], [10.6, 1.3, 2.6], [7.2, 2.95, -2.0], [7.2, 2.95, 2.0], [8.9, 2.55, 0]], FM)); }); turn(t, 5, p => p.add(shard([4.0, 8.4, 0], [4.4, 11.0, 0], 0.4, F1, 0.5, 4)), 0.3);
     t.add(hull3([[11.4, 0.7, -1.9], [11.4, 0.7, 1.9], [10.4, 5.0, 0], [9.2, 0.7, -1.9], [9.2, 0.7, 1.9]], F2), hull3([[11.52, 0.7, -1.2], [11.52, 0.7, 1.2], [10.75, 3.9, 0], [11.0, 0.7, 0]], GLOW));
@@ -128,7 +130,7 @@ const shards = {
     for (const [x, y, z] of [[2.7, 1.5, 1.8], [2.7, 1.5, 3.2], [1.3, 1.5, 3.3], [2.4, 2.7, 2.7]]) t.add(rot(at(box(1.05, 1.05, 1.05, ICE), x, y, z), 0, 0.3, 0), rot(at(box(1.09, 0.16, 1.09, GLOW), x, y, z), 0, 0.3, 0)); t.add(gem(0.5, 0.9, 3.2, 3.0, -1.4, GLOW), shard([3.2, 0.7, -1.4], [3.2, 1.9, -1.4], 0.6, F1, 0.2, 5));
   },
   gen(t) { // a spinning light pinned between four spikes
-    t.add(slab(5.3, 5.9, 0, 0.6, F3), slab(5.7, 4.0, 0.6, 1.4, F1), slab(4.95, 4.95, 0.85, 1.0, GLOW), slab(2.4, 1.0, 1.4, 2.4, F2), gem(1.8, 2.6, 0, 5.6, 0, GLOW));
+    t.add(slab(5.3, 5.9, 0, 0.6, F3), slab(5.7, 4.0, 0.6, 1.4, F1), slab(4.95, 4.95, 0.85, 1.0, GLOW), slab(2.4, 1.0, 1.4, 2.4, F2), gem(1.8, 2.6, 0, 5.6, 0, ICE));
     turn(t, 4, (p, i) => p.add(shard([4.4, 0.5, 0], [2.4, 9.6, 0], 1.0, i % 2 ? ICE : FM, 0.3, 4, 0.8), shard([3.0, 5.6, 0], [2.0, 5.6, 0], 0.24, GLOW, 0.3, 4)), 0.5); turn(t, 4, p => p.add(shard([2.8, 4.8, 0], [2.8, 6.6, 0], 0.3, F1, 0.5, 4), shard([4.6, 0.6, 0], [5.2, 2.6, 0], 0.55, FM, 0.35, 5)));
   },
   turret(t, u) { // a blade that floats and follows you
