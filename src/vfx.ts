@@ -928,9 +928,9 @@ export function drawHigh(c: CanvasRenderingContext2D, dt: number, P: Scr, z: num
       case 'bolt': { // drone shot: a short pale-blue streak
         const kk = Math.min(1, k * 1.3), A = P(p.x, p.y, p.l0), B = P(p.x2, p.y2, p.l1);
         const hx = A.x + (B.x - A.x) * kk, hy = A.y + (B.y - A.y) * kk, tx = A.x + (B.x - A.x) * Math.max(0, kk - 0.4), ty = A.y + (B.y - A.y) * Math.max(0, kk - 0.4);
-        c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9 * (1 - k * 0.5); c.strokeStyle = p.col === '#fff' ? '#9fdcff' : p.col; c.lineWidth = 2.2 * p.size * z;
+        c.globalCompositeOperation = p.col === '#fff' ? 'lighter' : 'source-over'; c.globalAlpha = 0.9 * (1 - k * 0.5); c.strokeStyle = p.col === '#fff' ? '#9fdcff' : p.col; c.lineWidth = 2.2 * p.size * z;
         c.beginPath(); c.moveTo(tx, ty); c.lineTo(hx, hy); c.stroke();
-        if (p.col !== '#fff') { c.strokeStyle = '#effffc'; c.lineWidth = 0.9 * p.size * z; c.stroke(); } // hot core
+        if (p.col !== '#fff') { c.strokeStyle = '#effffc'; c.lineWidth = 0.7 * p.size * z; c.stroke(); } // hot core
         c.globalCompositeOperation = 'source-over';
         break;
       }

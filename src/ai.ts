@@ -32,7 +32,7 @@ const ORDER: Record<Side, string[]> = {
 // it gathers more before it attacks (a Drift one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
 const HABITS: Partial<Record<Side, { taste: Record<string, number>; bulk: number; tech: number }>> = {
   ashen: { taste: { coyote: 1.3, rattler: 2.6, raider: 1.1, tube: 1.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.4, tech: 1.5 },
-  drift: { taste: { hound: 0.9, trooper: 1.2, piercer: 1.1, binder: 0.6, skiff: 0.6, drifter: 1.5, manta: 1.1, needle: 0.9, strider: 1.5 }, bulk: 1, tech: 1 },
+  drift: { taste: { hound: 0.9, piercer: 1.1, binder: 0.6, skiff: 0.6, drifter: 1.5, manta: 1.1, needle: 0.9, strider: 1.5 }, bulk: 1, tech: 0 },
 };
 
 export class AI {
