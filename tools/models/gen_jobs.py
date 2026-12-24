@@ -11,6 +11,8 @@ CN_VEH = ['ox', 'mantis', 'porcupine', 'comet', 'tortoise', 'hornet']; CN_INF = 
 CN = CN_VEH + CN_INF + ['trench']; VEH += CN_VEH; INF += CN_INF
 ASH_VEH = ['coyote', 'mole', 'rattler', 'flak', 'crow', 'drumfire', 'hauler']; ASH_INF = ['raider', 'tube', 'tube_crew', 'rigger', 'saboteur'] # the Ashen: all in ash.js
 ASH = ASH_VEH + ASH_INF + ['trap', 'rigcrate']; VEH += ASH_VEH; INF += ASH_INF
+AL_VEH = ['skiff', 'drifter', 'aegis', 'manta', 'needle', 'strider']; AL_INF = ['hound', 'trooper', 'piercer', 'binder'] # aliens: all in al.js
+WALK = dict(strider=8); AL = AL_VEH + AL_INF; VEH += AL_VEH; INF += AL_INF
 for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
 S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
@@ -40,8 +42,13 @@ for k, s in S.items():
             b = dict(w=g['px'] * 2, h=g['px'] * 2, span=g['span'], cy=g['cy'], elev=30, az=45, mask=1, part=part)
             for d in range(32): J.append(dict(b, name=f'iso-{part}-d{d:02d}', yaw=-d * 11.25))
             J.append(dict(b, name=f'top-{part}', yaw=0, elev=90, az=0))
-    if k in CN or k in ASH:
-        for j in J: j.update(u='cn' if k in CN else 'ash', n=k.replace('_', '-'))
+    if k in WALK: # a walking machine: its hull again, once per step of the walk
+        meta[k]['walk'] = WALK[k]; b = dict(w=f['px'] * 2, h=f['px'] * 2, span=f['span'], cy=f['cy'], mask=1, part='hull', pose='walk')
+        for i in range(WALK[k]):
+            for d in range(32): J.append(dict(b, name=f'walk-d{d:02d}-p{i}', elev=30, az=45, yaw=-d * 11.25, t=i / WALK[k]))
+            J.append(dict(b, name=f'walktop-p{i}', elev=90, az=0, yaw=0, t=i / WALK[k]))
+    if k in CN or k in ASH or k in AL:
+        for j in J: j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=k.replace('_', '-'))
     jobs[k] = J
 # scenery: one frame each (no facing), packed on one sheet, iso and top-down
 PR = dict(pine=4, oak=4, dead=2, bush=3, dry=3, cactus=3, rockA=2, rockB=2, greyA=2, greyB=2); props = []

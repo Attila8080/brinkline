@@ -3,13 +3,13 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py), and take it out of LATER.
 
-import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, UnitDef, BldDef, Cls } from './data';
+import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, UnitDef, BldDef, Cls } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
 
 // sides that are planned but not playable yet: a tab with a note
-const LATER = ['Aliens', 'Androids'];
+const LATER = ['Androids'];
 
 export const TEXT: Record<string, string> = {
   // United States
@@ -48,6 +48,17 @@ export const TEXT: Record<string, string> = {
   crow: 'A small gyrocopter that drops bombs on whatever is below it.',
   drumfire: 'A home-made launcher. A rolling salvo at long range that breaks crowds and bases. Cannot hit anything very close.',
   hauler: `Super unit, one per player. A rig with welded armour that blows up ${BOMB.hauler.fuse / TICK_HZ} seconds after it is destroyed. Keep your own troops away from it.`,
+  // The Drift
+  hound: 'Three attack dogs. Fast and deadly to infantry, but they cannot bite anything else. They smell traps, buried transports and disguised soldiers from far away.',
+  trooper: 'Two soldiers behind a shield. Fight, fall back, and the shield comes back by itself.',
+  piercer: 'Two soldiers with heavy guns that stop tanks and trucks. Weak against infantry.',
+  binder: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
+  skiff: 'A fast hover scout with room for one squad. It crosses water and crevasses.',
+  drifter: 'A hover tank with a thick shield that crosses water and crevasses.',
+  aegis: `Has no gun. Its dome takes the hits for every friend inside it, up to ${UNITS.aegis.shield} damage, then needs time to come back. Explosions do half damage to it.`,
+  manta: 'A shielded flier that hunts vehicles. Rifle squads bring it down.',
+  needle: 'One huge beam from far away, then a long wait. Made to break tanks and super units. Cannot hit anything very close.',
+  strider: 'Super unit, one per player. A walking machine with the strongest shield in the game.',
   // buildings
   hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
   outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
@@ -96,8 +107,10 @@ function ability(u: UnitDef): string {
   const a = u.ability, s = ` for ${a.dur} seconds`;
   const does: Partial<Record<UnitDef['ability']['kind'], string>> = {
     speed: 'double speed' + s, rate: 'double fire rate' + s, armor: 'half damage taken' + s, dmg: '50% more damage' + s,
-    aimed: `${SNIPER.aimedMul} times the damage on the next shot`, grenade: 'hurts everything on the ground in a small area', heal: 'heals the nearest damaged friend at once',
+    aimed: `${a.mul ?? SNIPER.aimedMul} times the damage on the next shot`, grenade: 'hurts everything on the ground in a small area', heal: 'heals the nearest damaged friend at once',
     detonate: 'blows up on the spot', trap: 'sets a trap where they stand', unload: u.digs ? 'comes up and lets everyone out' : undefined,
+    shield: 'the shield is full again at once', recharge: 'fills the shield of the nearby friend that needs it most, or heals one',
+    overload: `the next hit stops a vehicle for ${DRIFT.overload / TICK_HZ} seconds`, blink: 'jumps ahead in a flash', brace: `the dome takes ${pct(1 - DOME.brace)} less damage` + s, sweep: 'burns a long strip in front of it',
   };
   return does[a.kind] ? ` ${a.name}: ${does[a.kind]}.` : '';
 }
@@ -149,6 +162,7 @@ function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
   if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
   const cost = c.s ? `${c.s} supply${c.p ? `, ${c.p} power` : ''}` : 'You start with it';
   const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(hp, b ? S.bld : S.unit), 'g-hp') + `<b>${num(hp)}</b>`)
+    + (u?.shield ? row('armour', 'Shield', bar(blocks(u.shield, S.unit), 'g-sh') + `<b>${num(u.shield)}</b>`) : '')
     + (gun ? row('power', 'Power', bar(blocks(gun.dmg, S.dmg), 'g-pw') + `<b>${gun.dmg}<span class="wide"> a shot</span></b>`) + row('rate', 'Fire rate', bar(blocks(1 / gun.cd, S.rate), 'g-fr') + `<b><span class="wide">every </span>${num(gun.cd / TICK_HZ)} s</b>`)
       : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
     + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');

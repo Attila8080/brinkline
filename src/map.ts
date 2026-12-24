@@ -136,31 +136,39 @@ export function mapFor(players: number, mode: 'ffa' | '2v2', id?: string): MapDe
 // Two neighbouring cells connect when they are level, or when one is on a ramp (a height between levels)
 // and they differ by at most RAMP_STEP: so cliffs are walls and ramps are the way up. Scrambles are ramps for infantry only.
 export const LEVEL = 16, RAMP_STEP = 6;
+// how something gets about: false = drives, true = on foot (may climb scrambles), 'hover' = floats over water and crevasses
+export type Gait = boolean | 'hover';
 export class Grid {
   cols: number; rows: number; blocked: Uint8Array;
   blockedInf: Uint8Array; // infantry: the same, but scrambles are open
+  blockedHover: Uint8Array; // hovering vehicles: the same, but water and crevasses are open
   hgt: Uint8Array | null = null; // height per cell, Elevated maps only
   constructor(public map: MapDef) {
     this.cols = Math.ceil(map.w / CELL); this.rows = Math.ceil(map.h / CELL);
     this.blocked = new Uint8Array(this.cols * this.rows);
     this.blockedInf = this.blocked;
+    const soft = this.blocked.slice(); // cells blocked by something a hovering vehicle crosses
+    const floats = (o: { kind?: ObstacleKind; look?: BarrierLook }) => o.kind === 'water' || o.look === 'chasm';
+    const mark = (i: number, o: { kind?: ObstacleKind; look?: BarrierLook }) => { soft[i] = floats(o) && (!this.blocked[i] || soft[i]) ? 1 : 0; this.blocked[i] = 1; };
     for (const r of map.rocks) {
       for (let cy = Math.floor(r.y / CELL); cy < Math.ceil((r.y + r.h) / CELL); cy++)
         for (let cx = Math.floor(r.x / CELL); cx < Math.ceil((r.x + r.w) / CELL); cx++)
-          if (cx >= 0 && cy >= 0 && cx < this.cols && cy < this.rows) this.blocked[cy * this.cols + cx] = 1;
+          if (cx >= 0 && cy >= 0 && cx < this.cols && cy < this.rows) mark(cy * this.cols + cx, r);
     }
     // round obstacles and the round arena edge: a cell is blocked when its centre is inside (integer maths only)
     const a = map.arena;
     for (let cy = 0; cy < this.rows; cy++) for (let cx = 0; cx < this.cols; cx++) {
       const px = cx * CELL + CELL / 2, py = cy * CELL + CELL / 2;
-      if (a && (px - a.cx) * (px - a.cx) + (py - a.cy) * (py - a.cy) > a.r * a.r) { this.blocked[cy * this.cols + cx] = 1; continue; }
-      for (const b of map.blobs || []) if ((px - b.x) * (px - b.x) + (py - b.y) * (py - b.y) <= b.r * b.r) { this.blocked[cy * this.cols + cx] = 1; break; }
+      if (a && (px - a.cx) * (px - a.cx) + (py - a.cy) * (py - a.cy) > a.r * a.r) { this.blocked[cy * this.cols + cx] = 1; soft[cy * this.cols + cx] = 0; continue; }
+      for (const b of map.blobs || []) if ((px - b.x) * (px - b.x) + (py - b.y) * (py - b.y) <= b.r * b.r) mark(cy * this.cols + cx, b);
     }
     if (map.elev && map.elev.length === this.cols * this.rows) {
       const h = this.hgt = new Uint8Array(this.cols * this.rows);
       this.blockedInf = this.blocked.slice();
       for (let i = 0; i < h.length; i++) { let c = map.elev.charCodeAt(i) - 48; if (c >= 40) { c -= 40; this.blocked[i] = 1; } h[i] = c; }
     }
+    this.blockedHover = this.blocked;
+    if (soft.includes(1)) this.blockedHover = this.blocked.map((b, i) => (soft[i] ? 0 : b));
   }
   // height (16ths of a level) under a point, and the level (0, 1, 2) a unit or building there stands on
   heightAt(x: number, y: number) { return this.hgt ? this.hgt[this.cellOf(x, y)] : 0; }
@@ -184,9 +192,9 @@ export class Grid {
     const ha = h[a], hb = h[b]; if (ha === hb) return true;
     return ((ha & 15) !== 0 || (hb & 15) !== 0) && Math.abs(ha - hb) <= RAMP_STEP;
   }
-  blk(inf: boolean) { return inf ? this.blockedInf : this.blocked; }
+  blk(inf: Gait) { return inf === 'hover' ? this.blockedHover : inf ? this.blockedInf : this.blocked; }
   // a small move from (x0, y0) to (x1, y1): not into rock or water, and not up or down a cliff
-  canMove(x0: number, y0: number, x1: number, y1: number, inf = false) {
+  canMove(x0: number, y0: number, x1: number, y1: number, inf: Gait = false) {
     if (x1 < 0 || y1 < 0 || x1 >= this.map.w || y1 >= this.map.h) return false;
     const b = this.cellOf(x1, y1); if (this.blk(inf)[b]) return false;
     if (!this.hgt) return true;
@@ -204,12 +212,12 @@ export class Grid {
     const cy = Math.min(this.rows - 1, Math.max(0, Math.floor(y / CELL)));
     return cy * this.cols + cx;
   }
-  isBlockedAt(x: number, y: number, inf = false) {
+  isBlockedAt(x: number, y: number, inf: Gait = false) {
     if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) return true;
     return this.blk(inf)[this.cellOf(x, y)] === 1;
   }
   // nearest open cell centre to a point (BFS ring search)
-  nearestOpen(x: number, y: number, inf = false) {
+  nearestOpen(x: number, y: number, inf: Gait = false) {
     if (!this.isBlockedAt(x, y, inf)) return { x, y };
     const c0 = this.cellOf(x, y), cx0 = c0 % this.cols, cy0 = Math.floor(c0 / this.cols);
     for (let r = 1; r < 20; r++) {
@@ -228,7 +236,7 @@ export class Grid {
     }
     return { x, y };
   }
-  lineClear(x0: number, y0: number, x1: number, y1: number, inf = false) {
+  lineClear(x0: number, y0: number, x1: number, y1: number, inf: Gait = false) {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.sqrt(dx * dx + dy * dy);
     const steps = Math.ceil(len / (CELL / 3));
@@ -252,7 +260,7 @@ export class Grid {
   // A* with 8 directions, integer costs, deterministic tie-breaking by cell index.
   // inf: infantry, who may also climb scrambles. With no way there (a cliff top with no ramp in reach),
   // the path ends at the reachable cell closest to the goal instead of walking into the cliff.
-  findPath(sx: number, sy: number, tx: number, ty: number, inf = false): { x: number; y: number }[] {
+  findPath(sx: number, sy: number, tx: number, ty: number, inf: Gait = false): { x: number; y: number }[] {
     const goal = this.nearestOpen(tx, ty, inf);
     if (this.lineClear(sx, sy, goal.x, goal.y, inf)) return [goal];
     const K = this.blk(inf), H = !!this.hgt;

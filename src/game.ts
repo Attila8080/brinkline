@@ -72,7 +72,7 @@ export function tickView(dt: number) {
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
 export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, trench: 8, gen: 24 };
-export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler']); // the ground super units stand taller
+export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler', 'strider']); // the ground super units stand taller
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
@@ -284,7 +284,7 @@ export class Game {
     // fog: what happens inside the dust is not shown or heard (own things always are)
     ev = ev.filter(e => {
       if (e.t === 'shot') return this.seesPoint(e.x, e.y) || this.seesPoint(e.x2!, e.y2!);
-      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
+      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || e.t === 'dome' || e.t === 'shieldDown' || e.t === 'blink' || e.t === 'sweep' || e.t === 'jam' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
       return true;
     });
     onEvents(this.world, ev, col); // visual effects only (vfx.ts never touches the simulation)
@@ -371,6 +371,11 @@ export class Game {
           if (this.ownNear(e.x, e.y, e.x2)) { this.toast('The Hauler is about to blow. Get clear!'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
+        case 'shieldDown': case 'blink': case 'sweep': case 'jam': {
+          const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('drift_' + e.t.toLowerCase(), (e.t === 'shieldDown' && e.kind !== 'aegis' ? 0.25 : 0.6) * ear, this.panOf(e.x, e.y));
+          if (e.t === 'jam' && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 36, max: 36, color: '#5ff0dc', text: 'Jammed' });
+          break;
+        }
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
         case 'tower':
           if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
@@ -1142,14 +1147,14 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 const nameOfUnit = (k: string) => UNITS[k].name.replace(' (super unit)', '');
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 const FIELD_WORD: Record<string, string> = { bunker: 'bunker', trench: 'trench' };
-const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench', ashen: 'bunker' }; // (the Ashen build neither)
+const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench', ashen: 'bunker', drift: 'bunker' }; // (the Ashen and the Drift build neither)
 // what infantry inside a bunker or trench get
 function fieldPerks(k: string) {
   const F = FIELD[k], pct = (m: number) => `+${Math.round((m - 1) * 100)}%`;
   return `${F.seats} infantry inside keep shooting with ${pct(F.sightMul)} sight, ${F.armourMul === F.hpMul ? `${pct(F.armourMul)} armour and HP` : `${pct(F.armourMul)} armour, ${pct(F.hpMul)} HP`}. Max ${F.max}${F.perPlayer ? ' each' : ' on the map'}`;
 }
 // how a unit's rounds land: light = a crack, heavy = a crack and a thump, lob = the same after a slow flight
-const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = { tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob' };
+const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = { tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob', drifter: 'light', needle: 'heavy', strider: 'heavy' };
 const ROLE: Record<string, () => string> = {
   runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles',
   guard: () => 'Six rifles in one squad. Holds the line and shoots down aircraft. Snipers and scouts are its problem',
@@ -1173,6 +1178,16 @@ const ROLE: Record<string, () => string> = {
   crow: () => 'Small gyrocopter that drops bombs on vehicles, crowds and buildings. Cannot hit aircraft; rifles bring it down',
   drumfire: () => 'Home-made launcher: a rolling salvo at long range, great against crowds and buildings. Helpless up close and against air',
   hauler: () => `Super unit, one at a time. A rig with welded armour. When it is destroyed it blows up ${BOMB.hauler.fuse / TICK_HZ} seconds later and hurts everything round it, yours too`,
+  hound: () => 'Three attack dogs. Fast, and deadly to infantry; they cannot bite vehicles, aircraft or buildings. They sniff out traps, hidden units and disguises. Cannot take masts',
+  trooper: () => 'Two troopers with a shield that comes back when they are left alone. Good against infantry and aircraft; pull them out of a fight to recover',
+  piercer: () => 'Two heavy guns against vehicles, with shields. Slow to fire, and infantry is their problem',
+  binder: () => 'Heals nearby units and buildings and takes masts fast. Send it at an enemy building to capture it (used up). A Command base takes two within 60s. No weapons',
+  skiff: () => `Fast hover scout that carries ${UNITS.skiff.seats} infantry and crosses water and crevasses. Grabs masts and crates, runs from tanks`,
+  drifter: () => 'Hover tank with a strong shield. Crosses water and crevasses. Watch for aircraft',
+  aegis: () => `No gun. Its dome soaks up shots at your units inside until ${UNITS.aegis.shield} damage gets it down; explosions hurt it less. Keep it behind the front line`,
+  manta: () => 'Flier that hunts vehicles, with a shield. Rifles and anti-air guns bring it down',
+  needle: () => 'One huge beam every few seconds, far away. Breaks tanks and super units. Helpless up close and against air',
+  strider: () => 'Super unit, one at a time. A walking machine with the strongest shield there is. Watch for aircraft',
 };
 export function unitInfo(k: string) {
   const d = UNITS[k];
@@ -1217,5 +1232,5 @@ export function tierUnlocks(t: number, side: Side = 'us') {
 // a radial sub-label that is re-read every frame (it changes with tier, money, selling)
 export function liveSub(it: RItem, f: () => string) { Object.defineProperty(it, 'sub', { get: f, configurable: true }); }
 // the plain squad each side starts with: what a disguise looks like
-export const startInf = (side: Side) => SIDES[side].start.map(s => s[0]).find(k => UNITS[k].cls === 'inf' && UNITS[k].dmg > 0 && (UNITS[k].men || 1) > 2) || 'rifle';
+export const startInf = (side: Side) => SIDES[side].start.map(s => s[0]).find(k => UNITS[k].cls === 'inf' && UNITS[k].dmg > 0 && (UNITS[k].men || 1) > 1 && !UNITS[k].hits) || 'rifle';
 export const aiSeed = (seed: number, pid: number) => (seed ^ (0x5eed + pid * 7919)) >>> 0;
