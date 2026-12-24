@@ -7,6 +7,7 @@ import { MapDef } from './map';
 import { SimEvent, World, Ent } from './sim';
 import { UNITS, CARRIER } from './data';
 import { waterOf } from './scenery';
+import { barrierLook, paintChasmsFlat, paintPeaksFlat } from './barriers';
 import { terrainReady, terrainKey, terrainPattern } from './terrain';
 import { blast, hit, muzzle, flame, puff, boomLights, resetBoom } from './boomfx';
 
@@ -250,22 +251,6 @@ function paintMarks(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, R: () =
   }
   // old craters
   for (let i = 0; i < 10; i++) crater(c, R() * m.w, R() * m.h, 14 + R() * 18, R);
-  // map decoration: dry riverbeds on the two original desert maps
-  c.lineCap = 'round';
-  const bed = (pts: number[][]) => {
-    for (const [w, col] of [[44, 'rgba(120,88,52,0.35)'], [26, 'rgba(95,68,40,0.35)'], [8, 'rgba(70,50,30,0.30)']] as [number, string][]) {
-      c.lineWidth = w; c.strokeStyle = col; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
-    }
-  };
-  if (m.name === 'Fault Line') {
-    bed([[m.w / 2 - 300, 0], [m.w / 2 - 190, m.h / 4 - 120], [m.w / 2 - 80, m.h / 2 - 300]]);
-    bed([[m.w / 2 + 80, m.h / 2 + 300], [m.w / 2 + 190, m.h * 0.75 + 120], [m.w / 2 + 300, m.h]]);
-  } else if (m.name === 'Crossroads') {
-    bed([[m.w / 2, 420], [m.w / 2 + 30, m.h / 4], [m.w / 2, m.h / 2 - 160]]);
-    bed([[m.w / 2, m.h / 2 + 160], [m.w / 2 - 30, m.h * 0.75], [m.w / 2, m.h - 420]]);
-    bed([[420, m.h / 2], [m.w / 4, m.h / 2 + 30], [m.w / 2 - 160, m.h / 2]]);
-    bed([[m.w / 2 + 160, m.h / 2], [m.w * 0.75, m.h / 2 - 30], [m.w - 420, m.h / 2]]);
-  }
   paintObstacles(c, m, B);
   if (m.arena) paintArenaEdge(c, m, B);
 }
@@ -372,7 +357,9 @@ function polyPath(c: CanvasRenderingContext2D, p: { x: number; y: number }[], dx
 function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
   const wt = waterOf(m); if (wt) { c.imageSmoothingEnabled = true; c.drawImage(wt.cv, wt.x, wt.y, wt.w, wt.h); } // the moving ripples are drawn live (scenery.ts)
   // rock plateaus: long shadow, cliff face, lit top, on a natural outline, with fallen boulders at the foot
+  paintChasmsFlat(c, m);
   for (const s of obstacles(m, 'rock')) {
+    const look = barrierLook(m, s); if (look === 'chasm') continue; if (look === 'peak') { paintPeaksFlat(c, s); continue; }
     const o = rockOutline(s);
     const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
     const sz = Math.min(bb.w, bb.h), shrink = Math.max(0.7, 1 - 16 / sz);

@@ -15,6 +15,7 @@ import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from '.
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
 import { drawBoom, drawBoomNight, shakeOffset, shakeCam, Proj } from './boomfx';
+import { drawChasms, barrierLook } from './barriers';
 import { drawLand, drawRock, drawWoodFloor, treesOf, rocksOf, behindRock, hiddenBy, clutterOf, drawWater, drawBeyond, sceneryTick, VOID, Space } from './scenery';
 import { PAL, LIGHT, groundFor, groundMarks, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, drawWrecks, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
@@ -132,7 +133,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   // Elevated maps: high ground, cliffs and ramps (iso only); everything standing on it is lifted with it (ZB).
   // Whatever stands behind a cliff is drawn just before it, so the cliff really covers it.
   HG = ISO && g.world.grid.hgt ? g.world.grid : null; hidden.clear();
-  if (ISO) { sceneryFrame(g); if (HG) drawHigh3d(ctx, HG, m, ents, units, blds, pos, vis); ground(ctx); drawClutter(ctx, g, vis); ground(ctx); }
+  if (ISO) { sceneryFrame(g); drawChasms(ctx, m, SP, SUN, SVIEW); if (HG) drawHigh3d(ctx, HG, m, ents, units, blds, pos, vis); ground(ctx); drawClutter(ctx, g, vis); ground(ctx); }
 
   for (const e of ents) {
     if (!vis(e) && e.type !== 'tower') continue;
@@ -1125,8 +1126,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
   const B = biomeOf(m);
   ctx.fillStyle = B.mini; ctx.fillRect(0, 0, W, H);
   for (const k of ['water', 'rock', 'trees']) {
-    ctx.fillStyle = k === 'water' ? B.water : k === 'trees' ? B.canopy : B.miniRock;
-    for (const o of obstacles(m, k)) { ctx.beginPath(); if (o.rect) ctx.rect(o.rect.x * s, o.rect.y * s, o.rect.w * s, o.rect.h * s); else if (o.circ) ctx.arc(o.circ.x * s, o.circ.y * s, o.circ.r * s, 0, Math.PI * 2); ctx.fill(); }
+    for (const o of obstacles(m, k)) { const look = k === 'rock' ? barrierLook(m, o) : ''; ctx.fillStyle = k === 'water' ? B.water : k === 'trees' ? B.canopy : look === 'chasm' ? '#1a100a' : look === 'peak' ? '#c9cfd8' : B.miniRock; ctx.beginPath(); if (o.rect) ctx.rect(o.rect.x * s, o.rect.y * s, o.rect.w * s, o.rect.h * s); else if (o.circ) ctx.arc(o.circ.x * s, o.circ.y * s, o.circ.r * s, 0, Math.PI * 2); ctx.fill(); }
   }
   if (g.world.grid.hgt) { // Elevated: lighter the higher it is, cliffs as dark lines
     const hc = heightCache(g.world.grid);
@@ -1370,7 +1370,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   const rocks = rocksOf(m).filter(r => SP.on(r.bb.x0, r.bb.y0, r.bb.x1, r.bb.y1)), trees = treesOf(m).filter(t => SP.on(t.x, t.y, t.x, t.y));
   drawWoodFloor(ctx, m, SP, PAL.shadow, SUN);
   ground(ctx); ctx.fillStyle = PAL.shadow;
-  for (const r of rocks) castShadow(ctx, r.tiers[0].top, r.tiers[0].h1);
+  for (const r of rocks) { if (!r.peak) castShadow(ctx, r.tiers[0].top, r.tiers[0].h1); }
+  { const one = new Path2D(); for (const r of rocks) for (const q of r.peak?.shade || []) { const T = { x: q.o.reduce((a, p) => a + p.x, 0) / 6 + SUN.x * q.h, y: q.o.reduce((a, p) => a + p.y, 0) / 6 + SUN.y * q.h }; hull(q.o.concat(T)).forEach((p, i) => (i ? one.lineTo(p.x, p.y) : one.moveTo(p.x, p.y))); one.closePath(); } ctx.fill(one); } // each summit's own pointed shadow
   const zOn = (x: number, y: number) => { if (HG) { setZ(x, y); ground(ctx); ctx.fillStyle = PAL.shadow; } };
   for (const b of blds) { if (hidden.has(b.id)) continue; zOn(b.x, b.y); if (b.built && hasModel(b.kind)) { shade3d(ctx, b.kind, b.x, b.y, 0, visOf(b).tur); continue; } castShadow(ctx, fpPoints(b), b.built ? bldH(b) : 4); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
   for (const t of towers) {

@@ -6,6 +6,7 @@ import { VIEW, HL, proj, unproj } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { terrainPattern, terrainKey } from './terrain';
 import { rockOutline, treeOutline, treeCrowns, obstacles, biomeOf, inPoly, seeded, Shape } from './vfx';
+import { barrierLook, peaksOf, paintPeaks, Peaks } from './barriers';
 import { propsOf } from './models';
 import { Prop } from './models-data';
 
@@ -16,20 +17,20 @@ type Ctx = CanvasRenderingContext2D;
 export interface Space { flat: (l: number) => void; iso: () => void; on: (x0: number, y0: number, x1: number, y1: number) => boolean; k: number } // on = is any of this box on screen; k = canvas px per px of height
 
 const sheet = (x: number, y: number, l: number): Pt => { const p = proj(x, y); return { x: p.x, y: p.y - l }; };
-const rotKey = () => Math.round(VIEW.rot * 1000);
+export const rotKey = () => Math.round(VIEW.rot * 1000);
 /** unit vector on the ground pointing at the camera */
 function toCam(): Pt { const d = unproj(0, 1), n = Math.hypot(d.x, d.y); return { x: d.x / n, y: d.y / n }; }
 
 // ---------- ready-made pictures: rocks and high ground barely change, so they are painted once and then just copied ----------
-interface Pic { cv: HTMLCanvasElement; c: Ctx; x: number; y: number; w: number; h: number; k: number; rot: number; look: string; t: number }
-type Box = { x: number; y: number; w: number; h: number }; // in sheet space
+export interface Pic { cv: HTMLCanvasElement; c: Ctx; x: number; y: number; w: number; h: number; k: number; rot: number; look: string; t: number }
+export type Box = { x: number; y: number; w: number; h: number }; // in sheet space
 let budget = 0, turned = -1;
 /** once a frame: at most one picture is refreshed per frame, and none while the camera is turning (then things are drawn directly) */
 export function sceneryTick() { budget = 1; const r = rotKey(); still = r === turned; turned = r; }
 let still = false;
 const MAXPX = 6e6;
 /** shows the picture of a thing that fills `all`, repainting it when the zoom, light or camera angle changed. False = draw it directly instead. */
-function picture(c: Ctx, S: Space, old: Pic | null, all: Box, view: Box, look: string, paint: (c: Ctx, S: Space) => void): Pic | null {
+export function picture(c: Ctx, S: Space, old: Pic | null, all: Box, view: Box, look: string, paint: (c: Ctx, S: Space) => void): Pic | null {
   const rot = rotKey(), inside = (p: Pic) => { const x0 = Math.max(all.x, view.x), y0 = Math.max(all.y, view.y), x1 = Math.min(all.x + all.w, view.x + view.w), y1 = Math.min(all.y + all.h, view.y + view.h); return x0 >= x1 || y0 >= y1 || (x0 >= p.x - 1 && y0 >= p.y - 1 && x1 <= p.x + p.w + 1 && y1 <= p.y + p.h + 1); };
   const ok = old && old.rot === rot && inside(old) && S.k / old.k < 2 && old.k / S.k < 2; // good enough to show, perhaps a touch soft
   if (!ok && !still) return null;
@@ -46,22 +47,22 @@ function picture(c: Ctx, S: Space, old: Pic | null, all: Box, view: Box, look: s
   S.iso(); c.drawImage(old!.cv, old!.x, old!.y, old!.w, old!.h);
   return old;
 }
-const lookOf = (sun: Sun, biome: string) => `${Math.round(sun.x * 16)},${Math.round(sun.y * 16)},${terrainKey(biome)}`;
+export const lookOf = (sun: Sun, biome: string) => `${Math.round(sun.x * 16)},${Math.round(sun.y * 16)},${terrainKey(biome)}`;
 /** the smallest sheet-space box round some ground points, with room above for height */
-function sheetBox(pts: Pt[], up: number, pad: number): Box { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { const q = proj(p.x, p.y); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); } return { x: x0 - pad, y: y0 - up - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + up + pad * 2 }; }
+export function sheetBox(pts: Pt[], up: number, pad: number): Box { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { const q = proj(p.x, p.y); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); } return { x: x0 - pad, y: y0 - up - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + up + pad * 2 }; }
 
 // ---------- rock faces ----------
-interface Face { path: Path2D; m: DOMMatrix; nx: number; ny: number; d: number }
+export interface Face { path: Path2D; m: DOMMatrix; nx: number; ny: number; d: number }
 const TEXK = 400 / 1024; // world px per texel
 // one upright face from a to b: b0/b1 = height of the foot at each end, t0/t1 = of the top; at/bt = top corners when the wall leans back
-function face(a: Pt, b: Pt, nx: number, ny: number, b0: number, b1: number, t0: number, t1: number, u: number, at = a, bt = b): Face | null {
+export function face(a: Pt, b: Pt, nx: number, ny: number, b0: number, b1: number, t0: number, t1: number, u: number, at = a, bt = b): Face | null {
   if (proj(nx, ny).y <= 0.02) return null; // turned away from the camera
   const A = sheet(a.x, a.y, b0), B = sheet(b.x, b.y, b1), C = sheet(bt.x, bt.y, t1), D = sheet(at.x, at.y, t0);
   const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, s = Math.sign(B.x - A.x) * 0.45;
   const path = new Path2D(); path.moveTo(A.x - s, A.y); path.lineTo(B.x + s, B.y); path.lineTo(C.x + s, C.y); path.lineTo(D.x - s, D.y); path.closePath();
   return { path, m: new DOMMatrix([ux * TEXK, uy * TEXK, 0, TEXK, A.x - ux * u, A.y - uy * u - 100]), nx, ny, d: (A.y + B.y) / 2 };
 }
-function drawFace(c: Ctx, f: Face, pat: CanvasPattern | null, sun: Sun, flat: string) {
+export function drawFace(c: Ctx, f: Face, pat: CanvasPattern | null, sun: Sun, flat: string) {
   if (pat) { pat.setTransform(f.m); c.fillStyle = pat; } else c.fillStyle = flat;
   c.fill(f.path);
   const lum = -(f.nx * sun.x + f.ny * sun.y) / (Math.hypot(sun.x, sun.y) || 1); // 1 = square on to the sun
@@ -79,7 +80,7 @@ function wallsOf(o: Pt[], top: Pt[], h0: number, h1: number, skip?: (i: number) 
   }
   return out.sort((a, b) => a.d - b.d);
 }
-const pathOf = (o: Pt[]) => { const p = new Path2D(); o.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); return p; };
+export const pathOf = (o: Pt[]) => { const p = new Path2D(); o.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); return p; };
 const smooth = (o: Pt[], n: number) => { for (let k = 0; k < n; k++) o = o.map((p, i) => { const a = o[(i + o.length - 1) % o.length], b = o[(i + 1) % o.length]; return { x: (a.x + p.x * 2 + b.x) / 4, y: (a.y + p.y * 2 + b.y) / 4 }; }); return o; };
 const inset = (o: Pt[], d: number, R?: () => number, paired = true) => { // pull an outline in by about d px, square to its own edge
   const n = o.length, A = o.reduce((s, p, i) => { const q = o[(i + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) > 0 ? 1 : -1;
@@ -91,24 +92,26 @@ const inset = (o: Pt[], d: number, R?: () => number, paired = true) => { // pull
   if (!paired) return q.filter((_, i) => ok[i]);
   return q.map((p, i) => { for (let k = 0; k < n; k++) { if (ok[(i + k) % n]) return q[(i + k) % n]; if (ok[(i + n - k) % n]) return q[(i + n - k) % n]; } return p; }); // still one point for every base point: the walls join them
 };
-const box = (o: Pt[]) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of o) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); } return { x0, y0, x1, y1 }; };
+export const box = (o: Pt[]) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of o) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); } return { x0, y0, x1, y1 }; };
 const topPat = (c: Ctx, biome: string) => terrainPattern(c, biome, 'rocktop') || terrainPattern(c, 'rocky', 'rocktop');
 
 // ---------- rock outcrops: one or two leaning tiers ----------
-export interface Rock { pic: Pic | null; picRot: number; all: Box | null; base: Pt[]; H: number; bb: ReturnType<typeof box>; tiers: { o: Pt[]; top: Pt[]; h0: number; h1: number; path: Path2D }[]; foot: Path2D; rot: number; faces: Face[][]; mid: Pt }
+export interface Rock { peak: Peaks | null; pic: Pic | null; picRot: number; all: Box | null; base: Pt[]; H: number; bb: ReturnType<typeof box>; tiers: { o: Pt[]; top: Pt[]; h0: number; h1: number; path: Path2D }[]; foot: Path2D; rot: number; faces: Face[][]; mid: Pt }
 let rockMap: MapDef | null = null, rocks: Rock[] = [];
 export function rocksOf(m: MapDef): Rock[] {
   if (rockMap === m) return rocks;
   rockMap = m;
-  rocks = obstacles(m, 'rock').map(s => {
-    const base = rockOutline(s), bb = box(base), R = seeded(Math.round(bb.x0 * 13 + bb.y0 * 7)), size = Math.min(bb.x1 - bb.x0, bb.y1 - bb.y0);
+  rocks = obstacles(m, 'rock').filter(s => barrierLook(m, s) !== 'chasm').map(s => {
+    const base = rockOutline(s), bb = box(base);
+    if (barrierLook(m, s) === 'peak') { const peak = peaksOf(s); return { base, H: peak.H, bb, peak, tiers: [], foot: pathOf(base), rot: 1e9, pic: null, picRot: 1e9, all: null, faces: [], mid: { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 } }; }
+    const R = seeded(Math.round(bb.x0 * 13 + bb.y0 * 7)), size = Math.min(bb.x1 - bb.x0, bb.y1 - bb.y0);
     const foot = smooth(base, 2), h1 = 22 + R() * 8, t1 = inset(foot, Math.min(9, size * 0.1), R), tiers = [{ o: foot, top: t1, h0: 0, h1, path: pathOf(t1) }];
     if (size > 70) { // an upper shelf, off to one side
       const k = size * (0.1 + R() * 0.04), ox = (R() - 0.5) * k * 0.5, oy = (R() - 0.5) * k * 0.5, o2 = inset(smooth(t1, 4), k, R, false).map(p => ({ x: p.x + ox, y: p.y + oy })), t2 = inset(o2, 6, R);
       tiers.push({ o: o2, top: t2, h0: h1, h1: h1 + 9 + R() * 6, path: pathOf(t2) });
     }
     if (tiers[1] && tiers[1].top.length < 8) tiers.pop();
-    return { base, H: tiers[tiers.length - 1].h1, bb, tiers, foot: pathOf(base), rot: 1e9, pic: null, picRot: 1e9, all: null, faces: [], mid: { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 } };
+    return { base, peak: null, H: tiers[tiers.length - 1].h1, bb, tiers, foot: pathOf(base), rot: 1e9, pic: null, picRot: 1e9, all: null, faces: [], mid: { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 } };
   });
   return rocks;
 }
@@ -116,9 +119,10 @@ export function drawRock(c: Ctx, r: Rock, m: MapDef, S: Space, sun: Sun, view: B
   const biome = m.biome || 'desert', pat = terrainPattern(c, biome, 'cliff'), top = topPat(c, biome);
   if (r.picRot !== rotKey()) { r.picRot = rotKey(); r.all = sheetBox(r.base, r.H, 14); }
   const p = picture(c, S, r.pic, r.all!, view, lookOf(sun, biome), (q, s) => paintRock(q, r, m, s, sun, pat, top));
-  if (p) r.pic = p; else paintRock(c, r, m, S, sun, pat, top);
+  if (p) r.pic = p; else paintRock(c, r, m, S, sun, pat, top, true);
 }
-function paintRock(c: Ctx, r: Rock, m: MapDef, S: Space, sun: Sun, pat: CanvasPattern | null, top: CanvasPattern | null) {
+function paintRock(c: Ctx, r: Rock, m: MapDef, S: Space, sun: Sun, pat: CanvasPattern | null, top: CanvasPattern | null, live = false) {
+  if (r.peak) return paintPeaks(c, r.peak, r.foot, S, sun, top, live);
   const biome = m.biome || 'desert', B = biomeOf(m), k = rotKey();
   if (r.rot !== k) { r.rot = k; r.faces = r.tiers.map(t => wallsOf(t.o, t.top, t.h0, t.h1)); }
   S.flat(0); // the rock sits in the ground: a soft dark foot
@@ -186,39 +190,54 @@ export function clutterOf(m: MapDef, G: Grid): Bit[] {
       bits.push({ x, y, p, k, flip });
     }
   }
+  if (waterOf(m)) for (const q of shoreBits) { const set = propsOf(R() < 0.62 ? 'bush' : R() < 0.6 ? 'dry' : m.biome === 'grassland' ? 'greyA' : 'rockA'), p = set[(R() * set.length) | 0]; if (p && !near(m.towers, q.x, q.y, 45)) bits.push({ ...q, p, k: 0.4 + R() * 0.4, flip: R() < 0.5 }); }
   return bits;
 }
 
 // ---------- water: one smooth shoreline round every pond and river piece, with moving ripples ----------
 interface Water { cv: HTMLCanvasElement; x: number; y: number; w: number; h: number; body: Path2D; shore: Path2D[] }
+let shoreBits: Pt[] = []; // spots along the bank for reeds and stones
 let waterMap: MapDef | null = null, water: Water | null = null, glints: HTMLCanvasElement | null = null;
 const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 /** the still picture of all the water (painted into the ground layer) and its shoreline as paths */
 export function waterOf(m: MapDef): Water | null {
   if (waterMap === m) return water;
   waterMap = m; water = null; const ss = obstacles(m, 'water'); if (!ss.length) return null;
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const s of ss) { const r = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 }; x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
-  x0 -= 40; y0 -= 40; x1 += 40; y1 += 40;
-  // signed distance to the shore (minus = in the water); neighbouring pieces melt together, and the line wanders a little
-  const dist = (x: number, y: number) => {
-    let d = 1e9;
-    for (const s of ss) {
-      let e: number;
-      if (s.rect) { const hw = s.rect.w / 2, hh = s.rect.h / 2, r = Math.min(36, hw, hh), qx = Math.abs(x - s.rect.x - hw) - hw + r, qy = Math.abs(y - s.rect.y - hh) - hh + r; e = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r; }
-      else e = Math.hypot(x - s.circ!.x, y - s.circ!.y) - s.circ!.r;
-      const k = Math.max(0, 1 - Math.abs(d - e) / 34); d = Math.min(d, e) - k * k * 34 * 0.25;
-    }
-    return d + Math.sin(x * 0.031 + Math.sin(y * 0.023) * 2) * 3.6 + Math.sin(y * 0.045 + x * 0.012) * 3 + Math.sin(x * 0.11 + y * 0.09) * 1.3;
+  // ponds are blobs; pieces in a row become one stream that wanders and swells; small gaps between pieces become shallow fords
+  const P = ss.map(s => s.rect ? { x: s.rect.x + s.rect.w / 2, y: s.rect.y + s.rect.h / 2, hw: s.rect.w / 2, hh: s.rect.h / 2 } : { x: s.circ!.x, y: s.circ!.y, hw: s.circ!.r, hh: s.circ!.r });
+  type Link = { ax: number; ay: number; bx: number; by: number; r: number }; const links: Link[] = [], fords: Link[] = [];
+  for (let i = 0; i < P.length; i++) for (let j = 0; j < i; j++) {
+    const a = P[i], b = P[j], gx = Math.abs(a.x - b.x) - a.hw - b.hw, gy = Math.abs(a.y - b.y) - a.hh - b.hh, round = !ss[i].rect && !ss[j].rect, gap = round ? Math.hypot(a.x - b.x, a.y - b.y) - a.hw - b.hw : Math.max(gx, gy), rr = Math.min(a.hw, a.hh, b.hw, b.hh);
+    const l = { ax: a.x, ay: a.y, bx: b.x, by: b.y, r: rr * 0.8 };
+    if (gap <= 2 && (round || Math.min(gx, gy) < -40)) links.push(l);
+    else if (gap > 2 && gap < 170 && (round || Math.min(gx, gy) < -60) && !m.towers.some(t => Math.abs(t.x - (a.x + b.x) / 2) < 110 && Math.abs(t.y - (a.y + b.y) / 2) < 110)) fords.push({ ...l, r: rr * 0.5 });
+  }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x - p.hw); y0 = Math.min(y0, p.y - p.hh); x1 = Math.max(x1, p.x + p.hw); y1 = Math.max(y1, p.y + p.hh); }
+  x0 -= 60; y0 -= 60; x1 += 60; y1 += 60;
+  const NR = seeded(Math.round(m.w * 11 + m.h * 7 + P[0].x)), NT = Float32Array.from({ length: 4096 }, () => NR());
+  const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), w = fy * fy * (3 - 2 * fy), n = (a: number, b: number) => NT[((b & 63) << 6) | (a & 63)]; return (n(i, j) * (1 - u) + n(i + 1, j) * u) * (1 - w) + (n(i, j + 1) * (1 - u) + n(i + 1, j + 1) * u) * w - 0.5; };
+  const cap = (l: Link, x: number, y: number) => { const dx = l.bx - l.ax, dy = l.by - l.ay, t = Math.max(0, Math.min(1, ((x - l.ax) * dx + (y - l.ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - l.ax - dx * t, y - l.ay - dy * t) - l.r; };
+  const inChain = P.map((_, i) => links.some(l => (l.ax === P[i].x && l.ay === P[i].y) || (l.bx === P[i].x && l.by === P[i].y)));
+  // signed distance to the shore (minus = in the water); the whole picture is bent by slow noise, so no edge stays straight
+  const field = (X: number, Y: number) => {
+    const x = X + noise(X / 105, Y / 105) * 62 + noise(X / 38 + 9, Y / 38) * 17, y = Y + noise(X / 105 + 31, Y / 105 + 17) * 62 + noise(X / 38, Y / 38 + 23) * 17, swell = noise(X / 150 + 50, Y / 150) * 34 + noise(X / 17, Y / 17 + 40) * 5;
+    let d = 1e9, f = 1e9; const join = (e: number) => { const k = Math.max(0, 1 - Math.abs(d - e) / 40); d = Math.min(d, e) - k * k * 10; };
+    for (let i = 0; i < P.length; i++) { const p = P[i], px = Math.abs(x - p.x), py = Math.abs(y - p.y); if (px > p.hw + 90 || py > p.hh + 90) continue;
+      const r = Math.min(p.hw, p.hh) * 0.92, qx = px - p.hw + r, qy = py - p.hh + r; join(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r + (inChain[i] && !ss[i].rect ? r * 0.17 : -3)); }
+    for (const l of links) { const e = cap(l, x, y); if (e < 90) join(e); }
+    for (const l of fords) f = Math.min(f, cap(l, x, y));
+    return [d + swell, f + swell * 0.5];
   };
   const Q = 3, W = Math.ceil((x1 - x0) / Q), H = Math.ceil((y1 - y0) / Q), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d')!, im = c.createImageData(W, H), px = im.data, B = biomeOf(m), deep = rgb(B.waterDeep), mid = rgb(B.water), bank = rgb(B.bank);
-  const shallow = mid.map((v, i) => v * 0.45 + [150, 172, 150][i] * 0.55), D = new Float32Array(W * H);
+  const shallow = mid.map((v, i) => v * 0.45 + [150, 172, 150][i] * 0.55), D = new Float32Array(W * H), pebble = [150, 140, 116];
   const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const d = D[y * W + x] = dist(x0 + x * Q, y0 + y * Q); if (d > 26) continue;
+    const [d, f] = field(x0 + x * Q, y0 + y * Q); D[y * W + x] = d; if (d > 26 && f > 14) continue;
     let col: number[], a = 1;
-    if (d > 0) { col = mix(bank.map(v => v * 0.62), bank, Math.min(1, d / 14)); a = d < 5 ? 0.95 : Math.max(0, 1 - (d - 5) / 21) * 0.85; } // wet earth drying outward
+    if (d > -4 && f < 14 && f < d) { // a ford: ankle-deep water over pebbles
+      const st = noise((x0 + x * Q) / 6, (y0 + y * Q) / 6), wet = Math.max(0, Math.min(1, -f / 16)); col = mix(mix(bank, pebble, 0.5).map(v => v * (0.86 + st * 0.55)), shallow, wet * 0.72); a = Math.max(0, Math.min(1, (14 - f) / 16)) * 0.88;
+    } else if (d > 0) { col = mix(bank.map(v => v * 0.62), bank, Math.min(1, d / 14)); a = d < 5 ? 0.95 : Math.max(0, 1 - (d - 5) / 21) * 0.85; } // wet earth drying outward
     else if (d > -9) col = mix(bank.map(v => v * 0.7), shallow, Math.min(1, -d / 9));
     else if (d > -34) col = mix(shallow, mid, (-d - 9) / 25);
     else col = mix(mid, deep, Math.min(1, (-d - 34) / 45));
@@ -232,8 +251,12 @@ export function waterOf(m: MapDef): Water | null {
       for (let i = 0; i < 4; i++) { const a = v[i], b = v[(i + 1) % 4]; if ((a < 0) !== (b < 0)) { const t = a / (a - b), A = C[i], E = C[(i + 1) % 4]; cr.push([x0 + (x + A[0] + (E[0] - A[0]) * t) * Q, y0 + (y + A[1] + (E[1] - A[1]) * t) * Q]); } }
       if (cr.length >= 2) { p.moveTo(cr[0][0], cr[0][1]); p.lineTo(cr[1][0], cr[1][1]); }
     } return p; };
-  const body = new Path2D();
-  for (const s of ss) { if (s.rect) { const g = 8, r = s.rect; body.roundRect(r.x + g, r.y + g, r.w - g * 2, r.h - g * 2, 26); } else { body.moveTo(s.circ!.x + s.circ!.r - 8, s.circ!.y); body.arc(s.circ!.x, s.circ!.y, s.circ!.r - 8, 0, Math.PI * 2); } }
+  // the open water as thin strips (ripples and pads are kept inside it)
+  const body = new Path2D(); for (let y = 0; y < H; y += 5) for (let x = 0; x < W; x++) if (D[y * W + x] < -10) { const a = x; while (x < W && D[y * W + x] < -10) x++; body.rect(x0 + a * Q, y0 + (y - 2) * Q, (x - a) * Q, Q * 5); }
+  const LR = seeded(W * 31 + H), lily = (m.biome === 'grassland'); // floating leaves in the quiet edges, and reeds and stones along the bank
+  shoreBits = []; for (let i = 0; i < W * H / 260; i++) { const x = Math.floor(LR() * W), y = Math.floor(LR() * H), d = D[y * W + x], big = noise(x / 14, y / 14 + 70) > 0.06;
+    if (d > 3 && d < 15 && LR() < 0.8) shoreBits.push({ x: x0 + x * Q, y: y0 + y * Q });
+    else if (lily && big && d < -9 && d > -30) for (let k = 0; k < 5; k++) { const u = x + (LR() - 0.5) * 11, w = y + (LR() - 0.5) * 11, r = 0.9 + LR() * 1.2; if ((D[Math.round(w) * W + Math.round(u)] || 0) > -8) continue; c.fillStyle = 'rgba(20,34,20,0.35)'; c.beginPath(); c.arc(u + 0.5, w + 0.6, r, 0, 7); c.fill(); const g = LR() * 5; c.fillStyle = LR() < 0.5 ? '#5f7f3c' : '#4c6c36'; c.beginPath(); c.moveTo(u, w); c.arc(u, w, r, g, g + 5.6); c.fill(); if (LR() < 0.12) { c.fillStyle = '#efe4ec'; c.beginPath(); c.arc(u, w, 0.55, 0, 7); c.fill(); } } }
   water = { cv, x: x0, y: y0, w: W * Q, h: H * Q, body, shore: [-3, -9, -15].map(line) };
   return water;
 }
