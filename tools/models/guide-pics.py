@@ -23,3 +23,8 @@ save(squad([('mortar', 'aim', .8, 0), ('mortar_crew', 'aim', -.5, 1.3), ('mortar
 save(squad([('sapper', 'aim', .5, .6), ('sapper', 'idle', -.3, -.6)]), 'sapper')
 H = 760 / (5.49 * 1.12)
 save(squad([('hornet', 'idle', x, z) for x, z in ((1.6, -1.9), (1.6, 0.2), (1.6, 2.3), (-.8, -2), (-.8, 0), (-.8, 2))], H), 'hornet')
+for u in 'coyote mole rattler flak crow drumfire hauler'.split(): save(load(u, 'idle'), u)
+save(squad([('raider', 'aim', .8, -.7), ('raider', 'aim', .8, .6), ('raider', 'idle', -.6, -.8), ('raider', 'idle', -.6, .7)]), 'raider')
+save(squad([('tube', 'aim', .5, .5), ('tube_crew', 'idle', -.4, -.6)]), 'tube')
+save(squad([('rigger', 'aim', .5, .6), ('rigger', 'idle', -.3, -.6)]), 'rigger')
+save(squad([('saboteur', 'walk', .8, 0), ('saboteur', 'idle', -.4, -1.0), ('saboteur', 'walk', -.4, 1.0)]), 'saboteur')

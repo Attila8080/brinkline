@@ -20,3 +20,6 @@ Rendered without ground shadow: the game draws shadows from each model's biggest
 trench, ox, mantis, porcupine, comet, hornet, tortoise). In the game since December 2026.
 Measure them with `node measure.cjs cn:guard cn:ox ...`; `gen_jobs.py` then makes jobs only for the models in `measure.json` and merges
 the result into `meta-game.json`, and `assemble.py` skips models that have no frames in `outg/`, so one side can be rendered on its own.
+
+`ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
+coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.

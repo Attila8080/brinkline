@@ -23,6 +23,14 @@ export const AI_PROFILES: Record<AiLevel, AiProfile> = {
 const ORDER: Record<Side, string[]> = {
   us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
   china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
+  ashen: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret', 'gen', 'garage', 'airpad'], // cheap troops from two Barracks, bomb cars from the Garage
+};
+// A side's own habits, on top of the level's profile.
+// taste = how keen it is on each unit (default 1). With one it also leans harder on counters, and never waits for power
+// it does not have. bulk = armies are counted in population, and an Ashen army of the same population is worth less, so
+// it gathers more before it attacks. tech = minutes earlier to Tier 2 (the Ashen need their explosives).
+const HABITS: Partial<Record<Side, { taste: Record<string, number>; bulk: number; tech: number }>> = {
+  ashen: { taste: { coyote: 1.3, rattler: 2.6, raider: 1.1, tube: 1.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.4, tech: 1.5 },
 };
 
 export class AI {
@@ -54,7 +62,7 @@ export class AI {
 
   think(w: World): Command[] {
     const out: Command[] = [];
-    const pl = w.players[this.me];
+    const pl = w.players[this.me], own = HABITS[pl.side];
     if (!pl.alive || w.winner >= 0) return out;
     const hq = w.get(pl.hq); if (!hq) return out;
     const mine: Ent[] = [], blds: Ent[] = [], enemies: Ent[] = [], towers: Ent[] = [], sites: Ent[] = [];
@@ -62,7 +70,7 @@ export class AI {
       if (e.type === 'tower') towers.push(e);
       else if (e.type === 'site') sites.push(e);
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
-      else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e)) enemies.push(e); // the AI obeys the fog too
+      else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e) && !w.disguisedTo(e, this.me)) enemies.push(e); // the AI obeys the fog too, and falls for a disguise
     }
     const bases = blds.filter(b => (b.kind === 'hq' || b.kind === 'outpost') && b.built);
 
@@ -75,11 +83,11 @@ export class AI {
       for (const k of ORDER[pl.side]) {
         tally[k] = (tally[k] || 0) + 1;
         if ((have[k] || 0) >= tally[k]) continue;
-        const d = BLDS[k];
+        const d = BLDS[k], cost = w.costOf(k, this.me);
         if (d.tier > pl.tier) continue;
         // the power generator only when short of masts: it is worth two, so build it while holding less than that
         if (d.pincome && towers.reduce((a, t) => a + (t.owner === this.me ? w.mastPower(t) : 0), 0) >= d.pincome) continue;
-        if (pl.supply >= d.s && pl.power >= d.p) {
+        if (pl.supply >= cost.s && pl.power >= cost.p) {
           for (const b of bases) { const slot = b.slots.indexOf(0); if (slot >= 0) { out.push({ t: 'build', base: b.id, slot, kind: k }); break; } }
         }
         break;
@@ -91,7 +99,7 @@ export class AI {
     let saveFor = 0;
     if (pl.tierProg === 0 && pl.tier < Math.min(3, this.prof.maxTier)) {
       const t = TIERS[pl.tier + 1]!;
-      const ready = pl.tier === 1 ? blds.some(b => b.kind === 'garage') && minutes > this.prof.tier2 : minutes > this.prof.tier3;
+      const ready = pl.tier === 1 ? blds.some(b => b.kind === 'garage') && minutes > this.prof.tier2 - (own?.tech ?? 0) : minutes > this.prof.tier3;
       if (ready) {
         if (pl.supply >= t.s && pl.power >= t.p) out.push({ t: 'tier', base: hq.id });
         else saveFor = t.s;
@@ -100,7 +108,7 @@ export class AI {
 
     // 3. expand after a few minutes
     const wantOutposts = WIN_MODES[w.winMode].kind === 'ctf' ? 2 : 1; // capture the flag: every base scores
-    if (minutes > 4 && pl.supply > BLDS.outpost.s + 150 && blds.filter(b => b.kind === 'outpost').length < wantOutposts) {
+    if (minutes > 4 && pl.supply > w.costOf('outpost', this.me).s + 150 && blds.filter(b => b.kind === 'outpost').length < wantOutposts) {
       const free = sites.filter(s => !s.taken).sort((a, b) => dd(a, hq) - dd(b, hq))[0];
       if (free) {
         const near = mine.some(u => dd(u, free) < 250 * 250);
@@ -129,7 +137,7 @@ export class AI {
     }
 
     // 4. train units, countering what the enemy fields (up to the level's army size; a side with a bigger population cap fields more)
-    const size = pl.popCap / RULES.popCap;
+    const size = pl.popCap / RULES.popCap * (own?.bulk ?? 1);
     const armyNow = mine.reduce((s, u) => s + (UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures ? UNITS[u.kind].pop : 0) + u.cargo.reduce((q, c) => q + UNITS[c.kind].pop, 0), 0)
       + blds.reduce((s, b) => s + b.queue.reduce((q, k) => q + UNITS[k].pop, 0), 0);
     const enemyCls: Record<Cls, number> = { inf: 0, veh: 0, air: 0 };
@@ -153,6 +161,12 @@ export class AI {
         if ((k === 'scout' || k === 'runner') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
         if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
         if (d.hits && d.hits[0] === 'air') wt = enemies.some(e => e.kind === 'carrier') ? wt + 4 : enemyCls.air > 0 ? wt : 0; // Porcupine: only against aircraft it has seen
+        if (d.ability.kind === 'trap' && w.countUnits(this.me, k, true) >= 2) wt = 0; // Riggers: two keep the traps topped up
+        if (own) {
+          wt = d.p > pl.power ? 0 : wt * (own.taste[k] ?? 1);
+          const all = enemyCls.inf + enemyCls.veh + enemyCls.air, most = (['inf', 'veh', 'air'] as Cls[]).find(c => enemyCls[c] > all * 0.6);
+          if (this.prof.counters && all > 5 && most) wt *= d.strong.includes(most) ? 1.3 : d.weak.includes(most) ? 0.7 : 1;
+        }
         if (wt === 0) continue; // it has enough of these, or no use for one now
         if (wt > bw) { bw = wt; best = k; }
       }
@@ -176,7 +190,7 @@ export class AI {
     if (this.level === 'passive') { this.towers(w, out, army.filter(u => dd(u, hq) < 900 * 900), towers, hq, 900); return out; }
 
     const earliest = this.prof.firstAttack;
-    const wave = Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size;
+    const wave = Math.min(Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size, pl.popCap * 0.75);
     if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.waveStart = armyPop; this.task.clear(); }
     if (this.attacking) {
       const beaten = army.length < 3 || (this.prof.retreat && armyPop * 2 < this.waveStart);
@@ -299,7 +313,7 @@ export class AI {
   crates(w: World, out: Command[], mine: Ent[], hq: Ent) {
     const rank = (k: string) => (k === 'vehicle' ? 0 : k === 'power' ? 1 : 2);
     const cs: Ent[] = [];
-    for (const e of w.ents.values()) if (e.type === 'crate' && dd(e, hq) < 1300 * 1300 && w.canSee(this.me, e)) cs.push(e);
+    for (const e of w.ents.values()) if (e.type === 'crate' && dd(e, hq) < 1300 * 1300 && w.canSee(this.me, e) && !(e.rig >= 0 && (w.isAlly(this.me, e.rig) || w.foundBy(e, this.me)))) cs.push(e); // not the rigged ones it knows of
     cs.sort((a, b) => rank(a.kind) - rank(b.kind) || dd(a, hq) - dd(b, hq));
     for (const c of cs) {
       if (mine.some(u => (u.order.t === 'move' || u.order.t === 'amove') && dd(u.order, c) < 50 * 50)) continue; // someone is on the way

@@ -10,7 +10,7 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
-export const PROTOCOL = 3;          // clients older than this are asked to reload (3: players can fight as different sides)
+export const PROTOCOL = 4;          // clients older than this are asked to reload (4: the Ashen side)
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
@@ -30,7 +30,7 @@ export function cleanName(s: string | null) {
 }
 
 const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
-export const SIDES = ['us', 'china']; // keep in sync with src/data.ts
+export const SIDES = ['us', 'china', 'ashen']; // keep in sync with src/data.ts
 const sideOf = (v: unknown) => (SIDES.includes(v as string) ? v as string : 'us');
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
