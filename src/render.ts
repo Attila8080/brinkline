@@ -6,9 +6,9 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, glowOf } from './data';
 import { Assets } from './assets';
-import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
+import { hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
@@ -272,7 +272,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     rankBadge(ctx, u.vet, p.x - r + 2, p.y + (ISO ? r * 0.7 + 5 : r + 7));
     upright(ctx, p.x, p.y, unitH(u));
     const full = UNITS[u.kind].shield || 0, by = p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), bw = Math.max(22, r * 2);
-    if (u.hp < u.maxHp || u.sh < full || g.sel.has(u.id)) { hpBar(ctx, p.x, by, bw, u, u.owner); if (full) shieldBar(ctx, p.x, by - 5, bw, u.sh / full); }
+    if (u.hp < u.maxHp || u.sh < full || g.sel.has(u.id)) { hpBar(ctx, p.x, by, bw, u, u.owner); if (full) shieldBar(ctx, p.x, by - 5, bw, u.sh / full, u.owner); }
     ground(ctx);
     const seats = UNITS[u.kind].seats || 0;
     if (seats && g.world.isAlly(g.me, u.owner)) { // seats: filled = someone aboard
@@ -781,7 +781,7 @@ function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 
 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
-  if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, u.kind, x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
+  if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, skinOf(u.kind, u.owner), x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
   const ox = LIGHT.x * h, oy = LIGHT.y * h;
   ctx.save(); ctx.translate(x + ox, y + oy); ctx.rotate(ang);
   const c = UNITS[u.kind].cls;
@@ -951,7 +951,7 @@ function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: numb
     if (VIEW.iso) men = men.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
     let ok = true;
     for (const m of men) { // members out of step so a squad doesn't march in lockstep
-      const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash };
+      const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash, seed: u.id * 7 + m.i };
       const k = crewOf(u.kind, m.i);
       ok = (VIEW.iso ? drawModelIso(ctx, k, u.owner, m.x, m.y, o, (px, py, l) => upright(ctx, px, py, l)) : drawModelTop(ctx, k, u.owner, m.x, m.y, o)) && ok;
     }
@@ -968,7 +968,7 @@ function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: numb
     return ok;
   }
   const hover = UNITS[u.kind].hover ? 4 + Math.sin(time * 2.2 + u.id) * 1.5 : 0; // floats, bobbing a little
-  const o = { ang, tur: v.tur, flash: v.flash, lift: cls === 'air' ? unitH(u) : hover, walk: v.still < 0.2 ? v.track / 7 : undefined };
+  const o = { ang, seed: u.id, tur: v.tur, flash: v.flash, lift: cls === 'air' ? unitH(u) : hover, walk: v.still < 0.2 ? v.track / 7 : undefined };
   if (!VIEW.iso) return drawModelTop(ctx, u.kind, u.owner, x, y, o);
   const ok = drawModelIso(ctx, u.kind, u.owner, x, y, o, (px, py, l) => upright(ctx, px, py, l));
   ground(ctx); return ok;
@@ -1179,19 +1179,21 @@ function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, e
   if (owner >= 0) { ctx.fillStyle = PCOL[owner]; ctx.fillRect(x0 - 1.5, y - 1.5, 2.5, h + 3); }
 }
 // the Drift's shields: a thin bar over the health bar, a glint round the unit when a hit lands on it, the Aegis's dome
-const GLOW = '95,240,220'; // the Veil's teal
-function shieldBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, f: number) {
+function shieldBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, f: number, owner: number) {
+  const GLOW = glowOf(owner).rgb;
   const x0 = x - w / 2;
   ctx.fillStyle = 'rgba(15,12,8,0.75)'; ctx.fillRect(x0 - 1.5, y - 1, w + 3, 4.5);
   ctx.fillStyle = `rgb(${GLOW})`; ctx.fillRect(x0, y, w * Math.max(0, Math.min(1, f)), 2.5);
 }
 function shieldHit(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
+  const GLOW = glowOf(u.owner).rgb;
   const R = u.radius * 1.25, a = visOf(u).flash * 0.8, top = VIEW.iso ? R * 0.3 : 0;
   upright(ctx, x, y, UNITS[u.kind].cls === 'air' ? unitH(u) : 0);
   ctx.fillStyle = `rgba(${GLOW},${(a * 0.22).toFixed(3)})`; ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.arc(x, y - top, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 }
 function drawDome(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
+  const GLOW = glowOf(u.owner).rgb;
   const d = UNITS[u.kind], R = d.dome!, k = 0.35 + 0.65 * (u.sh / d.shield!), braced = u.buffT > 0, hit = visOf(u).flash;
   const a = (0.1 + 0.05 * Math.sin(time * 2 + u.id) + hit * 0.12 + (braced ? 0.08 : 0)) * k;
   ground(ctx); // the edge on the ground: what stands inside it is covered
@@ -1531,10 +1533,10 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
 function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, H: number) {
   const cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), c = Math.cos(ang), s = Math.sin(ang);
-  if (cls === 'inf') { squad(u).forEach(([dx, dy], i) => { shade3d(ctx, crewOf(u.kind, i), x + dx * c - dy * s, y + dx * s + dy * c, ang); }); return; }
+  if (cls === 'inf') { squad(u).forEach(([dx, dy], i) => { shade3d(ctx, skinOf(crewOf(u.kind, i), u.owner), x + dx * c - dy * s, y + dx * s + dy * c, ang); }); return; }
   if (cls === 'air' && UNITS[u.kind].men) { for (const m of swarm(u, x + SUN.x * H, y + SUN.y * H, ang)) shade3d(ctx, u.kind, m.x, m.y, ang); return; }
   if (cls === 'air') { x += SUN.x * H; y += SUN.y * H; }
-  shade3d(ctx, u.kind, x, y, ang, visOf(u).tur);
+  shade3d(ctx, skinOf(u.kind, u.owner), x, y, ang, visOf(u).tur);
 }
 
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
