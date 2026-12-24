@@ -5,11 +5,12 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, DERRICK, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, powersFor, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
+import { Assets } from './assets';
+import { UNITS, BLDS, TIERS, RULES, DERRICK, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, powersFor, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, Clan, clansFor, setPlayerClans } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
-import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
+import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices, setVoiceClan } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 const phoneScreen = () => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
@@ -113,13 +114,14 @@ export interface Setup {
   win?: WinKey; // how the match is won (default Total destruction)
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
+  clans?: (Clan | undefined)[]; // the Drift's look, voice and native skill; left out = picked from the seed
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; aiSides?: Side[] } = {}): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; clan?: Clan; aiSides?: Side[] } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
   const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
   // seat colours from the preset, with seat 0's colour swapped for the one you picked
@@ -130,7 +132,7 @@ export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, 
   for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
   if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
   const sides = ps.map((_, i) => (i ? opt.aiSides?.[i - 1] : opt.side) || 'us');
-  return { speed, map, sides, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+  return { speed, map, sides, clans: ps.map((_, i) => (i ? undefined : opt.clan)), players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
 }
 // map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
 // (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
@@ -206,7 +208,8 @@ export class Game {
     const ts = teamStarts(setup.teams);
     const map = mapFor(n, ts.mode, setup.map);
     const starts = map.starts.slice(); map.starts = ts.order.map(k => starts[k]);
-    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides);
+    const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i]));
+    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides, clans);
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
@@ -227,7 +230,9 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    preloadVoices(); preloadSfx();
+    const drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
+    setPlayerClans(drift); for (const c of drift) Assets.loadClan(c);
+    setVoiceClan(clans[this.me]); preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
 
   get pl() { return this.world.players[this.me]; }
@@ -284,7 +289,7 @@ export class Game {
     // fog: what happens inside the dust is not shown or heard (own things always are)
     ev = ev.filter(e => {
       if (e.t === 'shot') return this.seesPoint(e.x, e.y) || this.seesPoint(e.x2!, e.y2!);
-      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || e.t === 'dome' || e.t === 'shieldDown' || e.t === 'blink' || e.t === 'sweep' || e.t === 'jam' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
+      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || e.t === 'dome' || e.t === 'shieldDown' || e.t === 'blink' || e.t === 'sweep' || e.t === 'jam' || e.t === 'drain' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
       return true;
     });
     onEvents(this.world, ev, col); // visual effects only (vfx.ts never touches the simulation)

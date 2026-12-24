@@ -21,7 +21,10 @@ import { AudioSettings } from './music';
 import { MODELS } from './models-data';
 import { playSfx } from './sfx';
 
+const CLAN_ART = /^(elders|shards)_/; // sheets of the other alien clans: <clan>_<unit>, fetched only when a match needs them
 export const Assets = {
+  later: {} as Record<string, string[]>, // clan -> its files, not fetched yet
+  loadClan(clan: string) { for (const f of this.later[clan] || []) this.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f); delete this.later[clan]; },
   sprites: {} as Record<string, HTMLImageElement>,
   sounds: {} as Record<string, string>,
   tracks: {} as Record<string, string>,
@@ -30,7 +33,7 @@ export const Assets = {
   hasTeam: {} as Record<string, boolean>,
   sprite(key: string, url: string) {
     const img = new Image();
-    if (MODELS[key.split('_')[0]] || key === 'props') { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
+    if (MODELS[key.split('_')[0]] || CLAN_ART.test(key) || key === 'props') { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
     img.onload = () => { try { recolour(this, key, img); } catch { /* file:// pages can't read pixels; plain sprite still works */ } };
     img.src = url; this.sprites[key] = img;
   },
@@ -89,6 +92,6 @@ export function playMusic(key: string) {
 }
 
 declare const __ART__: string[];
-for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) Assets.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f);
+for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) if (CLAN_ART.test(f)) (Assets.later[f.split('_')[0]] ||= []).push(f); else Assets.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f);
 
 (window as any).Brinkline = { Assets }; // reachable from the console for quick asset tests

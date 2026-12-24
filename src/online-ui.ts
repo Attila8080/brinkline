@@ -1,9 +1,9 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side, CLANS, CLAN_KEYS, Clan } from './data';
 import { mapsFor, setOfChoice } from './map';
-import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
+import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, slotClans, setSlotSide, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { FriendsUi } from './friends-ui';
@@ -17,6 +17,7 @@ export interface UiHost {
   refocus(): void;
   prevMode(): Game['mode'];
   mySide(): Side;             // the side picked on this device
+  myClan(): Clan;             // and the clan, for the Drift
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -209,15 +210,15 @@ export class OnlineUi {
       case 'welcome':
         this.welcomed = true;
         if (c.quick) {
-          c.send({ k: 'side', s: this.host.mySide() });
+          c.send({ k: 'side', s: this.host.mySide(), c: this.host.myClan() });
           this.qNames = [c.peers.get(c.you) || 'You']; this.qDue = 0; this.qSince = performance.now();
           $<HTMLButtonElement>('#b-qm-ai').hidden = true; $<HTMLButtonElement>('#b-qm-ai').disabled = false;
           this.host.show('#quick'); this.renderQuick();
           this.stopQuickTimer(); this.qTimer = setInterval(() => { if (this.client === c && !this.match) this.renderQuick(); else this.stopQuickTimer(); }, 250);
           break;
         }
-        if (c.isHost) { this.lobby = emptyLobby({ id: c.you, name: c.peers.get(c.you) || 'Host' }); this.setSide(0, this.host.mySide()); }
-        else c.send({ k: 'side', s: this.host.mySide() });
+        if (c.isHost) { this.lobby = emptyLobby({ id: c.you, name: c.peers.get(c.you) || 'Host' }); this.setSide(0, this.host.mySide(), this.host.myClan()); }
+        else c.send({ k: 'side', s: this.host.mySide(), c: this.host.myClan() });
         this.host.show('#lobby'); this.renderLobby();
         break;
       case 'peer':
@@ -239,7 +240,7 @@ export class OnlineUi {
         if (c.quick) { if (e.d && e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg); break; }
         // a player picked their colour: the host checks it is their own seat and updates the lobby
         if (this.isHost && this.lobby && e.d && e.d.k === 'col') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setColor(i, e.d.c); break; }
-        if (this.isHost && this.lobby && e.d && e.d.k === 'side') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setSide(i, e.d.s); break; }
+        if (this.isHost && this.lobby && e.d && e.d.k === 'side') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setSide(i, e.d.s, e.d.c); break; }
         if (e.from !== c.host) break; // only the host speaks for the lobby
         if (e.d.k === 'lobby' && e.d.l && Array.isArray(e.d.l.slots)) { this.lobby = e.d.l; this.renderLobby(); }
         if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg);
@@ -292,17 +293,18 @@ export class OnlineUi {
     else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'col', c: next });
   }
 
-  setSide(i: number, s: unknown) {
+  setSide(i: number, s: unknown, clan?: unknown) {
     const l = this.lobby; if (!l) return;
-    l.sides = slotSides(l); l.sides[i] = sideOf(s);
+    setSlotSide(l, i, s, clan);
     this.pushLobby();
   }
-  // side button (US, China, Ashen): the host can change any seat's; everyone else only their own
+  // side button (US, China, Ashen, then the Drift's clans): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
-    const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
-    if (this.isHost) this.setSide(i, next);
-    else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'side', s: next });
+    const all = SIDE_KEYS.flatMap((s): [Side, Clan?][] => (s === 'drift' ? CLAN_KEYS.map(k => [s, k]) : [[s]])), side = slotSides(l)[i], clan = slotClans(l)[i] || CLAN_KEYS[0], s = l.slots[i];
+    const [next, nextClan] = all[(all.findIndex(([a, k]) => a === side && (!k || k === clan)) + 1) % all.length];
+    if (this.isHost) this.setSide(i, next, nextClan);
+    else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'side', s: next, c: nextClan });
   }
 
   renderLobby() {
@@ -315,7 +317,7 @@ export class OnlineUi {
     const focused = [...box.children].indexOf(document.activeElement as Element);
     box.innerHTML = '';
     if (!l) { box.textContent = 'Waiting for the host…'; return; }
-    const cols = slotColors(l), sides = slotSides(l);
+    const cols = slotColors(l), sides = slotSides(l), clans = slotClans(l);
     l.slots.forEach((s, i) => {
       const b = document.createElement('button'); b.className = 'mb seat';
       const filled = s.s === 'human' || s.s === 'ai';
@@ -329,7 +331,8 @@ export class OnlineUi {
       box.appendChild(cb);
       // who they fight as: decides which units they can train
       const sb = document.createElement('button'); sb.className = 'mb sidebtn';
-      sb.textContent = filled ? SIDES[sides[i]].short : '—'; sb.title = filled ? `${SIDES[sides[i]].name}: ${SIDES[sides[i]].info}` : '';
+      const clan = sides[i] === 'drift' && clans[i] ? CLANS[clans[i]!].name : ''; // a seat without one gets a clan when the match starts
+      sb.textContent = filled ? SIDES[sides[i]].short + (clan ? ' · ' + clan : '') : '—'; sb.title = filled ? `${SIDES[sides[i]].name}${clan ? ', ' + clan + ' clan' : ''}: ${SIDES[sides[i]].info}` : '';
       if (filled && (this.isHost || mine)) sb.addEventListener('click', () => this.cycleSide(i)); else sb.disabled = true;
       box.appendChild(sb);
       const label = document.createElement('span');

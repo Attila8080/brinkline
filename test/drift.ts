@@ -4,9 +4,14 @@
 import { World, Command, Cmd, Ent, SimEvent } from '../src/sim';
 import { MapDef, mapFor } from '../src/map';
 import { AI } from '../src/ai';
-import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES } from '../src/data';
+import { CLAN_SKILL, Clan, UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor } from '../src/data';
 import { validCommand } from '../src/lockstep';
-import { checkStart, SIDES as RELAY_SIDES } from '../server/room';
+import { checkStart, SIDES as RELAY_SIDES, CLANS as RELAY_CLANS } from '../server/room';
+import { quickStartCfg } from '../server/quick';
+import { emptyLobby, seatPeer, setSlotSide, buildMatch } from '../src/net';
+import { MODELS } from '../src/models-data';
+import { VOICE_LINES, SHARED } from '../src/voice-lines';
+import { existsSync } from 'fs';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const near = (a: number, b: number, e = 0.01) => Math.abs(a - b) <= e;
@@ -44,6 +49,30 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   const hp = t.hp; idle(w, sec(14)); ok(t.sh === S && t.hp === hp, 'all the way, and health does not');
   w.hurt(t, 80, null, 1, true); ok(near(t.sh, S - 40), 'explosions do half damage to it');
   t.sh = 5; press(w, t); ok(t.sh === S && t.abilCd > 0, 'Surge fills it at once');
+}
+
+// ---------- one native skill per clan ----------
+{
+  const clan = (c?: Clan, foe: Side = 'us') => { const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['drift', foe], [c, 'elders']); w.sandbox = true; w.incomeMul = [0, 0]; for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.removeEnt(e, false); return w; };
+  ok(clan('elders').players[1].clan === undefined, 'only the Drift have a clan');
+  // Elders
+  const hitBy = (c: Clan | undefined, foe: string, side: Side = 'us', from = 50) => { const w = clan(c, side), t = w.spawnUnit('trooper', 0, 1000, 800), v = w.spawnUnit(foe, 1, 1080, 800); t.hp = from; t.sh = 0; v.maxHp = v.hp = 1000; v.sh = 0; w.events = []; w.hurt(v, 100, t); return { got: t.hp - from, w, t, v }; };
+  const D = 100 * CLAN_SKILL.drain;
+  ok(near(hitBy('elders', 'rifle', 'us', 40).got, D), 'an Elder heals from the soldiers it hurts');
+  { const w = clan('elders'), t = w.spawnUnit('trooper', 0, 1000, 800), v = w.spawnUnit('rifle', 1, 1080, 800); t.sh = 0; w.hurt(t, 80, null, 1); v.hp = v.maxHp = 1e4; w.hurt(v, 5000, t); ok(t.men === 1 && near(t.hp, t.maxHp / 2), 'but never past what the soldiers left can carry: the dead stay dead'); }
+  { const r = hitBy('elders', 'rifle', 'us', 40), e = r.w.events.find(x => x.t === 'drain'); ok(!!e && e.id === r.t.id && e.owner === 0, 'and it shows'); }
+  ok(near(hitBy('elders', 'hound', 'drift', 40).got, D), 'dogs count as living');
+  ok(['tank', 'gunship'].every(k => hitBy('elders', k, 'us', 40).got === 0), 'vehicles and aircraft give nothing');
+  ok(hitBy('shards', 'rifle', 'us', 40).got === 0 && hitBy('veil', 'rifle', 'us', 40).got === 0, 'the other clans do not drain');
+  { const w = clan('elders', 'drift'), t = w.spawnUnit('trooper', 0, 1000, 800), v = w.spawnUnit('trooper', 1, 1080, 800); t.hp = 40; w.hurt(v, 50, t); ok(t.hp === 40, 'damage a shield soaks up gives nothing'); }
+  { const w = clan('elders'), t = w.spawnUnit('trooper', 0, 1000, 800), v = w.spawnUnit('rifle', 1, 1080, 800); t.hp = 40; v.hp = 10; w.hurt(v, 100, t); ok(near(t.hp, 40 + 10 * CLAN_SKILL.drain), 'nor does overkill'); }
+  // Shards
+  const refill = (c: Clan | undefined, k = 'trooper') => { const w = clan(c), t = w.spawnUnit(k, 0, 1000, 800); w.hurt(t, 1, null, 1); t.sh = 0; let n = 0; while (t.sh < UNITS[k].shield! && n < 2000) { w.step([]); n++; } return n / TICK_HZ; };
+  const a = refill(undefined), b = refill('shards'); ok(near(a, 18.5, 0.2) && near(b, 8, 0.2), `an empty shield is full in ${b.toFixed(1)} s for the Shards, ${a.toFixed(1)} s for others`);
+  ok(refill('elders') === a && refill('veil') === a, 'only for the Shards'); ok(refill('shards', 'aegis') < refill(undefined, 'aegis'), 'domes too');
+  // Veil
+  const run = (c: Clan | undefined, k: string) => { const w = clan(c), u = w.spawnUnit(k, 0, 1000, 800); step(w, 0, { t: 'move', ids: [u.id], x: 2200, y: 800 }); const x = u.x; idle(w, 60); return u.x - x; };
+  ok(SIDES.drift.trains.barracks.concat('drifter', 'manta', 'strider').every(k => near(run('veil', k) / run('elders', k), CLAN_SKILL.speed, 0.02)), 'every Veil unit moves 10% faster');
 }
 
 // ---------- the Aegis ----------
@@ -108,10 +137,24 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   ok(r.cfg?.players.every((p: any) => p.side === 'drift'), 'and it survives the relay\'s start check');
 }
 
+// ---------- clans: picked per seat ----------
+{
+  ok(JSON.stringify(RELAY_CLANS) === JSON.stringify(CLAN_KEYS), 'the relay and the game know the clans');
+  const cfg = (clan: unknown) => (checkStart({ players: [{ pid: 0, name: 'A', peer: 1, team: 0, color: 0, side: 'drift', clan }, { pid: 1, ai: 'normal', team: 1, color: 1, side: 'drift' }], delay: 4, mode: 'ffa' }, [1], 1) as any).cfg.players;
+  ok(cfg('elders')[0].clan === 'elders' && cfg('<b>')[0].clan === undefined && cfg('elders')[1].clan === undefined, 'a clan survives the start check, nonsense does not');
+  const l = emptyLobby({ id: 1, name: 'A' }); seatPeer(l, { id: 2, name: 'B' }); setSlotSide(l, 0, 'drift', 'shards'); setSlotSide(l, 1, 'us', 'elders');
+  const m = buildMatch(JSON.parse(JSON.stringify(l)), 7, 4).players; ok(m[0].clan === 'shards' && m[1].clan === undefined, 'the lobby carries it into the match, for the Drift only');
+  const q = quickStartCfg([{ id: 1, name: 'A', side: 'drift', clan: 'elders' }], true, ['us']); ok(q.players[0].clan === 'elders', 'so does Quick Match');
+  ok(clansFor(5, [undefined, 'veil', undefined]).join() === clansFor(5, [undefined, 'veil', undefined]).join() && clansFor(5, [undefined, 'veil'])[1] === 'veil' && new Set([0, 1, 2].map(s => clansFor(s, [undefined])[0])).size === 3, 'an AI gets one from the seed, the same on every screen');
+  const units = Object.values(SIDES.drift.trains).flat();
+  ok(units.every(k => UNITS[k].clan && ['elders', 'shards'].every(c => MODELS[c + '_' + k])), 'every unit has a model for every clan');
+  ok(units.every(k => Object.entries(VOICE_LINES[k]).every(([ev, t]) => t!.every((_, i) => (SHARED.includes(k) ? ['shared'] : CLAN_KEYS).every(c => existsSync(`audio/voice/${c}/${k}_${ev}_${i + 1}.m4a`))))), 'and a recording for every line');
+}
+
 // ---------- same match twice ----------
 for (const sides of (process.argv[2] === 'quick' ? [] : [['drift', 'us'], ['china', 'drift'], ['drift', 'ashen'], ['drift', 'drift']]) as Side[][]) {
   const run = () => {
-    const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 77, ['A', 'B'], [0, 1], sides), ais = [new AI(0, 'hard', 5), new AI(1, 'hard', 6)], pend: Cmd[] = [], seen = new Set<string>(); let bad = 0;
+    const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 77, ['A', 'B'], [0, 1], sides, sides[0] === sides[1] ? ['elders', 'shards'] : ['elders', 'veil']), ais = [new AI(0, 'hard', 5), new AI(1, 'hard', 6)], pend: Cmd[] = [], seen = new Set<string>(); let bad = 0;
     for (let t = 0; t < sec(60) * 12 && w.winTeam < 0; t++) {
       for (const a of ais) for (const c of a.update(w)) { if (!validCommand(c)) bad++; pend.push({ tick: w.tick + 3, player: a.me, c }); }
       w.step(pend.filter(c => c.tick === w.tick));
