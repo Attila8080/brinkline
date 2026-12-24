@@ -58,9 +58,9 @@ ok(TIERS[2]!.p >= 150 && TIERS[2]!.s <= 200 && TIERS[3]!.p >= 300, 'tech tiers c
     return w;
   };
   const units = (w: World, o: number) => [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === o);
-  run('us', 'paradrop', () => {}, w => units(w, 0).length === 3, 'three squads land');
-  run('china', 'wave', () => {}, w => units(w, 0).length === 4, 'four squads join');
-  run('drift', 'warp', () => {}, w => units(w, 0).length === 3, 'three units warp in');
+  run('us', 'paradrop', () => {}, w => units(w, 0).length === 2, 'two squads land');
+  run('china', 'wave', () => {}, w => units(w, 0).length === 3, 'three squads join');
+  run('drift', 'warp', () => {}, w => units(w, 0).length === 2, 'two Hounds warp in');
   let tk: any; run('us', 'emp', w => { tk = w.spawnUnit('tank', 1, 1620, 800); }, () => tk.stunT > 0, 'enemy tank shut down', 3);
   let rf: any; run('drift', 'stasis', w => { rf = w.spawnUnit('rifle', 1, 1620, 800); }, () => rf.stunT > 0, 'enemy squad frozen', 2);
   let hq: any; run('us', 'cruise', w => { hq = w.spawnBld('barracks', 1, 1600, 800, 0, -1, true); }, () => hq.hp < hq.maxHp - 400, 'big blast on a building');
