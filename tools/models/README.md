@@ -24,3 +24,5 @@ the result into `meta-game.json`, and `assemble.py` skips models that have no fr
 `al.js` holds every alien (Drift) unit (`render-game.html?u=al&n=hound`; names: hound, trooper, piercer, binder, skiff, drifter, aegis, manta, needle,
 strider). The hound has its own four-legged skeleton with the same poses as the soldiers. Measure them with `al:hound al:drifter ...`.
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
+`ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
+coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.

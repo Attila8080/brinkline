@@ -26,3 +26,8 @@ save(squad([('hornet', 'idle', x, z) for x, z in ((1.6, -1.9), (1.6, 0.2), (1.6,
 for u in 'skiff drifter aegis manta needle strider binder'.split(): save(load(u, 'idle'), u)
 save(squad([('hound', 'walk', 1.1, -.3), ('hound', 'aim', -.4, -1.4), ('hound', 'idle', -.5, 1.1)], 760 / 4.6), 'hound')
 for u in ('trooper', 'piercer'): save(squad([(u, 'aim', .5, -.7), (u, 'idle', -.3, .8)], 760 / 4.2), u)
+for u in 'coyote mole rattler flak crow drumfire hauler'.split(): save(load(u, 'idle'), u)
+save(squad([('raider', 'aim', .8, -.7), ('raider', 'aim', .8, .6), ('raider', 'idle', -.6, -.8), ('raider', 'idle', -.6, .7)]), 'raider')
+save(squad([('tube', 'aim', .5, .5), ('tube_crew', 'idle', -.4, -.6)]), 'tube')
+save(squad([('rigger', 'aim', .5, .6), ('rigger', 'idle', -.3, -.6)]), 'rigger')
+save(squad([('saboteur', 'walk', .8, 0), ('saboteur', 'idle', -.4, -1.0), ('saboteur', 'walk', -.4, 1.0)]), 'saboteur')

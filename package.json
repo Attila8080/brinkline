@@ -11,6 +11,7 @@
     "balance": "esbuild test/balance-sim.ts --bundle --platform=node --outfile=/tmp/balance-sim.js --log-level=warning && node /tmp/balance-sim.js",
     "balance-sides": "esbuild test/balance-sides.ts --bundle --platform=node --outfile=/tmp/balance-sides.js --log-level=warning && node /tmp/balance-sides.js",
     "chinatest": "esbuild test/china.ts --bundle --platform=node --format=esm --outfile=/tmp/china.mjs --log-level=warning && node /tmp/china.mjs",
+    "ashentest": "esbuild test/ashen.ts --bundle --platform=node --format=esm --outfile=/tmp/ashen.mjs --log-level=warning && node /tmp/ashen.mjs",
     "daynighttest": "esbuild test/daynight.ts --bundle --platform=node --outfile=/tmp/daynight.js --log-level=warning && node /tmp/daynight.js",
     "weathertest": "esbuild test/weather.ts --bundle --platform=node --outfile=/tmp/weather.js --log-level=warning && node /tmp/weather.js",
     "bunkertest": "esbuild test/bunker.ts --bundle --platform=node --outfile=/tmp/bunker.js --log-level=warning && node /tmp/bunker.js",

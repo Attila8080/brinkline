@@ -12,7 +12,7 @@ export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', no
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
-export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed';
+export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed' | 'trap' | 'detonate';
 
 export interface UnitDef {
   key: string; name: string; short: string; cls: Cls; tier: number;
@@ -29,6 +29,11 @@ export interface UnitDef {
   captures?: boolean; // gets into enemy buildings and takes them (Engineer, Sappers)
   field?: 'bunker' | 'trench'; // what it can build out on the map (FIELD below)
   sight?: number; // px, instead of the default for its class (SIGHT)
+  spots?: number; // px at which it finds hidden things, instead of HIDDEN.near
+  crowd?: number; // extra damage multiplier against squads of CROWD.men or more
+  once?: boolean; // used up by its one attack (Rattler); shot down early it still goes off, weaker (BOMB.early)
+  disguised?: boolean; // enemies see one of their own squads (Saboteurs, DISGUISE below)
+  digs?: boolean; // hidden underground while it moves (Mole, DIG below)
   bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
   resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
   from: 'barracks' | 'garage' | 'airpad'; unique?: boolean;
@@ -37,7 +42,7 @@ export interface UnitDef {
 
 export const UNITS: Record<string, UnitDef> = {
   scout: { key: 'scout', name: 'Scout', short: 'SCT', cls: 'veh', tier: 1, hp: 150, dmg: 7, range: 140, cd: sec(0.6), speed: 132,
-    s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage',
+    s: 85, p: 0, pop: 1, time: 8, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 15, from: 'garage', spots: 150,
     ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
   apc: { key: 'apc', name: 'APC', short: 'APC', cls: 'veh', tier: 1, hp: 430, dmg: 6, range: 150, cd: sec(0.5), speed: 106,
     s: 125, p: 0, pop: 2, time: 11, strong: ['inf'], weak: ['veh', 'air'], capMul: 1, radius: 21, from: 'garage', seats: 3, field: 'bunker',
@@ -79,7 +84,7 @@ export const UNITS: Record<string, UnitDef> = {
   // Bigger squads and more of them, each soldier and tank weaker than the US one. No sniper, gunship or air super unit.
   // A sniper drops one soldier a shot, so big squads take less from it (resist).
   runner: { key: 'runner', name: 'Runners', short: 'RUN', cls: 'inf', tier: 1, hp: 190, dmg: 9.5, range: 120, cd: sec(0.6), speed: 92,
-    s: 60, p: 0, pop: 1, time: 6, strong: [], weak: ['veh'], capMul: 1.5, radius: 12, from: 'barracks', men: 4, sight: 390,
+    s: 60, p: 0, pop: 1, time: 6, strong: [], weak: ['veh'], capMul: 1.5, radius: 12, from: 'barracks', men: 4, sight: 390, spots: 150,
     resist: { sniper: 0.75 }, ability: { kind: 'speed', name: 'Sprint', cd: 15, dur: 3 } },
   guard: { key: 'guard', name: 'Guard squad', short: 'GRD', cls: 'inf', tier: 1, hp: 340, dmg: 14, range: 140, cd: sec(0.7), speed: 65,
     s: 100, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], capMul: 1, radius: 13, from: 'barracks', men: 6,
@@ -114,6 +119,44 @@ export const UNITS: Record<string, UnitDef> = {
   tortoise: { key: 'tortoise', name: 'Tortoise (super unit)', short: 'TRT', cls: 'veh', tier: 3, hp: 4000, dmg: 85, range: 200, cd: sec(2.2), speed: 34,
     s: 900, p: 380, pop: 12, time: 52, strong: ['inf', 'veh'], weak: [], noAir: true, aoe: 35, vsBld: 1.5, capMul: 2, radius: 40, from: 'garage', unique: true,
     seats: 3, fireOut: true, ability: { kind: 'armor', name: 'Shell up', cd: 35, dur: 6 } },
+
+  // ---------- The Ashen: subterfuge and explosives (SIDES below) ----------
+  // The cheapest troops, and the ones that die fastest. No tank, no sniper. Their blasts hit crowded squads harder (crowd).
+  raider: { key: 'raider', name: 'Raiders', short: 'RAI', cls: 'inf', tier: 1, hp: 168, dmg: 8.8, range: 145, cd: sec(0.7), speed: 70,
+    s: 55, p: 0, pop: 1.3, time: 7, strong: ['air'], weak: ['veh'], capMul: 1, radius: 12, from: 'barracks', men: 4,
+    ability: { kind: 'speed', name: 'Rush', cd: 18, dur: 3 } },
+  tube: { key: 'tube', name: 'Tube team', short: 'TUB', cls: 'inf', tier: 1, hp: 158, dmg: 36, range: 178, cd: sec(2), speed: 64,
+    s: 70, p: 0, pop: 1.3, time: 8, strong: ['veh'], weak: ['inf', 'air'], capMul: 1, radius: 11, from: 'barracks', men: 2,
+    bonus: { mantis: 1.15 }, ability: { kind: 'rate', name: 'Quick load', cd: 20, dur: 4 } },
+  coyote: { key: 'coyote', name: 'Coyote', short: 'COY', cls: 'veh', tier: 1, hp: 164, dmg: 8.6, range: 150, cd: sec(0.6), speed: 128,
+    s: 95, p: 0, pop: 1.5, time: 9, strong: ['inf'], weak: ['air', 'veh'], capMul: 1.5, radius: 16, from: 'garage',
+    ability: { kind: 'speed', name: 'Burst', cd: 15, dur: 3 } },
+  mole: { key: 'mole', name: 'Mole', short: 'MOL', cls: 'veh', tier: 1, hp: 360, dmg: 4, range: 120, cd: sec(0.6), speed: 88,
+    s: 110, p: 0, pop: 2, time: 11, strong: [], weak: ['veh', 'air'], capMul: 1, radius: 20, from: 'garage', seats: 3, digs: true,
+    ability: { kind: 'unload', name: 'Surface', cd: 0, dur: 0 } },
+  rigger: { key: 'rigger', name: 'Riggers', short: 'RIG', cls: 'inf', tier: 2, hp: 120, dmg: 5, range: 130, cd: sec(0.7), speed: 68,
+    s: 80, p: 15, pop: 1, time: 9, strong: [], weak: ['veh'], capMul: 1, radius: 11, from: 'barracks', men: 2,
+    ability: { kind: 'trap', name: 'Set trap', cd: 15, dur: 0 } },
+  saboteur: { key: 'saboteur', name: 'Saboteurs', short: 'SAB', cls: 'inf', tier: 2, hp: 120, dmg: 0, range: 0, cd: sec(1), speed: 76,
+    s: 90, p: 20, pop: 1, time: 9, strong: [], weak: ['inf', 'veh', 'air'], capMul: 2.5, radius: 10, from: 'barracks', men: 3, captures: true, disguised: true,
+    ability: { kind: 'speed', name: 'Slip away', cd: 20, dur: 3 } },
+  // remote-control bomb car: nobody inside, drives into its target and is used up
+  rattler: { key: 'rattler', name: 'Rattler', short: 'RTL', cls: 'veh', tier: 2, hp: 210, dmg: 155, range: 16, cd: sec(5), speed: 118,
+    s: 90, p: 15, pop: 1.2, time: 10, strong: ['inf'], weak: ['veh'], noAir: true, aoe: 80, vsBld: 1.6, crowd: 1.3, capMul: 0, radius: 16, from: 'garage', once: true,
+    ability: { kind: 'detonate', name: 'Detonate', cd: 0, dur: 0 } },
+  flak: { key: 'flak', name: 'Flak wagon', short: 'FLK', cls: 'veh', tier: 2, hp: 310, dmg: 13, range: 205, cd: sec(0.5), speed: 84,
+    s: 130, p: 20, pop: 3, time: 13, strong: ['air'], weak: ['veh'], capMul: 1, radius: 19, from: 'garage',
+    bonus: { carrier: 1.5 }, ability: { kind: 'rate', name: 'Full burst', cd: 22, dur: 4 } },
+  crow: { key: 'crow', name: 'Crow', short: 'CRW', cls: 'air', tier: 2, hp: 225, dmg: 40, range: 45, cd: sec(3.5), speed: 122,
+    s: 115, p: 25, pop: 2, time: 12, strong: ['veh'], weak: ['inf'], noAir: true, aoe: 40, vsBld: 1.3, crowd: 1.3, capMul: 0, radius: 18, from: 'airpad',
+    ability: { kind: 'speed', name: 'Full throttle', cd: 15, dur: 3 } },
+  drumfire: { key: 'drumfire', name: 'Drumfire', short: 'DRM', cls: 'veh', tier: 3, hp: 260, dmg: 62, range: 300, minRange: 100, cd: sec(5.5), speed: 58,
+    s: 230, p: 75, pop: 4, time: 18, strong: ['inf'], weak: ['veh', 'air'], noAir: true, aoe: 70, vsBld: 2, crowd: 1.3, capMul: 1, radius: 22, from: 'garage',
+    ability: { kind: 'rate', name: 'Rolling drums', cd: 28, dur: 6 } },
+  // super unit: cheaper and weaker than a Warden, and it blows up a few seconds after it is destroyed (BOMB.hauler)
+  hauler: { key: 'hauler', name: 'Hauler (super unit)', short: 'HAU', cls: 'veh', tier: 3, hp: 2700, dmg: 58, range: 200, cd: sec(1.3), speed: 46,
+    s: 650, p: 280, pop: 10, time: 42, strong: ['inf', 'veh'], weak: ['air'], vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
+    ability: { kind: 'dmg', name: 'All guns', cd: 30, dur: 6 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -142,7 +185,7 @@ export const BLDS: Record<string, BldDef> = {
 // ---------- Sides ----------
 // Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
 // A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
-export type Side = 'us' | 'china';
+export type Side = 'us' | 'china' | 'ashen';
 export interface SideDef {
   name: string; short: string; info: string;
   trains: Record<string, string[]>; // factory kind -> units
@@ -150,6 +193,8 @@ export interface SideDef {
   crate: string[]; // what a vehicle crate can give
   popCap?: number; // instead of RULES.popCap
   rankBonus?: number; // instead of RANKS.bonus
+  bldCost?: number; // what buildings cost it in supply, as a share of BLDS
+  bldHp?: number; // health of the buildings it puts up, as a share of BLDS (the Command base it starts with is not affected)
 }
 export const SIDES: Record<Side, SideDef> = {
   us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
@@ -159,10 +204,16 @@ export const SIDES: Record<Side, SideDef> = {
     trains: { barracks: ['runner', 'guard', 'lance', 'mortar', 'sapper'], garage: ['ox', 'mantis', 'porcupine', 'comet', 'tortoise'], airpad: ['hornet'] },
     start: [['guard', 230, 0], ['runner', 235, -36], ['runner', 235, 36]], crate: ['ox', 'mantis', 'porcupine', 'comet'],
     popCap: 70, rankBonus: 0.1 },
+  ashen: { name: 'The Ashen', short: 'Ashen', info: 'cheap, hidden, explosive',
+    trains: { barracks: ['raider', 'tube', 'rigger', 'saboteur'], garage: ['coyote', 'mole', 'rattler', 'flak', 'drumfire', 'hauler'], airpad: ['crow'] },
+    start: [['raider', 230, -30], ['raider', 230, 30], ['coyote', 265, 0]], crate: ['coyote', 'rattler', 'flak', 'drumfire'],
+    bldCost: 0.8, bldHp: 0.8 },
 };
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
 export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
+// what a building costs this side
+export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
 
 export const TIERS = [
@@ -219,6 +270,19 @@ export const BUNKER = {
 // China's Sappers dig these: cheaper than a bunker, more of them, two squads each and less cover. Same rules otherwise.
 export const TRENCH: typeof BUNKER = { seats: 2, max: 5, perPlayer: true, sightMul: 1.2, armourMul: 1.5, hpMul: 1.5, buildReach: 40, clear: 8, ejectDmg: 0.1 };
 export const FIELD: Record<string, typeof BUNKER> = { bunker: BUNKER, trench: TRENCH };
+
+// ---------- Hidden things and explosives (the Ashen) ----------
+// Traps, rigged crates, Saboteurs in disguise and a moving Mole are found by any enemy unit or building within `near` px,
+// by Scouts, Runners (UnitDef.spots) and gun buildings within `gun` px, and by a Recon flare anywhere in its circle.
+export const HIDDEN = { near: 60, gun: 150, every: 4 }; // every: ticks between checks
+// A Rigger sets one with its ability, and by itself where it stands idle away from its Command base. An enemy ground unit
+// within `trigger` px sets it off. Set beside a mast its side holds, it waits for an enemy to take the mast instead.
+// On a supply crate it waits for an enemy to pick the crate up. Engineers, Sappers and Saboteurs defuse any they find.
+export const TRAP = { max: 6, dmg: 110, r: 60, trigger: 34, apart: 60, rigReach: 90, homeClear: 330 };
+export const DISGUISE = { back: sec(8), capture: 100 }; // a blown disguise returns after `back`; it drops this close (px) to a building it is taking
+export const DIG = { down: 10, up: 5 }; // ticks of moving before a Mole is under, ticks of standing still before it is up
+export const CROWD = { men: 4 }; // squads this big take UnitDef.crowd times the damage (traps and the Hauler's blast: BOMB.crowd)
+export const BOMB = { early: 0.4, hauler: { dmg: 330, r: 150, fuse: sec(4) }, crowd: 1.3 };
 
 // ---------- Engineer captures ----------
 // An engineer that reaches an enemy building takes it over and is used up. A Command base needs two engineers:

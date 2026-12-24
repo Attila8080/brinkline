@@ -5,7 +5,7 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
@@ -71,10 +71,11 @@ export function tickView(dt: number) {
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
 export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, trench: 8, gen: 24 };
+export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler']); // the ground super units stand taller
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
-  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : e.kind === 'warden' || e.kind === 'tortoise' ? 17 : e.kind === 'scout' ? 10 : 13; }
+  if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : BIG_HULL.has(e.kind) ? 17 : e.kind === 'scout' ? 10 : 13; }
   if (e.type === 'tower') return 30;
   return 0;
 }
@@ -282,7 +283,7 @@ export class Game {
     // fog: what happens inside the dust is not shown or heard (own things always are)
     ev = ev.filter(e => {
       if (e.t === 'shot') return this.seesPoint(e.x, e.y) || this.seesPoint(e.x2!, e.y2!);
-      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold') return e.owner === this.me || this.seesPoint(e.x, e.y);
+      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
       return true;
     });
     onEvents(this.world, ev, col); // visual effects only (vfx.ts never touches the simulation)
@@ -354,6 +355,20 @@ export class Game {
           }
           break;
         }
+        case 'trap':
+          if (e.kind === 'sprung') {
+            if (e.owner === this.me) this.toast('Your trap went off');
+            else if (this.world.isEnemy(this.me, e.owner) && this.ownNear(e.x, e.y, TRAP.r)) { this.toast('A trap! Scouts, turrets and Engineers find them'); this.lastAlert = { x: e.x, y: e.y }; }
+          } else if (e.kind === 'defused') { if (e.owner === this.me) this.toast('Trap cleared'); else if (e.prev === this.me) this.toast('They found one of your traps'); }
+          else if (e.owner === this.me) {
+            if (e.kind === 'close') { this.toast('Too close to another trap: move a little'); sfx('ui_error'); break; }
+            this.fx.push({ t: 'text', x: e.x, y: e.y - 16, x2: 0, y2: 0, life: 34, max: 34, color: '#ffb46b', text: e.kind === 'mast' ? 'Mast trapped' : e.kind === 'crate' ? 'Crate rigged' : 'Trap set' });
+            if (this.onScreen(e.x, e.y)) sfx('ui_command', 0.6);
+          }
+          break;
+        case 'fuse': // a dead Hauler: everyone near it gets the warning, its own side too
+          if (this.ownNear(e.x, e.y, e.x2)) { this.toast('The Hauler is about to blow. Get clear!'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+          break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
         case 'tower':
@@ -525,6 +540,7 @@ export class Game {
         const e = this.entityAt(ac.x, ac.y, this.mode === 'gamepad' ? 30 : 18);
         if (ids.length) {
           if (e && this.apcTap(e)) break;
+          if (e && this.fooledBy(e)) { this.inspect(e); break; }
           if (e && (e.type === 'unit' || e.type === 'bld') && this.world.isEnemy(this.me, e.owner)) {
             this.issue({ t: 'attack', ids, target: e.id });
             sayGroup(this.kindsOf(ids), 'attack');
@@ -745,8 +761,13 @@ export class Game {
 
   defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / 690)); } // ~15% closer than before (playtest: units too small)
 
+  // enemy Saboteurs that look like one of my own squads from here
+  fooledBy(e: Ent) { return this.pl.alive && this.world.winner < 0 && this.world.disguisedTo(e, this.me); }
+
   inspect(e: Ent) {
+    if (this.fooledBy(e)) { this.toast(`${UNITS[startInf(this.pl.side)].name}: not answering orders`); return; }
     if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
+    else if (e.type === 'crate' && e.rig >= 0 && (this.world.isAlly(e.rig, this.me) || this.world.foundBy(e, this.me))) this.toast(this.world.isAlly(e.rig, this.me) ? 'Rigged crate: it blows up under the enemy who takes it' : 'Rigged crate! Send Engineers to defuse it, or keep away');
     else if (e.type === 'crate') this.toast(e.kind === 'power' ? 'Power crate: drive any ground unit over it for 25, 50 or 75 power'
       : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'
       : `Supply crate: drive any ground unit over it for +${e.value || RULES.crateValue}`);
@@ -860,7 +881,7 @@ export class Game {
 
   // ----- selling -----
   sellRate() { return this.pl.salvage ? 1 : RULES.sellRefund; }
-  sellValue(b: Ent) { const d = BLDS[b.kind]; const r = b.built ? this.sellRate() : 1; return { s: Math.floor(d.s * r), p: Math.floor(d.p * r) }; }
+  sellValue(b: Ent) { const d = this.world.costOf(b.kind, b.owner); const r = b.built ? this.sellRate() : 1; return { s: Math.floor(d.s * r), p: Math.floor(d.p * r) }; }
   sellBlock(b: Ent): string {
     if (!this.world.get(b.id)) return 'Gone';
     if (b.kind === 'hq') return 'The Command base cannot be sold';
@@ -972,7 +993,7 @@ export class Game {
         run: () => { this.issue({ t: 'tier', base: base.id }); } });
       // live sub-label
       Object.defineProperty(r.items[r.items.length - 1], 'sub', { get: () => { const p = this.pl; if (p.tier >= 3) return 'Max'; const t = TIERS[p.tier + 1]!; return `T${p.tier + 1}: ${this.costText(t.s, t.p)}`; } });
-      Object.defineProperty(r.items[r.items.length - 1], 'info', { get: () => this.pl.tier >= 3 ? 'Everything unlocked' : `Unlocks ${tierUnlocks(this.pl.tier + 1).join(', ')}` });
+      Object.defineProperty(r.items[r.items.length - 1], 'info', { get: () => this.pl.tier >= 3 ? 'Everything unlocked' : `Unlocks ${tierUnlocks(this.pl.tier + 1, this.pl.side).join(', ')}` });
       const sv: RItem = { label: 'Salvage', info: `${SALVAGE.name}: finished buildings sell for 100% instead of 75%`,
         enabled: () => !this.pl.salvage && !this.pl.salvageProg && this.pl.tier >= SALVAGE.tier && this.afford(SALVAGE.s, SALVAGE.p),
         reason: () => this.pl.salvage ? 'Already researched' : this.pl.salvageProg ? 'Already researching' : this.shortReason(SALVAGE.s, SALVAGE.p, SALVAGE.tier),
@@ -981,7 +1002,7 @@ export class Game {
         run: () => { this.issue({ t: 'research', base: base.id, kind: 'salvage' }); this.toast(`Researching ${SALVAGE.name}`); } };
       liveSub(sv, () => this.pl.salvage ? 'done' : this.pl.tier < SALVAGE.tier ? `🔒 T${SALVAGE.tier}` : this.costText(SALVAGE.s, SALVAGE.p));
       r.items.push(sv);
-      r.items.push({ label: 'Expand', sub: `outpost ${BLDS.outpost.s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
+      r.items.push({ label: 'Expand', sub: `outpost ${this.world.costOf('outpost', this.me).s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
         reason: () => 'No free expansion sites left', run: () => { const s = this.nearestSite(base)!; this.lookAt(s.x, s.y); this.selBld = s.id; this.radial = this.siteRadial(s); } });
       const gun = this.upgradeItem(base); gun.label = 'Base gun'; r.items.push(gun);
     } else if (base.kind !== 'hq') r.items.push(this.sellItem(base, r));
@@ -995,16 +1016,16 @@ export class Game {
 
   buildRadial(base: Ent, slot: number, parent: Radial | null): Radial {
     const items: RItem[] = SLOT_BUILDS.map(k => {
-      const d = BLDS[k];
+      const d = BLDS[k], c = this.world.costOf(k, this.me);
       return {
-        label: d.name, sub: this.costText(d.s, d.p), info: bldInfo(k, this.pl.side),
+        label: d.name, sub: this.costText(c.s, c.p), info: bldInfo(k, this.pl.side),
         badge: () => d.tier > this.pl.tier ? '🔒' : '',
-        enabled: () => d.tier <= this.pl.tier && this.afford(d.s, d.p) && !base.slots[slot] && !this.atMax(k),
-        reason: () => (base.slots[slot] ? 'Slot taken' : this.atMax(k) ? `Only ${d.max} each` : this.shortReason(d.s, d.p, d.tier)),
+        enabled: () => d.tier <= this.pl.tier && this.afford(c.s, c.p) && !base.slots[slot] && !this.atMax(k),
+        reason: () => (base.slots[slot] ? 'Slot taken' : this.atMax(k) ? `Only ${d.max} each` : this.shortReason(c.s, c.p, d.tier)),
         run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${d.name}`); },
       };
     });
-    items.forEach((it, i) => { const k = SLOT_BUILDS[i], d = BLDS[k]; liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(d.s, d.p)); });
+    items.forEach((it, i) => { const k = SLOT_BUILDS[i], d = BLDS[k], c = this.world.costOf(k, this.me); liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(c.s, c.p)); });
     return { title: `Build (slot ${slot + 1})`, items, wx: this.world.slotPos(base, slot).x, wy: this.world.slotPos(base, slot).y, hi: 0, parent };
   }
 
@@ -1059,14 +1080,14 @@ export class Game {
     return best;
   }
   siteRadial(site: Ent): Radial {
-    const d = BLDS.outpost;
+    const d = BLDS.outpost, cost = this.world.costOf('outpost', this.me).s;
     const R = RULES.outpostRange;
     const near = () => this.ownUnits().some(u => (u.x - site.x) ** 2 + (u.y - site.y) ** 2 < R * R);
     const ground = () => this.ownUnits();
     return { title: 'Expansion site', wx: site.x, wy: site.y, hi: 0, parent: null, items: [
-      { label: 'Build outpost', sub: this.costText(d.s, 0), info: `Adds ${RULES.outpostSlots} build slots and +${+((d.income || 0) * RULES.supplyMul).toFixed(2)} supply/s. Your nearest unit goes there if none is close.`,
-        enabled: () => !site.taken && this.afford(d.s, 0) && (near() || ground().length > 0),
-        reason: () => site.taken ? 'Already built on' : !ground().length ? 'You need a unit to send there' : this.shortReason(d.s, 0),
+      { label: 'Build outpost', sub: this.costText(cost, 0), info: `Adds ${RULES.outpostSlots} build slots and +${+((d.income || 0) * RULES.supplyMul).toFixed(2)} supply/s. Your nearest unit goes there if none is close.`,
+        enabled: () => !site.taken && this.afford(cost, 0) && (near() || ground().length > 0),
+        reason: () => site.taken ? 'Already built on' : !ground().length ? 'You need a unit to send there' : this.shortReason(cost, 0),
         run: () => {
           this.radial = null; this.selBld = 0;
           if (near()) { this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost'); return; }
@@ -1086,7 +1107,8 @@ export class Game {
     const R = RULES.outpostRange - 40;
     if ((u.x - site.x) ** 2 + (u.y - site.y) ** 2 < R * R) {
       this.pendingOutpost = null;
-      if (!this.afford(BLDS.outpost.s, 0)) { this.toast(this.shortReason(BLDS.outpost.s, 0) + ' for the outpost'); return; }
+      const cost = this.world.costOf('outpost', this.me).s;
+      if (!this.afford(cost, 0)) { this.toast(this.shortReason(cost, 0) + ' for the outpost'); return; }
       this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost');
     }
   }
@@ -1119,15 +1141,15 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 const nameOfUnit = (k: string) => UNITS[k].name.replace(' (super unit)', '');
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 const FIELD_WORD: Record<string, string> = { bunker: 'bunker', trench: 'trench' };
-const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench' };
+const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench', ashen: 'bunker' }; // (the Ashen build neither)
 // what infantry inside a bunker or trench get
 function fieldPerks(k: string) {
   const F = FIELD[k], pct = (m: number) => `+${Math.round((m - 1) * 100)}%`;
   return `${F.seats} infantry inside keep shooting with ${pct(F.sightMul)} sight, ${F.armourMul === F.hpMul ? `${pct(F.armourMul)} armour and HP` : `${pct(F.armourMul)} armour, ${pct(F.hpMul)} HP`}. Max ${F.max}${F.perPlayer ? ' each' : ' on the map'}`;
 }
 // how a unit's rounds land: light = a crack, heavy = a crack and a thump, lob = the same after a slow flight
-const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = { tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob' };
-const CN_ROLE: Record<string, () => string> = {
+const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = { tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob' };
+const ROLE: Record<string, () => string> = {
   runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles',
   guard: () => 'Six rifles in one squad. Holds the line and shoots down aircraft. Snipers and scouts are its problem',
   lance: () => 'One heavy missile that outranges tanks, with a slow reload. Put it behind the Guards. Cannot hit air',
@@ -1139,10 +1161,21 @@ const CN_ROLE: Record<string, () => string> = {
   comet: () => 'Rocket truck: a slow, wide salvo at very long range, great against groups and buildings. Helpless up close and against air',
   tortoise: () => `Super unit, one at a time. A slow fortress: ${UNITS.tortoise.seats} infantry ride inside and shoot out of it. Cannot hit air by itself`,
   hornet: () => 'Six small attack drones. Fast, cheap and good against vehicles; rifles shoot them down',
+  raider: () => 'Four fighters, the cheapest squad there is. Good in numbers and against aircraft, weak against vehicles',
+  tube: () => 'Two men and a rocket tube, for tanks and other vehicles. Cannot hit air, and infantry is its problem',
+  coyote: () => 'Pickup with a gun: the fastest thing the Ashen have. Grabs masts and crates, hunts infantry, runs from tanks',
+  mole: () => `Carries ${UNITS.mole.seats} infantry and digs in once it has been moving for ${DIG.down / TICK_HZ} seconds: underground it cannot shoot, and enemies cannot see it unless something of theirs is close. With infantry selected, tap or right-click it (X on a controller). Y surfaces and unloads`,
+  rigger: () => `Sets traps (Y): under its feet, on a mast you hold, or in a supply crate close by. Enemies do not see them until they are very close. Up to ${TRAP.max} at once. Left alone away from your base it sets them by itself`,
+  saboteur: () => `Enemies see one of their own squads until a gun, a Scout or a Runner gets close, or a shot hits it. Send it at an enemy building to capture it (used up); a Command base takes two within 60s. Takes masts fast. No weapons`,
+  rattler: () => 'Remote-controlled car full of explosives, nobody inside. Drives into its target and is used up, or press Y to set it off. Great against crowds and buildings. Destroyed early, it still goes off with less force',
+  flak: () => 'Fast guns against aircraft, with some use against infantry. The answer to gunships, Hornets and the Carrier',
+  crow: () => 'Small gyrocopter that drops bombs on vehicles, crowds and buildings. Cannot hit aircraft; rifles bring it down',
+  drumfire: () => 'Home-made launcher: a rolling salvo at long range, great against crowds and buildings. Helpless up close and against air',
+  hauler: () => `Super unit, one at a time. A rig with welded armour. When it is destroyed it blows up ${BOMB.hauler.fuse / TICK_HZ} seconds later and hurts everything round it, yours too`,
 };
 export function unitInfo(k: string) {
   const d = UNITS[k];
-  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s' : CN_ROLE[k] ? CN_ROLE[k]()
+  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s' : ROLE[k] ? ROLE[k]()
     : k === 'apc' ? `Carries ${d.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
@@ -1182,4 +1215,6 @@ export function tierUnlocks(t: number, side: Side = 'us') {
 }
 // a radial sub-label that is re-read every frame (it changes with tier, money, selling)
 export function liveSub(it: RItem, f: () => string) { Object.defineProperty(it, 'sub', { get: f, configurable: true }); }
+// the plain squad each side starts with: what a disguise looks like
+export const startInf = (side: Side) => SIDES[side].start.map(s => s[0]).find(k => UNITS[k].cls === 'inf' && UNITS[k].dmg > 0 && (UNITS[k].men || 1) > 2) || 'rifle';
 export const aiSeed = (seed: number, pid: number) => (seed ^ (0x5eed + pid * 7919)) >>> 0;

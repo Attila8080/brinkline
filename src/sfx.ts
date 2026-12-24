@@ -9,7 +9,8 @@ const HAVE = new Set<string>(typeof __SFX__ !== 'undefined' ? __SFX__.map(f => f
 const url = (k: string) => 'audio/sfx/' + k + '.m4a';
 
 // units without a recording of their own borrow the closest one
-const LIKE: Record<string, string> = { runner: 'rifle', guard: 'rifle', lance: 'rocket', mortar: 'artillery', comet: 'artillery', ox: 'apc', mantis: 'tank', tortoise: 'warden', porcupine: 'rocket', hornet: 'gunship' };
+const LIKE: Record<string, string> = { runner: 'rifle', guard: 'rifle', lance: 'rocket', mortar: 'artillery', comet: 'artillery', ox: 'apc', mantis: 'tank', tortoise: 'warden', porcupine: 'rocket', hornet: 'gunship',
+  raider: 'rifle', tube: 'rocket', coyote: 'scout', mole: 'apc', rigger: 'rifle', flak: 'scout', drumfire: 'artillery', hauler: 'warden' };
 // one generic cue for every unit/building kind
 function resolve(key: string): string {
   if (HAVE.has(key)) return key;
