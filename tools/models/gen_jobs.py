@@ -55,6 +55,7 @@ for k, s in S.items():
         for j in J:
             j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=(k[len(clan) + 1:] if clan else k).replace('_', '-'))
             if clan: j['clan'] = clan
+            if clan == 'shards': j['gem'] = (-j['yaw'] / 11.25 / 12 + 0.31 * j.get('t', 0)) % 1 # other facets catch the light as it turns
     jobs[k] = J
 # scenery: one frame each (no facing), packed on one sheet, iso and top-down
 PR = dict(pine=4, oak=4, dead=2, bush=3, dry=3, cactus=3, rockA=2, rockB=2, greyA=2, greyB=2); props = []

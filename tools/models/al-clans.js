@@ -16,13 +16,19 @@ export const K = CLANS[CLAN];
 
 // ---------- Shards: faceted helpers ----------
 const F1 = M(K[0], { r: 0.28, m: 0.45 }), F2 = M(K[1], { r: 0.3, m: 0.5 }), F3 = M(K[2], { r: 0.4, m: 0.5 }), ICE = M(K[3], { r: 0.25, m: 0.15 }), FMAG = M(0xff00ff, { r: 0.4 });
-// a crystal from a to b, thickest (r) at share k of its length; w flattens it sideways
+// cut like diamonds, as their buildings are (al-bld.js): glassy, and marked `gem` so the facets flash (render-game.html)
+const cutOf = new Map(), cut = m => {
+  if (m === GLOW || m === F3) return m;
+  if (!cutOf.has(m)) { const c = m === FMAG ? m.clone() : M(m === ICE ? 0xeaf6ff : m === F2 ? 0x73899b : 0x9fb6c9, { r: 0.08, m: 0.25 }); c.userData.gem = m === FMAG ? 0.6 : 1; c.envMapIntensity = 5; cutOf.set(m, c); }
+  return cutOf.get(m);
+};
+// a crystal from a to b, thickest (r) at share k of its length, with a second ring of facets above; w flattens it sideways
 function shard(a, b, r, m, k = 0.35, n = 5, w = 1) {
   const A = V(...a), B = V(...b), d = B.clone().sub(A), L = d.length(), pts = [[0, 0, 0], [0, L, 0]];
-  for (let i = 0; i < n; i++) { const t = i * 2 * Math.PI / n; pts.push([Math.cos(t) * r, L * k, Math.sin(t) * r * w]); }
-  const o = hull3(pts, m); o.position.copy(A); o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); return o;
+  for (let i = 0; i < n; i++) { const t = i * 2 * Math.PI / n; const u = t + Math.PI / n, y = k + (1 - k) * 0.42; pts.push([Math.cos(t) * r, L * k, Math.sin(t) * r * w], [Math.cos(u) * r * 0.76, L * y, Math.sin(u) * r * 0.76 * w]); }
+  const o = hull3(pts, cut(m)); o.position.copy(A); o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); return o;
 }
-const facet = (pts, m) => hull3(pts.flatMap(([x, y, z]) => (z ? [[x, y, z], [x, y, -z]] : [[x, y, 0]])), m); // mirrored left/right
+const facet = (pts, m) => hull3(pts.flatMap(([x, y, z]) => (z ? [[x, y, z], [x, y, -z]] : [[x, y, 0]])), cut(m)); // mirrored left/right
 
 // ---------- hounds: same joints as the Veil hound (makeHound poses them) ----------
 export const HOUND = {
