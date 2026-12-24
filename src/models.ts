@@ -6,9 +6,9 @@
 
 import { VIEW } from './game';
 import { Assets } from './assets';
-import { PCOL, PCLAN, UNITS } from './data';
+import { PCOL, PCLAN, UNITS, Side } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
-import { hasLive, liveCell, prepare, Want } from './live3d';
+import { hasLive, fetchLive, liveCell, prepare, Want } from './live3d';
 
 export { MODELS, PROPS };
 const N = 32, STEP = (Math.PI * 2) / N;
@@ -21,6 +21,19 @@ export function skinOf(key: string, owner: number) {
   const k = c + '_' + key; return MODELS[k] && Assets.getSprite(k) && Assets.getSprite(k + '_top') ? k : key;
 }
 export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
+
+// ---------- buildings per side ----------
+// The Ashen and the Drift have buildings of their own, <look>_<building>; the US and China share the plain ones. The Drift's
+// look is their player's clan.
+const lookOf = (side: Side | undefined, owner: number) => (side === 'ashen' ? 'ash' : side === 'drift' ? PCLAN[owner] || 'veil' : '');
+const fetched = new Set<string>();
+// the model for a building put up by player `maker`. ready: false while its sheets are on their way
+export function bldModel(kind: string, side: Side | undefined, maker: number): { key: string; ready: boolean } {
+  const look = lookOf(side, maker), key = look + '_' + kind; if (!look || !MODELS[key]) return { key: kind, ready: true };
+  if (!fetched.has(look)) { fetched.add(look); Assets.loadClan(look); fetchLive(look); }
+  const img = Assets.sprites[key]; if (!img || (img.complete && !img.naturalWidth)) return { key: kind, ready: true }; // not there: the plain one
+  return { key, ready: img.complete };
+}
 
 function hexRgb(h: string): [number, number, number] {
   const v = h.replace('#', ''); const f = v.length === 3 ? v.split('').map(c => c + c).join('') : v;
@@ -127,7 +140,11 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   key = skinOf(key, owner);
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
-  if (hasLive(key) && drawLive(ctx, key, owner, x, y, o, at)) return true;
+  if (hasLive(key) && drawLive(ctx, key, owner, x, y, o, at)) {
+    const S = m.S * (o.scale || 1), W = m.span * S, d = dirOf(o.ang + VIEW.rot);
+    if (glitters(key, owner, o) && o.rise === undefined) { at(x, y, o.lift || 0); glint(ctx, key, d % 8, d >> 3, m.px, x - W / 2, y - ELEV_COS * S * m.cy - W / 2, W, o.seed || 0, o.ang + VIEW.rot, 6, 17); }
+    return true;
+  }
   const hb = blend(o.ang + VIEW.rot);
   const body = (d: number) => (m.walk && o.walk !== undefined && !o.char && frame(key + '_walk', owner, Math.floor(o.walk) % m.walk, d, m.px)) || pick(key, d);
   const hull = body(hb.d);

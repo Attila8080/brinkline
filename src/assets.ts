@@ -21,7 +21,7 @@ import { AudioSettings } from './music';
 import { MODELS } from './models-data';
 import { playSfx } from './sfx';
 
-const CLAN_ART = /^(elders|shards)_/; // sheets of the other alien clans: <clan>_<unit>, fetched only when a match needs them
+const CLAN_ART = /^(veil|elders|shards|ash)_/; // <clan>_<unit> and <look>_<building> (tools/models/gen_jobs.py): the alien clans' and the Ashen's own sheets, fetched only when a match needs them
 export const Assets = {
   later: {} as Record<string, string[]>, // clan -> its files, not fetched yet
   loadClan(clan: string) { for (const f of this.later[clan] || []) this.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f); delete this.later[clan]; },
