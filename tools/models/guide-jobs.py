@@ -1,0 +1,16 @@
+# Unit guide pictures (guide/<key>.webp, one still per unit and building). Usage, from this folder, after a new side or model:
+#   python3 guide-jobs.py && node run-game.cjs jobs-guide.json && python3 guide-pics.py
+# Add a new side's units here (its module in tools/models) and in guide-pics.py.
+import json
+m = json.load(open('meta-game.json'))['models']; J = {}
+def one(key, span, cy, poses, mod=None):
+    J[key] = [dict(name=f'g-{p}', w=760, h=760, span=span, cy=cy, elev=26, az=45, mask=1, pose=p, t=t, yaw=y, **(dict(u=mod, n=key.replace('_', '-')) if mod else {})) for p, t, y in poses]
+AIM, IDLE, WALK = ('aim', 0, 14), ('idle', 0, 14), ('walk', .1, 14)
+for u in 'tank apc scout artillery warden gunship carrier hq outpost pad barracks garage airpad turret gen bunker'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)])
+for u in 'ox mantis porcupine comet hornet tortoise trench'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'cn')
+for u in 'rifle rocket engineer'.split(): one(u, 4, 1.1, [AIM, IDLE])
+one('sniper', 4.7, 1.0, [('prone', 0, 14)])
+for u in 'runner guard lance lance_crew mortar mortar_crew sapper'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'cn')
+for u in 'coyote mole rattler flak crow drumfire hauler'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'ash')
+for u in 'raider tube tube_crew rigger saboteur'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'ash')
+json.dump(J, open('jobs-guide.json', 'w'))

@@ -236,6 +236,51 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 .bigstart small{font-size:12px;letter-spacing:0;color:#bcd3ff}
 @media(max-width:700px){.menu2{grid-template-columns:minmax(0,1fr)}.grp .row{grid-template-columns:100px minmax(0,1fr)}}
 @media(max-height:430px){.menu2 .logo h1{font-size:30px}.menu2 .logo .sub{display:none}.grp .row{margin:4px 0}.dd .ddb{min-height:38px}.bigstart{min-height:50px;font-size:19px}}
+/* unit guide (start menu > About) */
+#guide{padding:0;overflow:hidden;background:#14170f}
+#guide .gwrap{width:min(1080px,100%);height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) 0 calc(12px + var(--sal))}
+.ghead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.ghead h2{font-size:26px;margin:0;align-self:center}
+.gback{min-height:44px;padding:0 16px;border-radius:8px;background:#1e2619;border:1.5px solid #4f6a45;font-weight:700;cursor:pointer}.gback:focus-visible{outline:3px solid var(--ok);outline-offset:1px}
+.gsides,.gtypes{grid-column:1/-1;display:grid}
+.gsides{grid-template-columns:.7fr .9fr 1.3fr 1fr 1.2fr;border:1.5px solid #4f6a45;border-radius:8px;overflow:hidden}
+.gsides button,.gtypes button{min-height:44px;padding:0 2px;font-weight:700;font-size:13px;cursor:pointer}
+.gsides button{border:0;border-left:1px solid #4f6a45;background:#1e2619}.gsides button:first-child{border-left:0}
+.gsides button[aria-selected=true]{background:#1f5fc4;color:#fff}.gsides button:focus-visible{outline:3px solid var(--ok);outline-offset:-3px}
+.gtypes{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.gtypes.off{visibility:hidden}
+.gtypes button{border-radius:8px;border:1.5px solid #3a4432;background:#1b2116}.gtypes button[aria-current]{border-color:var(--amber);color:var(--amber)}
+.gtypes button:focus-visible{outline:3px solid var(--ok);outline-offset:1px}
+.gpad{display:none;grid-column:1/-1;margin:0;font-size:14px;color:var(--dim)}.gpad b{color:var(--ink)}#guide.pad-on .gpad{display:block}
+.glist{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;padding-bottom:calc(16px + var(--sab));outline:none}
+.glist h2{font-size:22px;margin:0;padding:12px 0 8px}
+.glist article{display:grid;grid-template-columns:118px minmax(0,1fr);background:#1b2116;border:1px solid #3a4432;border-radius:10px;overflow:hidden;margin-bottom:10px}
+.gpic{background:#b98d5c url(ui/guide-sand.jpg) center/360px;display:flex;flex-direction:column}
+.gpic div{flex:1;display:grid;place-items:center;padding:10px 6px;min-height:118px}
+.gpic img{width:100%;height:auto;max-height:200px;object-fit:contain;filter:drop-shadow(3px 5px 2px #3b27148c)}
+.gpic h3{margin:0;padding:8px;background:#14170fe6;font-size:16px;line-height:1.15;text-align:center}
+.gpic h3 small{display:block;font-size:13px;font-weight:500;color:#aab09f;margin-top:3px}
+.gtxt{padding:10px 12px 12px}.gtxt p{margin:0 0 10px}
+.glist dl{margin:0;display:grid;gap:5px}.glist dl div{display:grid;grid-template-columns:22px 62px minmax(0,1fr);align-items:center;gap:0 6px}
+.glist dt{color:#aab09f;font-size:14px;line-height:1.15}.glist dd{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}.glist dd b{font-size:14px}
+.glist svg{width:20px;height:20px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.glist .wide{display:none}
+.gbar{display:flex;gap:2px;width:78px}.gbar i{flex:1;height:11px;background:#343d2d;border-radius:1px}
+.gbar.g-hp .on{background:var(--ok)}.gbar.g-pw .on{background:var(--amber)}.gbar.g-fr .on{background:#8fc1ff}
+.gvs{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-content:start;border-top:1px solid #3a4432;padding:9px 12px 12px}.gvs>:last-child{grid-column:1/-1}
+.gvs h4{margin:0 0 4px;font-size:14px;line-height:1.2}.gvs ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.gvs li{display:flex;align-items:center;gap:5px;border-radius:6px;padding:3px 7px;font-size:13px;line-height:1.2}.gvs li b{white-space:nowrap}
+.gvs .good h4{color:var(--ok)}.gvs .good li{background:#20402a}.gvs .weak h4{color:#ff9a7d}.gvs .weak li{background:#4a251c}
+.gvs li img{width:38px;height:28px;object-fit:contain}.gvs li.none{background:none;padding-left:0;color:#aab09f}
+.gnote{color:#aab09f;font-size:13px}.gsoon p{margin:0;max-width:60ch}
+@media(min-width:760px){
+.gsides button,.gtypes button{font-size:16px}.glist .wide{display:inline}
+.glist article{grid-template-columns:240px minmax(0,1fr) minmax(0,1fr);font-size:16px}
+.gpic div{padding:16px}.gpic h3{font-size:20px}.gpic h3 small{font-size:14px}.gtxt{padding:16px 18px}
+.gvs{grid-column:auto;border:0;padding:16px 18px 16px 0}.gvs li{font-size:14px}
+.glist dl{gap:9px}.glist dl div{grid-template-columns:24px 92px minmax(0,1fr)}.glist dt,.glist dd b,.gvs h4{font-size:15px}.gbar{width:120px}.gbar i{height:13px}}
+@media(max-height:500px) and (min-width:560px){.ghead{grid-template-columns:minmax(0,1fr) auto;gap:6px}.ghead h2{display:none}.gsides{grid-column:1;grid-row:1}.gback{grid-column:2;grid-row:1;min-height:40px}.gsides button,.gtypes button{min-height:40px;font-size:14px}.gtypes{grid-row:2}
+.glist article{grid-template-columns:170px minmax(0,1fr) minmax(0,1fr);font-size:14px}.gbar{width:78px}.glist dl div{grid-template-columns:22px 62px minmax(0,1fr)}.glist .wide{display:none}.gpic h3{font-size:16px}.gtxt{padding:10px 12px}.gvs{padding:10px 12px 10px 0}}
+@media(min-width:1600px){#guide.pad-on .gwrap{width:min(1500px,100%)}#guide.pad-on .ghead,#guide.pad-on .glist{zoom:1.35}}
 </style>
 </head>
 <body data-mode="touch">
@@ -301,7 +346,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
     <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
     <button class="mb" id="b-online" hidden>Play online</button>
-    <div class="mbs startmore"><button class="mb" id="b-settings">Settings<small>visual and sound</small></button><button class="mb" data-help>Controls and rules</button></div>
+    <div class="mbs startmore"><button class="mb" id="b-settings">Settings<small>visual and sound</small></button><button class="mb" data-help>Controls and rules</button><button class="mb" id="b-guide">About<small>units and buildings</small></button></div>
   </div>
   <div class="side">
     <div class="grp">
@@ -346,11 +391,18 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
       <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
-      <p><b>Sides</b> (pick yours before the match; the AI's is random unless you choose): the <b>United States</b> is balanced, with snipers, gunships and strong veterans. <b>China</b> fights with numbers: bigger squads, cheaper light tanks and drones, up to 70 population instead of 60, but each soldier is weaker and veterans gain less. The Ox truck carries 5 squads. Sappers dig trenches (select them, then press them again) and capture buildings. Porcupines shoot only aircraft. The Tortoise super unit carries 3 squads that shoot out of it. A captured factory trains your own side's units.</p>
+      <p><b>Sides</b> (pick yours before the match; the AI's is random unless you choose): the <b>United States</b> is balanced, with snipers, gunships and strong veterans. <b>China</b> fights with numbers: bigger squads, cheaper light tanks and drones, up to 70 population instead of 60, but each soldier is weaker and veterans gain less. The Ox truck carries 5 squads. Sappers dig trenches (select them, then press them again) and capture buildings. Porcupines shoot only aircraft. The Tortoise super unit carries 3 squads that shoot out of it. <b>The Ashen</b> hide and use explosives: everything they field is cheap, and their buildings cost and withstand a fifth less. Riggers set traps, Moles carry squads underground, Saboteurs look like your own soldiers, Rattlers are driving bombs and the Hauler blows up shortly after it is destroyed. Scouts, Runners, turrets, base guns and Recon flares find what is hidden; Engineers and Sappers clear traps. A captured factory trains your own side's units.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
   </div>
+</div></div>
+
+<div class="overlay" id="guide"><div class="gwrap">
+  <div class="ghead"><h2>Unit guide</h2><button class="gback">Back</button>
+    <div class="gsides" role="tablist" aria-label="Side"></div><nav class="gtypes" aria-label="Jump to"></nav>
+    <p class="gpad"><b>LB / RB</b> side · <b>◂ ▸</b> unit type · <b>▴ ▾</b> or sticks scroll · <b>B</b> back</p></div>
+  <div class="glist" tabindex="-1"></div>
 </div></div>
 
 <div class="overlay" id="online"><div class="panel scrollable">

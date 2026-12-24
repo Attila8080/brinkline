@@ -42,9 +42,9 @@ function add(p: Partial<P> & { k: PK; x: number; y: number; life: number }) {
   parts.push({ vx: 0, vy: 0, t: 0, size: 4, grow: 0, rot: 0, col: '#fff', x2: 0, y2: 0, h: 0, ...p });
 }
 // how each unit's fire looks: big shells, rockets with a smoke trail, or rounds lobbed high
-const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet']);
-const ROCKETS = new Set(['rocket', 'gunship', 'lance', 'porcupine', 'hornet']);
-const LOBBED: Record<string, { life: number; size: number; n?: number }> = { artillery: { life: 0.55, size: 4 }, mortar: { life: 0.55, size: 3 }, comet: { life: 0.7, size: 3, n: 6 } };
+const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet', 'hauler', 'drumfire']);
+const ROCKETS = new Set(['rocket', 'gunship', 'lance', 'porcupine', 'hornet', 'tube']);
+const LOBBED: Record<string, { life: number; size: number; n?: number }> = { artillery: { life: 0.55, size: 4 }, mortar: { life: 0.55, size: 3 }, comet: { life: 0.7, size: 3, n: 6 }, drumfire: { life: 0.7, size: 4, n: 5 } };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------- wrecks and blood (on screen only; fade out, never stamped for good) ----------
@@ -494,6 +494,11 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         len = src.radius * 1.25;
       }
       mx += Math.cos(ang) * len; my += Math.sin(ang) * len;
+      if (e.kind === 'rattler') continue; // it drives in and blows itself up: the blast says it all
+      if (e.kind === 'crow') { // bombs tipped out over the side, one after the other
+        for (let i = 0; i < 3; i++) addHigh({ k: 'missile', x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), l0: 50, x2: e.x2! + rnd(-16, 16), y2: e.y2! + rnd(-16, 16), l1: 2, life: 0.3, size: 0.6, boom: i ? 12 : 18, t: -i * 0.09 });
+        continue;
+      }
       const heavy = HEAVY.has(e.kind!) || e.cls === 'bld', rk = ROCKETS.has(e.kind!), lob = LOBBED[e.kind!];
       if (e.cls === 'laser') { // mast laser: a thick pulsing beam from the mast head, a burning spot where it lands
         const lv = e.prev || 1, tw = towerAt(w, e.x, e.y), tgt = nearestEnt(w, e.x2!, e.y2!);
@@ -566,7 +571,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
           if (!tg || tg.type !== 'unit' || UNITS[tg.kind].cls === 'inf') add({ k: 'dust', x: ix, y: iy, life: 0.6, size: 2, grow: 9, col: '200,168,120', t: -fly });
         }
       }
-      if (src) muzzle(mx, my, liftGuess(src) * 0.75, ang, heavy ? (e.kind === 'artillery' || e.kind === 'tortoise' ? 30 : 24) : rk || lob ? 15 : 9, heavy);
+      if (src) muzzle(mx, my, liftGuess(src) * 0.75, ang, heavy ? (e.kind === 'artillery' || e.kind === 'tortoise' || e.kind === 'hauler' ? 30 : 24) : rk || lob ? 15 : 9, heavy);
       add({ k: 'flash', x: mx, y: my, life: heavy ? 0.09 : 0.06, size: heavy ? 16 : 9, rot: ang }); // still drives the night light
       const target = nearestEnt(w, e.x2!, e.y2!);
       if (target) visOf(target).flash = 1;
@@ -591,6 +596,9 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x + rnd(-12, 12), y: e.y + rnd(-12, 12), vy: -40, life: 0.6, size: 2, col: '#9dffc0' });
     } else if (e.t === 'ability') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.45, size: 14, grow: 70, col: '#ffffff' });
+    } else if (e.t === 'trap') {
+      if (e.kind === 'defused') { add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 8, grow: 46, col: '#9dffc0' }); for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-70, 70), vy: rnd(-70, 70), life: 0.4, size: 2, col: '#ffe066' }); }
+      else if (e.kind === 'sprung') for (let i = 0; i < 14; i++) add({ k: 'dust', x: e.x, y: e.y, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.8, 1.4), size: 6, grow: 26, col: '180,150,108' });
     } else if (e.t === 'tower') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.9, size: 20, grow: 140, col: e.owner >= 0 ? teamCol(e.owner) : '#dddddd' });
     } else if (e.t === 'crate') {

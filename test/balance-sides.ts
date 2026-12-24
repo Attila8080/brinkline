@@ -1,28 +1,29 @@
-// Balance between sides (US v China): the same sim and bots as balance-sim.ts, one side against the other.
-// Run:  npm run balance-sides -- <mode> [options]
-//   xduel    equal-cost fights, every China unit against every US unit (value left, China minus US, in %)
+// Balance between sides: the same sim and bots as balance-sim.ts, one side against another.
+// Run:  npm run balance-sides -- <mode> [--a china] [--b us] [options]      (a = the side being judged, b = its opponent)
+//   xduel    equal-cost fights, every unit of a against every unit of b (value left, a minus b, in %)
 //   xmix     equal-cost mixed armies at each stage of a match
-//   xstrat   full 1v1 matches: five China plans against five US plans, seats swapped every game
+//   xstrat   full 1v1 matches: five plans of a against five plans of b, seats swapped every game
 //   xai      full 1v1 matches with the game's own computer player on both sides, per level
-// Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one China plan, to split the work)
-//           --control 1 (US plans on both sides: how even the test itself is)   --levels normal,hard
+// Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
+//           --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
 import { StratAI, STRATS, Strat } from './balance-sim';
 import { World, Cmd } from '../src/sim';
 import { mapFor, MapDef } from '../src/map';
 import { AI, AI_PROFILES, AiLevel } from '../src/ai';
-import { UNITS, RULES, sec, Side, SIDES } from '../src/data';
+import { UNITS, RULES, sec, Side, SIDES, sideOf } from '../src/data';
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const MODE = argv[0], N = +opt('n', '10'), ROW = opt('row', ''), CONTROL = opt('control', '') === '1';
+const A = sideOf(opt('a', 'china')), B = sideOf(opt('b', 'us')), NA = SIDES[A].short, NB = SIDES[B].short;
 const cost = (k: string) => UNITS[k].s + UNITS[k].p;
 type Army = Record<string, number>;
 const value = (a: Army) => Object.keys(a).reduce((s, k) => s + a[k] * cost(k), 0);
 
 const FIELD: MapDef = { name: 'Field', w: 3200, h: 1600, starts: [{ x: 80, y: 80 }, { x: 3120, y: 1520 }], sites: [], towers: [], crateSpots: [{ x: 3100, y: 80 }], rocks: [] };
-// share of its value China keeps minus the share the US keeps; flip swaps the ends of the field
+// share of its value side A keeps minus the share side B keeps; flip swaps the ends of the field
 function fight(cn: Army, us: Army, rep: number, flip: boolean) {
-  const sides: Side[] = flip ? ['us', 'china'] : ['china', 'us'], C = flip ? 1 : 0;
+  const sides: Side[] = flip ? [B, A] : [A, B], C = flip ? 1 : 0;
   const w = new World(FIELD, 2, 7 + rep, ['A', 'B'], [0, 1], sides);
   w.sandbox = true;
   for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.ents.delete(e.id);
@@ -50,44 +51,57 @@ function match(ais: (w: World) => AI[], seed: number, i: number, sides: Side[], 
   return w;
 }
 
-const PLANS_US: Record<string, Strat> = { rush: STRATS.rush, infantry: STRATS.infantry, armour: STRATS.armour, air: STRATS.air,
-  combined: { ...STRATS.marks, name: 'Combined', mix: { rifle: 2, rocket: 1, sniper: 1, tank: 3 } } };
-const PLANS_CN: Record<string, Strat> = {
-  rush: { ...STRATS.rush, builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { runner: 1 } },
-  infantry: { ...STRATS.infantry, mix: { guard: 1, lance: 1 } },
-  armour: { ...STRATS.armour, mix: { mantis: 4, runner: 1, lance: 1 } },
-  air: { ...STRATS.air, mix: { hornet: 4, guard: 1 } },
-  combined: { ...STRATS.marks, name: 'Combined', mix: { guard: 2, lance: 1, mortar: 1, mantis: 3, porcupine: 1 } },
+const PLANS: Record<Side, Record<string, Strat>> = {
+  us: { rush: STRATS.rush, infantry: STRATS.infantry, armour: STRATS.armour, air: STRATS.air,
+    combined: { ...STRATS.marks, name: 'Combined', mix: { rifle: 2, rocket: 1, sniper: 1, tank: 3 } } },
+  china: {
+    rush: { ...STRATS.rush, builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { runner: 1 } },
+    infantry: { ...STRATS.infantry, mix: { guard: 1, lance: 1 } },
+    armour: { ...STRATS.armour, mix: { mantis: 4, runner: 1, lance: 1 } },
+    air: { ...STRATS.air, mix: { hornet: 4, guard: 1 } },
+    combined: { ...STRATS.marks, name: 'Combined', mix: { guard: 2, lance: 1, mortar: 1, mantis: 3, porcupine: 1 } },
+  },
+  ashen: {
+    rush: { ...STRATS.rush, mix: { coyote: 1 } },
+    infantry: { ...STRATS.infantry, mix: { raider: 1, tube: 1 } },
+    armour: { ...STRATS.armour, builds: ['pad', 'barracks', 'pad', 'garage', 'pad', 'garage', 'turret'], mix: { rattler: 3, tube: 2, raider: 2, flak: 1, coyote: 1 } },
+    air: { ...STRATS.air, mix: { crow: 3, raider: 2, flak: 1 } },
+    combined: { ...STRATS.marks, name: 'Combined', builds: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret'], mix: { raider: 2, tube: 3, rattler: 2, flak: 0.5, coyote: 2, rigger: 0.5 } },
+  },
+};
+// typical armies at four stages of a match, about equal in cost
+const STAGES = ['Tier 1 infantry', 'Tier 2 ground', 'Tier 2 with air', 'Tier 3'];
+const ARMIES: Record<Side, Army[]> = {
+  us: [{ rifle: 6, rocket: 5, scout: 2 }, { rifle: 4, rocket: 2, sniper: 3, tank: 3 }, { rifle: 4, rocket: 3, tank: 2, gunship: 3 }, { rifle: 3, rocket: 3, tank: 3, artillery: 2, gunship: 1 }],
+  china: [{ guard: 5, lance: 4, runner: 2 }, { guard: 3, lance: 3, mortar: 2, mantis: 5 }, { guard: 3, lance: 2, mantis: 4, hornet: 3, porcupine: 1 }, { guard: 3, lance: 2, mantis: 4, comet: 2, porcupine: 2 }],
+  ashen: [{ raider: 7, tube: 5, coyote: 2 }, { raider: 6, tube: 5, rattler: 4, flak: 1, coyote: 2 }, { raider: 5, tube: 3, rattler: 3, crow: 4, flak: 2 }, { raider: 6, tube: 5, rattler: 3, drumfire: 2, flak: 2 }],
 };
 
 if (MODE === 'xduel') {
-  const us = Object.values(SIDES.us.trains).flat().filter(k => UNITS[k].dmg > 0), cn = Object.values(SIDES.china.trains).flat().filter(k => UNITS[k].dmg > 0);
+  const us = Object.values(SIDES[B].trains).flat().filter(k => UNITS[k].dmg > 0), cn = Object.values(SIDES[A].trains).flat().filter(k => UNITS[k].dmg > 0);
   const n = (k: string) => ({ [k]: Math.max(1, Math.round(1300 / cost(k))) });
-  console.log('China value left minus US value left, %, equal cost (above 0: China wins)\n' + ''.padEnd(10) + us.map(k => k.padStart(10)).join(''));
+  console.log(`${NA} value left minus ${NB} value left, %, equal cost (above 0: ${NA} wins)\n` + ''.padEnd(10) + us.map(k => k.padStart(10)).join(''));
   for (const c of cn) console.log(c.padEnd(10) + us.map(k => { let s = 0; for (let r = 0; r < N; r++) s += fight(n(c), n(k), r, r % 2 === 1); return (s / N * 100).toFixed(0).padStart(10); }).join(''));
 }
 if (MODE === 'xmix') {
-  const T: [string, Army, Army][] = [
-    ['Tier 1 infantry', { guard: 5, lance: 4, runner: 2 }, { rifle: 6, rocket: 5, scout: 2 }],
-    ['Tier 2 ground', { guard: 3, lance: 3, mortar: 2, mantis: 5 }, { rifle: 4, rocket: 2, sniper: 3, tank: 3 }],
-    ['Tier 2 with air', { guard: 3, lance: 2, mantis: 4, hornet: 3, porcupine: 1 }, { rifle: 4, rocket: 3, tank: 2, gunship: 3 }],
-    ['Tier 3', { guard: 3, lance: 2, mantis: 4, comet: 2, porcupine: 2 }, { rifle: 3, rocket: 3, tank: 3, artillery: 2, gunship: 1 }]];
-  for (const [name, c, u] of T) {
+  for (let i = 0; i < STAGES.length; i++) {
+    const name = STAGES[i], u = ARMIES[B][i], c = { ...ARMIES[A][i] };
+    if (A === 'ashen') { while (value(c) + 27 < value(u)) c.raider++; while (value(c) - 28 > value(u) && c.raider > 1) c.raider--; } // topped up to the same cost
     let s = 0, won = 0; for (let r = 0; r < N; r++) { const x = fight(c, u, r, r % 2 === 1); s += x; if (x > 0) won++; }
-    console.log(`${name.padEnd(18)} China ${value(c)} v US ${value(u)}: China wins ${won}/${N}, margin ${(s / N * 100).toFixed(0)}`);
+    console.log(`${name.padEnd(18)} ${NA} ${value(c)} v ${NB} ${value(u)}: ${NA} wins ${won}/${N}, margin ${(s / N * 100).toFixed(0)}`);
   }
 }
 if (MODE === 'xstrat') {
-  const rows = CONTROL ? PLANS_US : PLANS_CN; let tot = 0, g = 0, mins = 0;
-  console.log((CONTROL ? 'US' : 'China') + ' row v US column, row win %'.padEnd(28) + Object.keys(PLANS_US).map(k => k.padStart(9)).join(''));
+  const cols = PLANS[B], rows = CONTROL ? cols : PLANS[A]; let tot = 0, g = 0, mins = 0;
+  console.log(`${CONTROL ? NB : NA} row v ${NB} column, row win %`.padEnd(33) + Object.keys(cols).map(k => k.padStart(9)).join(''));
   for (const c of Object.keys(rows)) {
     if (ROW && c !== ROW) continue;
     let line = c.padEnd(33);
-    for (const u of Object.keys(PLANS_US)) {
+    for (const u of Object.keys(cols)) {
       let won = 0;
       for (let i = 0; i < N; i++) {
-        const seat = i % 2, seed = 3000 + i * 53, sides: Side[] = ['us', 'us']; if (!CONTROL) sides[seat] = 'china';
-        const w = match(() => [0, 1].map(p => new StratAI(p, p === seat ? rows[c] : PLANS_US[u], seed + p)), seed, i, sides);
+        const seat = i % 2, seed = 3000 + i * 53, sides: Side[] = [B, B]; if (!CONTROL) sides[seat] = A;
+        const w = match(() => [0, 1].map(p => new StratAI(p, p === seat ? rows[c] : cols[u], seed + p)), seed, i, sides);
         won += w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0; mins += w.tick / sec(60);
       }
       tot += won; g += N; line += ((won / N * 100).toFixed(0) + '%').padStart(9);
@@ -100,10 +114,10 @@ if (MODE === 'xai') {
   for (const lv of opt('levels', 'easy,normal,hard').split(',') as AiLevel[]) {
     let won = 0, mins = 0; const made: Record<string, number>[] = [{}, {}];
     for (let i = 0; i < N; i++) {
-      const seat = i % 2, seed = 5000 + i * 71, sides: Side[] = ['us', 'us']; sides[seat] = 'china';
+      const seat = i % 2, seed = 5000 + i * 71, sides: Side[] = [B, B]; sides[seat] = A;
       const w = match(x => { x.incomeMul = [AI_PROFILES[lv].income, AI_PROFILES[lv].income]; const sp = x.spawnUnit.bind(x); x.spawnUnit = (k, o, a, b) => { const m = made[o === seat ? 0 : 1]; m[k] = (m[k] || 0) + 1; return sp(k, o, a, b); }; return [0, 1].map(p => new AI(p, lv, seed + p)); }, seed, i, sides, 40);
       won += w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0; mins += w.tick / sec(60);
     }
-    console.log(`${lv.padEnd(8)} China wins ${won}/${N}, ${(mins / N).toFixed(1)} min a game; trained: ${made.map((m, i) => (i ? 'US ' : 'China ') + Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / N).toFixed(1)}`).join(', ')).join('; ')}`);
+    console.log(`${lv.padEnd(8)} ${NA} wins ${won}/${N}, ${(mins / N).toFixed(1)} min a game; trained: ${made.map((m, i) => (i ? NB + ' ' : NA + ' ') + Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / N).toFixed(1)}`).join(', ')).join('; ')}`);
   }
 }

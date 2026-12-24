@@ -14,6 +14,7 @@ import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
+import { Guide } from './guide';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
@@ -51,7 +52,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway'];
+const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -73,6 +74,7 @@ function focusMenu() {
 input.menuOpen = () => !!openOverlay();
 // spatial menu navigation: D-pad / stick / arrows move to the nearest button in that direction (works for the letter grid)
 input.menuNav = (dx, dy) => {
+  if (guide.isOpen()) { guide.nav(dx, dy); return; }
   if (ddNav(menuButtons()[menuIdx], dx, dy)) return;
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
@@ -90,14 +92,16 @@ input.menuNav = (dx, dy) => {
   menuIdx = best; focusMenu();
 };
 input.menuKey = e => {
+  if (guide.isOpen()) return guide.key(e);
   if (online.menuKey(e)) return true;
   const cur = menuButtons()[menuIdx];
   if (ddKey(e, cur)) return true;
   if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLInputElement) && cur) { e.preventDefault(); input.menuConfirm?.(); return true; }
   return false;
 };
-input.menuConfirm = () => { unlock(); if (ddConfirm()) return; const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
+input.menuConfirm = () => { unlock(); if (guide.isOpen()) return; if (ddConfirm()) return; const b = menuButtons()[menuIdx]; if (!b) return; if (b instanceof HTMLInputElement) b.focus(); else b.click(); };
 input.menuBack = () => {
+  if (guide.isOpen()) { closeGuide(); return; }
   if (ddBack()) return;
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
@@ -251,6 +255,12 @@ registerDropdown('subs', { get: () => (AudioSettings.subs ? 'on' : 'off'), set: 
 window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 // browsers only start sound after the player touches, clicks or presses something
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
+// About: the unit guide
+const guide = new Guide(() => closeGuide());
+function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-guide'))); focusMenu(); }
+$('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
+input.menuTab = d => { if (guide.isOpen()) guide.side(d); };
+input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
 $('#b-settings').addEventListener('click', () => {
   const m = $('#start .menu2'); m.classList.toggle('settings');
   const open = m.classList.contains('settings');
@@ -312,7 +322,7 @@ function hud() {
   const pl = g.pl; const r = g.world.rates(g.me);
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`);
-  setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
+  setText($('#r-pop'), `${Math.ceil(pl.pop - 0.01)}/${pl.popCap}`);
   const readyN = POWER_KEYS.filter(k => g.powerReady(k)).length;
   setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
   $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
