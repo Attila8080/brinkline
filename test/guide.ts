@@ -3,7 +3,7 @@
 import { existsSync } from 'fs';
 import { World } from '../src/sim';
 import { UNITS, BLDS, SIDE_KEYS } from '../src/data';
-import { entries, mult, threats, TEXT } from '../src/guide';
+import { entries, mult, threats, picOf, TEXT } from '../src/guide';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const field: any = { name: 'Field', w: 3200, h: 1600, starts: [{ x: 300, y: 300 }, { x: 2900, y: 1300 }], sites: [], towers: [], crateSpots: [{ x: 1600, y: 80 }], rocks: [] };
@@ -17,7 +17,7 @@ for (const x of a) for (const y of [...b, hq]) {
 }
 ok(!wrong.length, `${n} damage multipliers match the simulation ${wrong.join('; ')}`);
 for (const s of SIDE_KEYS) {
-  const es = entries(s), no = es.filter(e => !TEXT[e.key]).map(e => e.key), np = es.filter(e => !existsSync(`guide/${e.key}.webp`)).map(e => e.key);
+  const es = entries(s), no = es.filter(e => !TEXT[e.key]).map(e => e.key), np = es.filter(e => !existsSync(`guide/${picOf(e, s)}.webp`)).map(e => e.key);
   ok(!no.length, `${s}: all ${es.length} entries have a sentence ${no}`); ok(!np.length, `${s}: all have a picture ${np}`);
 }
 const us = entries('us'), cn = entries('china');

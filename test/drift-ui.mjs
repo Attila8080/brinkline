@@ -15,7 +15,7 @@ const errs = [];
 for (const [view, side, clan] of [['iso', 'drift', 'veil'], ['iso', 'drift', 'elders'], ['iso', 'drift', 'shards'], ['iso', 'us', ''], ['top', 'drift', 'veil'], ['top', 'drift', 'elders'], ['top', 'drift', 'shards'], ['top', 'us', '']]) {
   const who = clan || side, art = [], voices = new Set();
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
-  p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); const v = /audio\/voice\/(.+)\//.exec(r.url()); if (v) voices.add(v[1]); });
+  p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(veil|elders|shards|ash)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); const v = /audio\/voice\/(.+)\//.exec(r.url()); if (v) voices.add(v[1]); });
   await p.addInitScript(([s, c]) => { localStorage.setItem('brinkline.side', s); if (c) localStorage.setItem('brinkline.clan', c); localStorage.setItem('brinkline.aiside', s === 'us' ? 'drift' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, [side, clan]);
   await p.goto(base + '?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   ok(await p.isVisible('#row-clan') === (side === 'drift'), `${who}: the clan row shows only for the Drift`);
@@ -23,7 +23,7 @@ for (const [view, side, clan] of [['iso', 'drift', 'veil'], ['iso', 'drift', 'el
   if (view === 'iso' && clan === 'elders') { const t = await p.textContent('[data-dd=side] button'); ok(/Drift/.test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu.png` }); }
   await p.click('[data-dd=diff] button'); await p.locator('[data-dd=diff] li').first().click();
   await p.click('#b-go'); await p.waitForTimeout(1200);
-  if (side === 'drift') ok(art.join() === (clan === 'veil' ? '' : clan), `${view} ${who}: only its own art is fetched (${art.join() || 'none'})`), ok([...voices].sort().join() === [clan, 'shared'].sort().join(), `${view} ${who}: and only its own voices (${[...voices]})`);
+  if (side === 'drift') ok(art.join() === clan, `${view} ${who}: only its own art is fetched (${art.join() || 'none'})`), ok([...voices].sort().join() === [clan, 'shared'].sort().join(), `${view} ${who}: and only its own voices (${[...voices]})`);
   const shot = async (n, wait = 350) => { if (out) { await p.waitForTimeout(wait); await p.screenshot({ path: `${out}/${who}-${view}-${n}.png` }); } };
   const s = await p.evaluate(side => {
     const g = window.__game(), w = g.world; g.ai = []; g.ais = [];

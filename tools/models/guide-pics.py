@@ -1,12 +1,15 @@
 # outg/<key>/g-*.png -> guide/<key>.webp: squads put together, team parts painted cobalt, trimmed. See guide-jobs.py.
 from PIL import Image, ImageChops
-import os
+import os, sys
+ONLY = sys.argv[1:]  # keys to redo (prefixes such as veil_ work too); none = everything
 TEAM = (59, 140, 255); OUT = '../../guide/'; os.makedirs(OUT, exist_ok=True)
 def load(u, p):
+    if not os.path.exists(f'outg/{u}/g-{p}.png') and ONLY: return Image.new('RGBA', (760, 760))
     a = Image.open(f'outg/{u}/g-{p}.png').convert('RGBA'); m = Image.open(f'outg/{u}/g-{p}.m.png').convert('L')
     al = a.getchannel('A'); rgb = a.convert('RGB'); rgb.paste(ImageChops.multiply(rgb, Image.new('RGB', a.size, TEAM)), (0, 0), m)
     rgb = rgb.point(lambda v: min(255, int(v * 1.22))); rgb.putalpha(al); return rgb
 def save(im, k):
+    if ONLY and not k.startswith(tuple(ONLY)): return
     im = im.crop(im.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()); im.thumbnail((440, 360), Image.LANCZOS); im.save(f'{OUT}{k}.webp', quality=86)
 def squad(men, s=190):  # men: (model, pose, metres forward, metres right); s = px per metre
     c = Image.new('RGBA', (2400, 2000))
@@ -31,3 +34,5 @@ save(squad([('raider', 'aim', .8, -.7), ('raider', 'aim', .8, .6), ('raider', 'i
 save(squad([('tube', 'aim', .5, .5), ('tube_crew', 'idle', -.4, -.6)]), 'tube')
 save(squad([('rigger', 'aim', .5, .6), ('rigger', 'idle', -.3, -.6)]), 'rigger')
 save(squad([('saboteur', 'walk', .8, 0), ('saboteur', 'idle', -.4, -1.0), ('saboteur', 'walk', -.4, 1.0)]), 'saboteur')
+for l in 'ash veil elders shards'.split():
+    for b in 'hq outpost pad barracks garage airpad turret gen'.split(): save(load(f'{l}_{b}', 'idle'), f'{l}_{b}')

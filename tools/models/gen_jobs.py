@@ -19,6 +19,10 @@ for c in CLANS:
 for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
 S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
+# buildings of the other sides, <look>_<building>: same footprint as the US one, so the same scale. An outpost is that look's Command base, smaller.
+LOOKS = dict(veil=('al-bld', 'veil'), elders=('al-bld', 'elders'), shards=('al-bld', 'shards'), ash=('ash-bld', None)); BLD = ['hq', 'barracks', 'garage', 'airpad', 'pad', 'gen', 'turret', 'outpost']
+OWN = {f'{l}_{b}': dict(u=u, n='hq' if b == 'outpost' else b, **(dict(clan=c) if c else {})) for l, (u, c) in LOOKS.items() for b in BLD}
+for k in OWN: b = k.split('_')[1]; S[k] = round(S['hq'] * 50 / 64, 3) if b == 'outpost' else S[b]
 POSES = [('walk', i / 6) for i in range(6)] + [('idle', 0), ('aim', 0), ('fire', 0)]
 RES, CAP = 1.6, 440  # sheet px per game px (a 1080p TV at the default zoom shows about 1.56)
 def frame(r, y0, y1, s, res=RES):  # square frame around a thing of radius r between heights y0..y1, seen 30 degrees from above
@@ -56,6 +60,10 @@ for k, s in S.items():
             j.update(u='cn' if k in CN else 'ash' if k in ASH else 'al', n=(k[len(clan) + 1:] if clan else k).replace('_', '-'))
             if clan: j['clan'] = clan
             if clan == 'shards': j['gem'] = (-j['yaw'] / 11.25 / 12 + 0.31 * j.get('t', 0)) % 1 # other facets catch the light as it turns
+    if k in OWN:
+        for j in J:
+            j.update(OWN[k])
+            if k.startswith('shards_'): j['gem'] = (-j['yaw'] / 11.25 / 12) % 1
     jobs[k] = J
 # scenery: one frame each (no facing), packed on one sheet, iso and top-down
 PR = dict(pine=4, oak=4, dead=2, bush=3, dry=3, cactus=3, rockA=2, rockB=2, greyA=2, greyB=2); props = []
