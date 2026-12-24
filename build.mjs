@@ -24,4 +24,7 @@ if (art.length) { mkdirSync('dist/art', { recursive: true }); for (const f of ar
 if (terrain.length) { mkdirSync('dist/terrain', { recursive: true }); for (const f of terrain) copyFileSync('terrain/' + f, 'dist/terrain/' + f); }
 const ui = existsSync('ui') ? readdirSync('ui').filter(f => /^[a-z0-9_-]+\.(jpg|png)$/.test(f)) : [];
 if (ui.length) { mkdirSync('dist/ui', { recursive: true }); for (const f of ui) copyFileSync('ui/' + f, 'dist/ui/' + f); }
+// guide/: pictures for the unit guide, <unit or building>.webp
+const guide = existsSync('guide') ? readdirSync('guide').filter(f => /^[a-z0-9_]+\.webp$/.test(f)) : [];
+if (guide.length) { mkdirSync('dist/guide', { recursive: true }); for (const f of guide) copyFileSync('guide/' + f, 'dist/guide/' + f); }
 console.log('built', (js.length / 1024).toFixed(1) + ' KB', relay ? 'relay ' + relay : '(no relay: online play off)', art.length + ' art files', audio.length + ' audio files', voice.length + ' voice lines', sfxFiles.length + ' sound effects', terrain.length + ' terrain textures');
