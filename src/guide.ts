@@ -3,13 +3,13 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py), and take it out of LATER.
 
-import { UNITS, BLDS, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, UnitDef, BldDef, Cls } from './data';
+import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, UnitDef, BldDef, Cls } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
 
 // sides that are planned but not playable yet: a tab with a note
-const LATER = ['Terrorists', 'Aliens', 'Androids'];
+const LATER = ['Aliens', 'Androids'];
 
 export const TEXT: Record<string, string> = {
   // United States
@@ -36,6 +36,18 @@ export const TEXT: Record<string, string> = {
   comet: 'Fires a wave of rockets over a wide area, then takes a long time to reload.',
   tortoise: `Super unit, one per player. A slow fortress: ${UNITS.tortoise.seats} squads ride inside and shoot out.`,
   hornet: 'A swarm of attack drones that hunts vehicles.',
+  // The Ashen
+  raider: 'Four masked fighters, the cheapest squad in the game. Win with numbers.',
+  tube: 'Two people and one rocket tube. The cheap answer to tanks and trucks.',
+  coyote: 'A pickup with a gun on the back. Grabs masts, hunts infantry and drives away.',
+  mole: `Carries ${UNITS.mole.seats} infantry squads and digs underground after moving for ${DIG.down / TICK_HZ} seconds. Down there it cannot shoot, and the enemy sees it only from close by.`,
+  rigger: `Sets hidden traps on the ground, on your masts and in supply crates, up to ${TRAP.max} at once. Each does ${TRAP.dmg} damage around it.`,
+  saboteur: 'Unarmed. Looks like one of the enemy\'s own squads until a gun, a Scout or a Runner gets close. Takes masts quickly and captures enemy buildings.',
+  rattler: 'A remote-controlled car full of explosives, with nobody inside. Drives into its target and is used up.',
+  flak: 'Fast guns on a truck bed. The answer to gunships, Hornets and the Carrier.',
+  crow: 'A small gyrocopter that drops bombs on whatever is below it.',
+  drumfire: 'A home-made launcher. A rolling salvo at long range that breaks crowds and bases. Cannot hit anything very close.',
+  hauler: `Super unit, one per player. A rig with welded armour that blows up ${BOMB.hauler.fuse / TICK_HZ} seconds after it is destroyed. Keep your own troops away from it.`,
   // buildings
   hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
   outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
@@ -71,7 +83,8 @@ export function mult(a: UnitDef, cls: Kind, key = ''): number {
   if (!a.dmg) return 0;
   if (cls === 'bld') return a.hits ? 0 : a.vsBld || 1;
   if (a.hits ? !a.hits.includes(cls) : cls === 'air' && a.noAir) return 0;
-  return (a.strong.includes(cls) ? RULES.counterMul : 1) * (a.weak.includes(cls) ? RULES.counteredMul : 1) * (a.bonus?.[key] || 1) * (UNITS[key]?.resist?.[a.key] || 1);
+  return (a.strong.includes(cls) ? RULES.counterMul : 1) * (a.weak.includes(cls) ? RULES.counteredMul : 1) * (a.bonus?.[key] || 1) * (UNITS[key]?.resist?.[a.key] || 1)
+    * (a.crowd && (UNITS[key]?.men || 1) >= CROWD.men ? a.crowd : 1);
 }
 // the units (of any side) that do bonus damage to e, worst first
 export function threats(e: Entry, max = 6): [UnitDef, number][] {
@@ -84,6 +97,7 @@ function ability(u: UnitDef): string {
   const does: Partial<Record<UnitDef['ability']['kind'], string>> = {
     speed: 'double speed' + s, rate: 'double fire rate' + s, armor: 'half damage taken' + s, dmg: '50% more damage' + s,
     aimed: `${SNIPER.aimedMul} times the damage on the next shot`, grenade: 'hurts everything on the ground in a small area', heal: 'heals the nearest damaged friend at once',
+    detonate: 'blows up on the spot', trap: 'sets a trap where they stand', unload: u.digs ? 'comes up and lets everyone out' : undefined,
   };
   return does[a.kind] ? ` ${a.name}: ${does[a.kind]}.` : '';
 }
@@ -121,19 +135,20 @@ function scales() {
 }
 
 function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
-  const u = e.unit, b = e.bld, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
+  const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, hp = b ? b.hp * (b.s ? SIDES[side].bldHp ?? 1 : 1) : u!.hp, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
   const good: string[] = [], weak: string[] = [];
   if (u && gun) {
     for (const [k, name] of GROUPS) {
       const m = mult(u, k);
       if (m > 1) good.push(chip(ico(k), name, '×' + num(m))); else if (m < 1) weak.push(chip(ico(k), name, m ? '×' + num(m) : "can't hit"));
     }
+    if (u.crowd) good.push(chip(ico('inf'), `Squads of ${CROWD.men} or more`, '×' + num(u.crowd)));
     for (const k in u.bonus) good.push(chip(pic(k), nice(UNITS[k].name), '×' + num(mult(u, UNITS[k].cls, k))));
   }
   const bad = threats(e).map(([a, m]) => chip(pic(a.key), nice(a.name), '×' + num(m)));
   if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
-  const cost = d.s ? `${d.s} supply${d.p ? `, ${d.p} power` : ''}` : 'You start with it';
-  const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(d.hp, b ? S.bld : S.unit), 'g-hp') + `<b>${d.hp}</b>`)
+  const cost = c.s ? `${c.s} supply${c.p ? `, ${c.p} power` : ''}` : 'You start with it';
+  const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(hp, b ? S.bld : S.unit), 'g-hp') + `<b>${num(hp)}</b>`)
     + (gun ? row('power', 'Power', bar(blocks(gun.dmg, S.dmg), 'g-pw') + `<b>${gun.dmg}<span class="wide"> a shot</span></b>`) + row('rate', 'Fire rate', bar(blocks(1 / gun.cd, S.rate), 'g-fr') + `<b><span class="wide">every </span>${num(gun.cd / TICK_HZ)} s</b>`)
       : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
     + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');
