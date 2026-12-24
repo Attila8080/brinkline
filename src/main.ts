@@ -581,7 +581,7 @@ function drawRadial(g: Game) {
   const W = g.view.w, H = g.view.h;
   const tv = document.body.classList.contains('tv');
   const R = Math.max(70, Math.min(tv ? 160 : 118, (Math.min(W, H) - 90) / 2 - (tv ? 44 : 34)));
-  const Rx = W > H * 1.3 ? R * 1.25 : R; // wide screens: an oval ring, so the top and bottom options don't overlap
+  const Rx = (W > H * 1.3 ? R * 1.25 : R) * (n > 8 && W > H * 1.3 ? 1.18 : 1); // wide screens: an oval ring, so the top and bottom options don't overlap; ten powers need a wider one
   if (radialKey !== r) {
     radialKey = r; el.innerHTML = ''; el.classList.add('show');
     const centre = document.createElement('div'); centre.className = 'rc';
