@@ -622,6 +622,10 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         hit(x + rnd(-10, 10), y + rnd(-10, 10), 16, i * 0.06, 0); add({ k: 'smoke', x, y, vy: -12, life: 1.2, size: 5, grow: 18, col: '70,65,60', t: -i * 0.06 });
         stamp(c => scorch(c, x + rnd(-8, 8), y + rnd(-8, 8), 18));
       }
+    } else if (e.t === 'drain') { // pinker than their own shots: life runs in threads from the victim to the Elder that hurt it
+      const by = w.get(e.id!), l1 = by ? liftGuess(by) : 8;
+      for (let i = 0; i < 3; i++) addHigh({ k: 'bolt', x: e.x + rnd(-7, 7), y: e.y + rnd(-7, 7), l0: 8, x2: e.x2! + rnd(-4, 4), y2: e.y2! + rnd(-4, 4), l1, life: 0.4, size: 1.1, col: '#ff7ad9', t: -0.1 - i * 0.09 });
+      for (let i = 0; i < 4; i++) add({ k: 'spark', x: e.x2! + rnd(-8, 8), y: e.y2! + rnd(-8, 8), vy: -30, life: 0.5, size: 2, col: '#ff7ad9', t: -0.45 });
     } else if (e.t === 'jam') { // an Overload hit: the vehicle's electrics are out
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 10, grow: 40, col: TINT });
       for (let i = 0; i < 14; i++) add({ k: 'spark', x: e.x + rnd(-14, 14), y: e.y + rnd(-14, 14), vx: rnd(-50, 50), vy: rnd(-70, 20), life: rnd(0.3, 0.9), size: 2, col: i % 2 ? '#ffffff' : TINT, t: -rnd(0, 0.5) });
@@ -705,6 +709,11 @@ export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent)
       v.still = moved > 0.05 ? 0 : v.still + dt; // infantry walk frames
       if (moved > 0 && moved < 60 && !(hidden && hidden(e))) { // no dust or tracks from units in the fog
         v.track += moved;
+        if (w.players[e.owner]?.clan === 'veil' && Math.floor(v.track / 16) !== Math.floor((v.track - moved) / 16)) // the Veil are quick: a thread of light hangs behind them
+{
+          const r = e.radius, o = rnd(-0.7, 0.7) * r, x = e.x - e.fy * o, y = e.y + e.fx * o, l = d.cls === 'air' ? liftGuess(e) : rnd(3, 12);
+          addHigh({ k: 'bolt', x: x - e.fx * (r + 34), y: y - e.fy * (r + 34), l0: l, x2: x - e.fx * r * 0.6, y2: y - e.fy * r * 0.6, l1: l, life: 0.45, size: 0.9, col: CLANS.veil.hex });
+        }
         if (d.cls === 'veh') {
           v.dustT -= moved;
           if (v.dustT <= 0) {

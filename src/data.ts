@@ -228,6 +228,7 @@ export const BLDS: Record<string, BldDef> = {
 export type Side = 'us' | 'china' | 'ashen' | 'drift';
 export interface SideDef {
   name: string; short: string; info: string;
+  skill?: { name: string; info: string }; // what this side is good at from the start (the Drift's depends on the clan: CLANS)
   trains: Record<string, string[]>; // factory kind -> units
   start: [string, number, number][]; // units at the start: kind, px toward the middle of the map, px down
   crate: string[]; // what a vehicle crate can give
@@ -239,13 +240,16 @@ export interface SideDef {
 }
 export const SIDES: Record<Side, SideDef> = {
   us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
+    skill: { name: 'Veterans', info: 'Every rank a unit earns makes it 20% better. For China it is 10%.' },
     trains: { barracks: BLDS.barracks.trains!, garage: BLDS.garage.trains!, airpad: BLDS.airpad.trains! },
     start: [['rifle', 230, -30], ['rifle', 230, 30], ['scout', 265, 0]], crate: ['scout', 'apc', 'tank', 'artillery'] },
   china: { name: 'China', short: 'China', info: 'more troops, bigger squads',
+    skill: { name: 'Strength in numbers', info: 'Bigger squads, and an army limit of 70.' },
     trains: { barracks: ['runner', 'guard', 'lance', 'mortar', 'sapper'], garage: ['ox', 'mantis', 'porcupine', 'comet', 'tortoise'], airpad: ['hornet'] },
     start: [['guard', 230, 0], ['runner', 235, -36], ['runner', 235, 36]], crate: ['ox', 'mantis', 'porcupine', 'comet'],
     popCap: 70, rankBonus: 0.1 },
   ashen: { name: 'The Ashen', short: 'Ashen', info: 'cheap, hidden, explosive',
+    skill: { name: 'Hidden and explosive', info: 'Traps, disguises and tunnels, blasts that hit big squads harder, and buildings that cost 20% less.' },
     trains: { barracks: ['raider', 'tube', 'rigger', 'saboteur'], garage: ['coyote', 'mole', 'rattler', 'flak', 'drumfire', 'hauler'], airpad: ['crow'] },
     start: [['raider', 230, -30], ['raider', 230, 30], ['coyote', 265, 0]], crate: ['coyote', 'rattler', 'flak', 'drumfire'],
     bldCost: 0.8, bldHp: 0.8 },
@@ -261,13 +265,15 @@ export function bldStats(kind: string, side: Side) {
 }
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
-// Alien clans: a look and a voice, nothing else. Units, stats and orders are the same, so the simulation never sees them.
+// Alien clans: a look, a voice and one native skill each (CLAN_SKILL). Units, stats and orders are the same.
 export type Clan = 'elders' | 'shards' | 'veil';
-export const CLANS: Record<Clan, { name: string; info: string; rgb: string; hex: string; deep: string }> = { // rgb, hex, deep: the light of their shields and guns
-  elders: { name: 'Elders', info: 'ancient, horned and heavy', rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
-  shards: { name: 'Shards', info: 'cold, sharp crystal', rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
-  veil: { name: 'Veil', info: 'light and eerie', rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+export const CLANS: Record<Clan, { name: string; info: string; skill: { name: string; info: string }; rgb: string; hex: string; deep: string }> = { // rgb, hex, deep: the light of their shields and guns
+  elders: { name: 'Elders', info: 'life drain: heal from the soldiers they hurt', skill: { name: 'Life drain', info: 'Units heal by 8% of the damage they do to the health of soldiers and dogs. Vehicles, aircraft and buildings give nothing.' }, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  shards: { name: 'Shards', info: 'fast shields: full again in 8 seconds', skill: { name: 'Fast shields', info: 'Shields start to come back after 3 seconds and are full 5 seconds later. Other clans need 18.5 seconds in all.' }, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
+  veil: { name: 'Veil', info: 'speed: every unit moves 10% faster', skill: { name: 'Speed', info: 'Every unit moves 10% faster.' }, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
 };
+// drain: share of the damage done to the health of organic units that heals the attacker. shards: like SHIELD and DOME, but sooner and faster. speed: times normal.
+export const CLAN_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) }, speed: 1.1 };
 export const CLAN_KEYS = Object.keys(CLANS) as Clan[];
 export const clanOf = (v: unknown): Clan | undefined => (CLAN_KEYS.includes(v as Clan) ? v as Clan : undefined);
 // a seat that has not picked one (an AI) gets one from the match seed, the same on every screen
@@ -492,7 +498,7 @@ const SHADES: [string, string][][] = [ // [trim, dark] per colour: base, lighter
 // colour of each player in the current match (trim and dark trim); set by setPlayerColors when a match starts
 export const PCOL: string[] = TEAM_COLORS.slice();
 export const PDARK: string[] = TEAM_DARK.slice();
-// clan of each player in the current match (only the Drift's shows); set when a match starts
+// clan of each player in the current match, for drawing (the simulation has its own: Player.clan); set when a match starts
 export const PCLAN: Clan[] = [];
 export function setPlayerClans(c: Clan[]) { PCLAN.length = 0; PCLAN.push(...c); }
 export const glowOf = (owner: number) => CLANS[PCLAN[owner] || 'veil'];

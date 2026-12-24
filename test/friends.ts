@@ -102,10 +102,10 @@ ok(await new Promise(r => F.on('close', () => r(true))), 'bad key: disconnected'
 console.log('verified tick in rooms');
 A.send({ k: 'ticket' });
 const t = (await A.wait(m => m.k === 'ticket'))?.t;
-const welcome = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=6&create=1&name=Impostor&t=${t}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
+const welcome = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=7&create=1&name=Impostor&t=${t}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
 ok(welcome.peers[0].fc === A.code, 'room knows A\'s friend code from the ticket');
 ok(welcome.peers[0].name === 'Attila', 'and uses the account name, not the name in the address');
-const again = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=6&create=1&name=Fake&t=${t}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
+const again = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=7&create=1&name=Fake&t=${t}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
 ok(!again.peers[0].fc, 'a used ticket proves nothing');
 
 console.log('sign in on another device');
@@ -197,11 +197,11 @@ const bv = await B.wait(m => m.k === 'fw' && m.recent?.length);
 ok(bv?.slots.find((x: any) => x.id === 'attila').rating === 1016 && bv.slots.find((x: any) => x.id === 'attila').w === 1, 'members see the ranking and the match');
 ok(relay.hub.result({ players: [A.code, C.code], winners: [A.code] }) === null, 'a match with a non-member is not rated');
 const tk = await new Promise<any>(r => { A.send({ k: 'ticket' }); const iv = setInterval(() => { const m = A.got.find(x => x.k === 'ticket'); if (m) { clearInterval(iv); r(m.t); } }, 10); });
-const wfw = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=6&create=1&name=Whatever&t=${tk}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
+const wfw = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=7&create=1&name=Whatever&t=${tk}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
 ok(wfw.peers[0].name === 'Attila8080', 'in rooms a member always shows under the profile name');
 // end to end: both sign into a room with tickets, the relay starts the match, both report, the hub rates it
 const ticketOf = async (p: P) => { p.got = p.got.filter(m => m.k !== 'ticket'); p.send({ k: 'ticket' }); return (await p.wait(m => m.k === 'ticket'))!.t; };
-const openRoom = (q: string) => new Promise<{ ws: WebSocket; got: any[] }>(r => { const ws = new WebSocket(`${URL0}/ws?v=6&${q}`); const got: any[] = []; ws.on('message', d => { const m = JSON.parse(String(d)); got.push(m); if (m.k === 'welcome') r({ ws, got }); }); });
+const openRoom = (q: string) => new Promise<{ ws: WebSocket; got: any[] }>(r => { const ws = new WebSocket(`${URL0}/ws?v=7&${q}`); const got: any[] = []; ws.on('message', d => { const m = JSON.parse(String(d)); got.push(m); if (m.k === 'welcome') r({ ws, got }); }); });
 const ra = await openRoom(`create=1&name=x&t=${await ticketOf(A)}`), ida = ra.got[0].you;
 const rb = await openRoom(`code=${ra.got[0].code}&name=y&t=${await ticketOf(B)}`), idb = rb.got[0].you;
 await sleep(50);

@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT, CLAN_SKILL, Clan, BLD_SHIELD, bldStats } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -66,7 +66,8 @@ export interface Ent {
 }
 
 export interface Player {
-  id: number; name: string; side: Side; supply: number; power: number; tier: number; tierProg: number;
+  id: number; name: string; side: Side; clan?: Clan; // clan: the Drift only, sets its native skill (CLAN_SKILL)
+  supply: number; power: number; tier: number; tierProg: number;
   pop: number; popCap: number; alive: boolean; towers: number; hq: number;
   pts: number; // capture the flag: possession points earned by holding bases
   salvage: boolean; salvageProg: number; // Salvage Protocols research
@@ -92,7 +93,7 @@ export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towe
 export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
     | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd' | 'bunker' | 'garrison'
-    | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' // the Drift. dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
+    | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' | 'drain' // the Drift. drain: life runs from the victim (x, y) to the Elder (x2, y2, id); dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
     | 'trap' | 'fuse'; // trap, kind: set, mast, crate (rigged), close (no room: too near another), sprung, defused
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string; id?: number;
 }
@@ -178,14 +179,14 @@ export class World {
   // day and night: cycle length in ticks (0 = always day) and how deep into the night it is this tick (0..1)
   dayLen = 0; night = 0;
 
-  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[], sides?: Side[]) {
+  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[], sides?: Side[], clans?: (Clan | undefined)[]) {
     this.grid = new Grid(map);
     this.seed = seed;
     this.rng = new Rng(seed);
     this.incomeMul = Array.from({ length: numPlayers }, () => 1);
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
-      this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
+      this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', clan: sides?.[i] === 'drift' ? clans?.[i] : undefined, supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
         pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, towers: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {},
         stats: newStats() });
       if (this.players[i].side === 'ashen') this.sneaky = true;
@@ -592,8 +593,9 @@ export class World {
     this.domes = [];
     for (const u of units) {
       const d = UNITS[u.kind]; if (!d.shield || u.hp <= 0) continue;
-      const R = d.dome ? DOME : SHIELD;
-      if (u.sh < d.shield && this.tick - u.shT > R.delay) u.sh = Math.min(d.shield, u.sh + d.shield * R.rate / TICK_HZ);
+      const R = d.dome ? DOME : SHIELD, S = this.players[u.owner].clan === 'shards' ? CLAN_SKILL.shards : null;
+      const delay = !S ? R.delay : d.dome ? S.domeDelay : S.delay, rate = S ? S.rate : R.rate;
+      if (u.sh < d.shield && this.tick - u.shT > delay) u.sh = Math.min(d.shield, u.sh + d.shield * rate / TICK_HZ);
       if (d.dome) this.domes.push(u);
     }
   }
@@ -603,6 +605,16 @@ export class World {
     const a = Math.min(b.sh, dmg); b.sh -= a;
     if (b.sh <= 0.001) { b.sh = 0; this.events.push({ t: 'shieldDown', owner: b.owner, x: b.x, y: b.y, id: b.id, kind: b.kind }); }
     return dmg - a;
+  }
+  // alive in the sense that an Elder can drain it: soldiers and dogs, whatever shelter they are in
+  organic(t: Ent) { return t.type === 'unit' && UNITS[t.kind].cls === 'inf'; }
+  // the Elders' native skill: dmg is what got through to t's health
+  drain(by: Ent, t: Ent, dmg: number) {
+    if (by.type !== 'unit' || by.hp <= 0 || this.players[by.owner].clan !== 'elders' || !this.organic(t)) return;
+    const got = Math.min(this.hpCap(by) - by.hp, Math.min(dmg, t.hp) * CLAN_SKILL.drain);
+    if (got <= 0) return;
+    by.hp += got;
+    this.events.push({ t: 'drain', owner: by.owner, x: t.x, y: t.y, x2: by.x, y2: by.y, id: by.id, kind: by.kind });
   }
   // what is left of a hit on unit t after the dome over it and its own shield
   soak(t: Ent, dmg: number, by: Ent | null, blast: boolean): number {
@@ -666,6 +678,7 @@ export class World {
     if (t.type === 'unit' && (UNITS[t.kind].shield || this.domes.length)) dmg = this.soak(t, dmg, by, blast);
     else if (t.shMax) dmg = this.soakBld(t, dmg);
     const dealt = Math.min(hit, t.hp + (hit - dmg)); // damage soaked up by a shield counts as dealt
+    if (by) this.drain(by, t, dmg);
     t.hp -= dmg;
     this.squadLoss(t);
     t.hitT = this.tick;
@@ -1075,6 +1088,7 @@ export class World {
       let range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
       if (this.night > 0) range *= 1 - (1 - DAYNIGHT.range) * this.night; // and night cuts every unit's range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
+      if (this.players[u.owner].clan === 'veil') speed *= CLAN_SKILL.speed;
 
       if (d.heal && this.tick % 10 === 0) {
         for (const o of units) if (o.owner === u.owner && o !== u && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
