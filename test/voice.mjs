@@ -22,6 +22,7 @@ const MODE_BTN = { 'Vs AI': 'ai', Sandbox: 'sandbox', Online: 'online' };
 const pick = async (k, t) => { if (k === 'mode') { await page.click(`[data-mode=${MODE_BTN[t]}]`); await page.waitForTimeout(100); return; } await page.locator(`[data-dd=${k}] button:visible`).first().click(); await page.locator(`[data-dd=${k}] li:visible`, { hasText: t }).first().click(); await page.waitForTimeout(100); };
 check('voices + subtitles menus exist', await page.locator('[data-dd=voice]').count() > 0 && await page.locator('[data-dd=subs]').count() > 0);
 await pick('subs', 'On');
+await pick('sfx', /^\s*0%/); // gunfire also starts buffers: count voices only
 await pick('mode', 'Sandbox'); await page.click('#b-go'); await page.waitForTimeout(2500); // preload
 check('voice files loaded', voiceReqs.length >= 150 && voiceReqs.every(s => s === 200), `${voiceReqs.length} requests`);
 const setup = await page.evaluate(() => {

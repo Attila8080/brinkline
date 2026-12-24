@@ -4,9 +4,14 @@
 import { World, Command, Cmd, Ent, SimEvent } from '../src/sim';
 import { MapDef, mapFor } from '../src/map';
 import { AI } from '../src/ai';
-import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES } from '../src/data';
+import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES, CLAN_KEYS, clansFor } from '../src/data';
 import { validCommand } from '../src/lockstep';
-import { checkStart, SIDES as RELAY_SIDES } from '../server/room';
+import { checkStart, SIDES as RELAY_SIDES, CLANS as RELAY_CLANS } from '../server/room';
+import { quickStartCfg } from '../server/quick';
+import { emptyLobby, seatPeer, setSlotSide, buildMatch } from '../src/net';
+import { MODELS } from '../src/models-data';
+import { VOICE_LINES, SHARED } from '../src/voice-lines';
+import { existsSync } from 'fs';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const near = (a: number, b: number, e = 0.01) => Math.abs(a - b) <= e;
@@ -106,6 +111,20 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   ok(JSON.stringify(RELAY_SIDES) === JSON.stringify(SIDE_KEYS) && sideOf('drift') === 'drift', 'the relay and the game know the side');
   const r: any = checkStart({ players: [{ pid: 0, name: 'A', peer: 1, team: 0, color: 0, side: 'drift' }, { pid: 1, ai: 'normal', team: 1, color: 1, side: 'drift' }], delay: 4, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random' }, [1], 1);
   ok(r.cfg?.players.every((p: any) => p.side === 'drift'), 'and it survives the relay\'s start check');
+}
+
+// ---------- clans: a look and a voice, picked per seat ----------
+{
+  ok(JSON.stringify(RELAY_CLANS) === JSON.stringify(CLAN_KEYS), 'the relay and the game know the clans');
+  const cfg = (clan: unknown) => (checkStart({ players: [{ pid: 0, name: 'A', peer: 1, team: 0, color: 0, side: 'drift', clan }, { pid: 1, ai: 'normal', team: 1, color: 1, side: 'drift' }], delay: 4, mode: 'ffa' }, [1], 1) as any).cfg.players;
+  ok(cfg('elders')[0].clan === 'elders' && cfg('<b>')[0].clan === undefined && cfg('elders')[1].clan === undefined, 'a clan survives the start check, nonsense does not');
+  const l = emptyLobby({ id: 1, name: 'A' }); seatPeer(l, { id: 2, name: 'B' }); setSlotSide(l, 0, 'drift', 'shards'); setSlotSide(l, 1, 'us', 'elders');
+  const m = buildMatch(JSON.parse(JSON.stringify(l)), 7, 4).players; ok(m[0].clan === 'shards' && m[1].clan === undefined, 'the lobby carries it into the match, for the Drift only');
+  const q = quickStartCfg([{ id: 1, name: 'A', side: 'drift', clan: 'elders' }], true, ['us']); ok(q.players[0].clan === 'elders', 'so does Quick Match');
+  ok(clansFor(5, [undefined, 'veil', undefined]).join() === clansFor(5, [undefined, 'veil', undefined]).join() && clansFor(5, [undefined, 'veil'])[1] === 'veil' && new Set([0, 1, 2].map(s => clansFor(s, [undefined])[0])).size === 3, 'an AI gets one from the seed, the same on every screen');
+  const units = Object.values(SIDES.drift.trains).flat();
+  ok(units.every(k => UNITS[k].clan && ['elders', 'shards'].every(c => MODELS[c + '_' + k])), 'every unit has a model for every clan');
+  ok(units.every(k => Object.entries(VOICE_LINES[k]).every(([ev, t]) => t!.every((_, i) => (SHARED.includes(k) ? ['shared'] : CLAN_KEYS).every(c => existsSync(`audio/voice/${c}/${k}_${ev}_${i + 1}.m4a`))))), 'and a recording for every line');
 }
 
 // ---------- same match twice ----------

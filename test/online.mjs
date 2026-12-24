@@ -20,6 +20,9 @@ const host = await page('host', { viewport: { width: 1280, height: 720 }, device
 const phone = await page('phone', { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const pc = await page('pc', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 
+// the host plays the Drift as the Elders: everyone must see it in the lobby and load that clan's art for the match
+await host.addInitScript(() => { localStorage.setItem('brinkline.side', 'drift'); localStorage.setItem('brinkline.clan', 'elders'); });
+const clanArt = {}; for (const [n, p] of [['host', host], ['phone', phone], ['pc', pc]]) p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m) (clanArt[n] ||= new Set()).add(m[1]); });
 await host.goto(url);
 await host.click('#b-press'); await host.evaluate(() => document.querySelector('#b-online').click());
 await host.fill('#on-name', 'Attila');
@@ -49,10 +52,12 @@ await seats[3].click(); await sleep(200); await (await host.$$('#lb-seats .seat'
 await sleep(300);
 console.log('host seats', await host.$$eval('#lb-seats .seat', bs => bs.map(b => b.textContent)));
 console.log('phone seats', await phone.$$eval('#lb-seats .seat', bs => bs.map(b => b.textContent)));
+for (const [n, p] of [['host', host], ['phone', phone], ['pc', pc]]) { const t = await p.$$eval('#lobby .sidebtn', bs => bs.map(b => b.textContent)); if (!/Elders/.test(t[0])) errs.push(`${n} does not see the host's clan: ${t}`); console.log(n, 'sides', t.join(' | ')); }
 await host.screenshot({ path: '/tmp/o1-lobby-host.png' });
 await phone.screenshot({ path: '/tmp/o2-lobby-phone.png' });
 await host.click('#b-start');
 await sleep(800);
+for (const n of ['host', 'phone', 'pc']) if (!clanArt[n]?.has('elders')) errs.push(n + ' did not load the host\'s clan');
 const info = p => p.evaluate(() => { const g = window.__game(); return g && { me: g.me, tick: g.world.tick, players: g.world.players.map(p => p.name), map: g.world.map.name, desync: g.session.desync, hashes: [...g.session.myHashes.entries()].slice(-40) }; });
 console.log('host', JSON.stringify((await info(host))).slice(0, 200));
 // play a bit: each sends some orders
