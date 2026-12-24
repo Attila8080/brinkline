@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, DERRICK } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, DERRICK, SIDE_POWER } from './data';
 import { Assets } from './assets';
 import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
@@ -1795,8 +1795,8 @@ export function visionOf(g: Game) { let v = visions.get(g); if (!v) { v = new Vi
 
 // ---------- commander powers on the map ----------
 const AIR_LEN = STRIKE.airLen;
-function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number) {
-  const ang = Math.atan2(dy, dx), L = AIR_LEN / 2;
+function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number, len = AIR_LEN) {
+  const ang = Math.atan2(dy, dx), L = len / 2;
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   ctx.beginPath(); ctx.moveTo(-L, -r); ctx.lineTo(L, -r); ctx.arc(L, 0, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(-L, r); ctx.arc(-L, 0, r, Math.PI / 2, Math.PI * 1.5);
   ctx.restore();
@@ -1805,14 +1805,20 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
   ground(ctx);
   const pend = tick < z.start;
   const mine = z.owner === me;
-  if (z.kind === 'airstrike' || z.kind === 'barrage') {
-    if (!pend && z.kind === 'airstrike') return;
+  const warned = ['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(z.kind);
+  if (z.kind === 'stasis' && !pend) { // a shimmering teal field while the enemy is frozen
+    const left = (z.end - tick) / 20, f = Math.min(1, left / 1.5);
+    ctx.fillStyle = `rgba(95,240,220,${0.12 * f})`; ctx.strokeStyle = `rgba(95,240,220,${0.8 * f})`; ctx.lineWidth = 3; ctx.setLineDash([4, 8]); ctx.lineDashOffset = time * 40;
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; return;
+  }
+  if (warned) {
+    if (!pend && z.kind !== 'barrage' && z.kind !== 'rockets') return;
     const k = pend ? 1 - (z.start - tick) / (POWERS[z.kind].delay * 20) : 1; // warning fills up
     const pulse = 0.5 + 0.5 * Math.sin(time * 8);
     ctx.setLineDash([12, 9]); ctx.lineDashOffset = -time * 30; ctx.lineWidth = 3;
     ctx.strokeStyle = mine ? 'rgba(255,224,102,0.9)' : `rgba(255,90,60,${0.6 + pulse * 0.4})`;
     ctx.fillStyle = mine ? 'rgba(255,224,102,0.10)' : `rgba(255,80,50,${0.10 + k * 0.12})`;
-    if (z.kind === 'airstrike') strip(ctx, z.x, z.y, z.dx, z.dy, z.r); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
+    if (z.kind === 'airstrike' || z.kind === 'carpet') strip(ctx, z.x, z.y, z.dx, z.dy, z.r, z.kind === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
     ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     if (pend) { // countdown sweep
       ctx.strokeStyle = mine ? '#ffe066' : '#ff6a4a'; ctx.lineWidth = 5;
@@ -1820,8 +1826,8 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
     }
     return;
   }
-  if (z.kind === 'drop' && pend) {
-    const k = 1 - (z.start - tick) / (POWERS.drop.delay * 20);
+  if ((z.kind === 'drop' || z.kind === 'paradrop' || z.kind === 'wave' || z.kind === 'warp') && pend) {
+    const k = 1 - (z.start - tick) / (POWERS[z.kind].delay * 20);
     ctx.strokeStyle = 'rgba(255,224,102,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
     ctx.beginPath(); ctx.arc(z.x, z.y, 40 - k * 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     return;
@@ -1836,7 +1842,10 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
     ctx.strokeStyle = `rgba(125,255,176,${0.75 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([10, 10]); ctx.lineDashOffset = time * 20;
     ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(125,255,176,${(1 - p) * 0.5 * fade})`; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke();
-  } else if (z.kind === 'screen') {
+  } else if (z.kind === 'rally') {
+    ctx.strokeStyle = `rgba(255,200,80,${0.8 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([14, 8]); ctx.lineDashOffset = -time * 30;
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  } else if (z.kind === 'screen' || z.kind === 'ambush') {
     // a thick, slowly churning dust cloud (same palette as the haze)
     for (let i = 0; i < 7; i++) {
       const a = i * 0.9 + time * 0.15 * (i % 2 ? 1 : -1), rr = z.r * (i ? 0.55 : 0.2);
@@ -1862,12 +1871,12 @@ function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: numbe
   const d = POWERS[k];
   ctx.setLineDash([10, 7]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
   ctx.strokeStyle = ok ? '#ffe066' : 'rgba(255,255,255,0.6)'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.12)' : 'rgba(255,255,255,0.08)';
-  if (k === 'airstrike') {
-    const v = DIR8[dir];
-    strip(ctx, x, y, v[0], v[1], d.r); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-    for (let i = 0; i < STRIKE.airBombs; i++) { const t = i / (STRIKE.airBombs - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * AIR_LEN * t, y + v[1] * AIR_LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
+  if (k === 'airstrike' || k === 'carpet') {
+    const v = DIR8[dir], LEN = k === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN, nb = k === 'carpet' ? SIDE_POWER.carpetBombs : STRIKE.airBombs;
+    strip(ctx, x, y, v[0], v[1], d.r, LEN); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    for (let i = 0; i < nb; i++) { const t = i / (nb - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * LEN * t, y + v[1] * LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
     // arrow: the direction the jets fly
-    const ex = x - v[0] * (AIR_LEN / 2 + d.r + 10), ey = y - v[1] * (AIR_LEN / 2 + d.r + 10);
+    const ex = x - v[0] * (LEN / 2 + d.r + 10), ey = y - v[1] * (LEN / 2 + d.r + 10);
     ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ex - v[0] * 40, ey - v[1] * 40); ctx.lineTo(ex, ey);
     ctx.moveTo(ex - v[0] * 14 - v[1] * 10, ey - v[1] * 14 + v[0] * 10); ctx.lineTo(ex, ey); ctx.lineTo(ex - v[0] * 14 + v[1] * 10, ey - v[1] * 14 - v[0] * 10); ctx.stroke();
   } else {

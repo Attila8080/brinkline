@@ -5,7 +5,7 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, DERRICK, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
+import { UNITS, BLDS, TIERS, RULES, DERRICK, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, powersFor, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
@@ -350,9 +350,9 @@ export class Game {
           const d = POWERS[e.kind as PowerKind];
           if (e.owner === this.me) { sfx('power_' + e.kind); this.toast(`${d.name} called in`); }
           else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
-          else if (e.kind === 'airstrike' || e.kind === 'barrage') {
+          else if (['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(e.kind!)) {
             // everyone sees the warning; shout if it is coming down on my stuff
-            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : e.kind === 'carpet' ? 380 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }
           break;
         }
@@ -494,7 +494,7 @@ export class Game {
     if (this.targetMode && (ac.a === 'pick' || ac.a === 'command' || ac.a === 'tap')) {
       const tm = this.targetMode; this.targetMode = null; tm.run(ac.x, ac.y); this.onChange(); return;
     }
-    if (this.targetMode?.power === 'airstrike' && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
+    if ((this.targetMode?.power === 'airstrike' || this.targetMode?.power === 'carpet') && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
     switch (ac.a) {
       case 'turnAim': this.aimDir = (this.aimDir + ac.d + 8) % 8; break;
       case 'tap': {
@@ -802,7 +802,7 @@ export class Game {
   }
   powersRadial(): Radial {
     const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [] };
-    for (const k of POWER_KEYS) {
+    for (const k of powersFor(this.pl.side)) {
       const d = POWERS[k];
       r.items.push({ label: d.name, sub: `${d.cost}★`, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
         badge: () => this.pl.tier < d.tier ? `🔒 T${d.tier}` : '',

@@ -8,7 +8,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
@@ -332,9 +332,9 @@ function hud() {
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`);
   setText($('#r-pop'), `${Math.ceil(pl.pop - 0.01)}/${pl.popCap}`);
-  const readyN = POWER_KEYS.filter(k => g.powerReady(k)).length;
+  const readyN = powersFor(g.pl.side).filter(k => g.powerReady(k)).length;
   setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
-  $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
+  $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...powersFor(g.pl.side).map(k => POWERS[k].cost))}★`;
   const nt = TIERS[pl.tier + 1];
   const total = g.world.map.towers.length;
   setText($('#r-tier'), `${pl.tier}`);
@@ -382,7 +382,7 @@ function hud() {
 
   // target mode banner
   $('#target').classList.toggle('show', !!g.targetMode);
-  const turn = g.targetMode?.power === 'airstrike';
+  const turn = g.targetMode?.power === 'airstrike' || g.targetMode?.power === 'carpet';
   $('#target').classList.toggle('turn', turn);
   if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
 

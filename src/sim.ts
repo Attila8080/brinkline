@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, DERRICK, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, DERRICK, SIDE_POWER, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -37,6 +37,7 @@ export interface Ent {
   order: { t: 'idle' | 'move' | 'amove' | 'attack' | 'load' | 'build'; x: number; y: number; target: number }; // load: target = APC or bunker; build: APC builds a bunker at x, y
   path: { x: number; y: number }[]; repath: number; anchorX: number; anchorY: number;
   cd: number; kills: number; vet: number; abilCd: number; buffT: number; fx: number; fy: number; // facing
+  rallyT: number; // ticks left of China's Rally cry (faster, harder hitting)
   cargo: Ent[]; // APC passengers (off the map while inside)
   gar: number; // infantry: id of the bunker or trench it is inside (0 = none); its seat is in `slot`
   garHp: number; garArm: number; garSight: number; // what that shelter gives it: HP, armour and sight multipliers (FIELD)
@@ -208,7 +209,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, rallyT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
@@ -388,7 +389,7 @@ export class World {
       }
       case 'power': {
         const d = POWERS[c.kind];
-        if (!d || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
+        if (!d || (d.side && d.side !== pl.side) || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
         if (pl.tier < d.tier || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
         pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++;
         const dir = DIR8[((c.dir | 0) % 8 + 8) % 8];
@@ -633,6 +634,7 @@ export class World {
     let dmg = d.dmg * (1 + u.vet * this.rankBonus(u.owner));
     if (d.men && u.men < d.men) dmg = dmg * u.men / d.men; // fewer soldiers, fewer guns
     if (u.buffT > 0 && d.ability.kind === 'dmg') dmg *= 1.5;
+    if (u.rallyT > 0) dmg *= SIDE_POWER.rallyDmg;
     if (u.buffT > 0 && d.ability.kind === 'aimed') dmg *= d.ability.mul ?? SNIPER.aimedMul;
     if (t.type === 'unit') {
       const tc: Cls = UNITS[t.kind].cls;
@@ -1064,12 +1066,14 @@ export class World {
       if (u.cd > 0) u.cd--;
       if (u.abilCd > 0) u.abilCd--;
       if (u.buffT > 0) u.buffT--;
+      if (u.rallyT > 0) u.rallyT--;
       if (u.revealT > 0) u.revealT--;
       if (u.stunT > 0) { u.stunT--; continue; } // thrown out of a base: dazed
       let speed = d.speed / TICK_HZ * this.wx[d.cls];
       let range = d.range >= WEATHER_RULES.longRange ? d.range * this.wx.range : d.range; // storms cut long range
       if (this.night > 0) range *= 1 - (1 - DAYNIGHT.range) * this.night; // and night cuts every unit's range
       if (u.buffT > 0 && d.ability.kind === 'speed') speed *= 2;
+      if (u.rallyT > 0) speed *= SIDE_POWER.rallySpeed;
 
       if (d.heal && this.tick % 10 === 0) {
         for (const o of units) if (o.owner === u.owner && o !== u && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
@@ -1610,7 +1614,7 @@ export class World {
     const see = STRIKE.screenSeeIn + e.radius;
     if ((e.x - vx) * (e.x - vx) + (e.y - vy) * (e.y - vy) <= see * see) return false;
     for (const z of this.zones) {
-      if (z.kind !== 'screen' || this.tick < z.start || !this.isAlly(z.owner, e.owner)) continue;
+      if ((z.kind !== 'screen' && z.kind !== 'ambush') || this.tick < z.start || !this.isAlly(z.owner, e.owner)) continue;
       if ((e.x - z.x) * (e.x - z.x) + (e.y - z.y) * (e.y - z.y) <= z.r * z.r) return true;
     }
     return false;
@@ -1690,6 +1694,73 @@ export class World {
           }
           break;
         }
+        case 'paradrop': case 'wave': case 'warp': // reinforcements, as many as there is room for
+          if (z.n === 0) {
+            z.n = 1; const pl = this.players[z.owner], list = SIDE_POWER.units[z.kind] || [];
+            list.forEach((k, i) => {
+              if (!UNITS[k] || pl.pop + UNITS[k].pop > pl.popCap) return;
+              const a = (i / list.length) * 6.283, u = this.spawnUnit(k, z.owner, z.x + Math.cos(a) * 34, z.y + Math.sin(a) * 34); pl.pop += UNITS[k].pop; u.order = { t: 'idle', x: u.x, y: u.y, target: 0 };
+            });
+            this.events.push({ t: 'strike', owner: z.owner, x: z.x, y: z.y, x2: 40, kind: 'drop' });
+          }
+          break;
+        case 'emp': case 'stasis': // shut enemy machines down / freeze enemy ground units
+          if (z.n === 0) {
+            z.n = 1;
+            for (const e of this.ents.values()) {
+              if (e.type !== 'unit' || !this.isEnemy(z.owner, e.owner) || e.hp <= 0) continue;
+              const c = UNITS[e.kind].cls; if (z.kind === 'emp' ? c === 'inf' : c === 'air') continue;
+              const rr = z.r + e.radius; if (dist2(e, z) <= rr * rr) e.stunT = Math.max(e.stunT, sec(z.kind === 'emp' ? SIDE_POWER.empStun : SIDE_POWER.stasisStun));
+            }
+            this.events.push({ t: 'strike', owner: z.owner, x: z.x, y: z.y, x2: z.r, kind: z.kind });
+          }
+          break;
+        case 'cruise':
+          if (z.n === 0) { z.n = 1; this.powerSplash(z.owner, z.x, z.y, z.r, SIDE_POWER.cruiseDmg); }
+          break;
+        case 'carpet':
+          if ((t - z.start) % 3 === 0 && z.n < SIDE_POWER.carpetBombs) {
+            const k = z.n / (SIDE_POWER.carpetBombs - 1) - 0.5;
+            this.powerSplash(z.owner, z.x + z.dx * SIDE_POWER.carpetLen * k, z.y + z.dy * SIDE_POWER.carpetLen * k, z.r, SIDE_POWER.carpetDmg);
+            z.n++;
+          }
+          break;
+        case 'rockets': {
+          const every = Math.max(1, Math.floor((z.end - z.start) / SIDE_POWER.rocketShells));
+          if ((t - z.start) % every === 0 && z.n < SIDE_POWER.rocketShells) {
+            let px = 0, py = 0;
+            for (let k = 0; k < 8; k++) { px = (this.rng.next() * 2 - 1) * z.r; py = (this.rng.next() * 2 - 1) * z.r; if (px * px + py * py <= z.r * z.r) break; }
+            this.powerSplash(z.owner, z.x + px, z.y + py, SIDE_POWER.rocketR, SIDE_POWER.rocketDmg);
+            z.n++;
+          }
+          break;
+        }
+        case 'rally':
+          if ((t - z.start) % 10 === 0) for (const e of this.ents.values()) {
+            if (e.type !== 'unit' || e.owner !== z.owner || e.hp <= 0) continue;
+            const rr = z.r + e.radius; if (dist2(e, z) <= rr * rr) e.rallyT = Math.max(e.rallyT, 12);
+          }
+          break;
+        case 'surge':
+          if (z.n === 0) {
+            z.n = 1;
+            for (const e of this.ents.values()) {
+              if (e.type !== 'unit' || e.owner !== z.owner || e.hp <= 0) continue;
+              const rr = z.r + e.radius; if (dist2(e, z) > rr * rr) continue;
+              e.sh = UNITS[e.kind].shield || 0; e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * SIDE_POWER.surgeHeal);
+              this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y });
+            }
+          }
+          break;
+        case 'minefield':
+          if (z.n === 0) {
+            z.n = 1;
+            for (let i = 0; i < SIDE_POWER.mines; i++) {
+              const a = (i / SIDE_POWER.mines) * 6.283 + 0.4, r = i ? z.r * 0.65 : 0;
+              this.traps.push({ id: this.trapId++, owner: z.owner, x: z.x + Math.cos(a) * r, y: z.y + Math.sin(a) * r, mast: 0, spot: 0 });
+            }
+          }
+          break;
         case 'promote':
           if (z.n === 0) {
             z.n = 1;
@@ -1713,7 +1784,8 @@ export class World {
         }
       }
     }
-    this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || ((z.kind === 'drop' || z.kind === 'promote') && z.n === 0));
+    const once: string[] = ['drop', 'promote', 'paradrop', 'wave', 'warp', 'emp', 'stasis', 'cruise', 'surge', 'minefield'];
+    this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || (z.kind === 'carpet' && z.n < SIDE_POWER.carpetBombs) || (z.kind === 'rockets' && z.n < SIDE_POWER.rocketShells) || (once.includes(z.kind) && z.n === 0));
   }
 
   // checksum for desync detection in lockstep
@@ -1722,7 +1794,7 @@ export class World {
     const mix = (v: number) => { h ^= Math.floor(v * 16) | 0; h = Math.imul(h, 16777619) >>> 0; };
     mix(this.tick);
     for (const e of this.ents.values()) {
-      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig); mix(e.sh);
+      mix(e.id); mix(e.owner); mix(e.x); mix(e.y); mix(e.hp); mix(e.sellT); mix(e.vet); mix(e.lvl); mix(e.upProg); mix(e.stunT); mix(e.breachEnd); mix(e.laser); mix(e.gen); mix(e.upGen); mix(e.dcd); mix(e.stillT); mix(e.revealT); mix(e.gar); mix(e.men); mix(e.moveT); mix(e.rig); mix(e.sh); mix(e.rallyT);
       for (const p of e.cargo) { mix(p.id); mix(p.hp); mix(p.sh); }
     }
     for (const p of this.players) { mix(p.supply); mix(p.power); mix(p.cp); mix(p.pts); }

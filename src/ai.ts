@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, DERRICK } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, DERRICK, SIDE_POWER, powersFor } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -230,7 +230,9 @@ export class AI {
   // commander powers: one per think at most, only what this level knows, only where it can see
   powers(w: World, out: Command[], army: Ent[], enemies: Ent[], hq: Ent) {
     const pl = w.players[this.me];
-    const know = this.prof.powers;
+    // the shared powers its level knows, plus its side's own three (Easy only the Tier 1 one; Recruit none)
+    const own = powersFor(pl.side).filter(k => POWERS[k].side && (this.level === 'normal' || this.level === 'hard' || (this.level === 'easy' && POWERS[k].tier === 1)));
+    const know = [...this.prof.powers, ...own];
     if (!know.length) return;
     const ready = (k: PowerKind) => know.includes(k) && pl.tier >= POWERS[k].tier && pl.cp >= POWERS[k].cost && (pl.pready[k] || 0) <= w.tick;
     const cast = (k: PowerKind, x: number, y: number, dir = 0) => { if (!w.canAim(this.me, k, x, y)) return false; out.push({ t: 'power', kind: k, x, y, dir }); return true; };
@@ -248,10 +250,31 @@ export class AI {
       for (const u of can) { let n = 0; for (const o of can) if (dd(o, u) < POWERS.promote.r * POWERS.promote.r) n += UNITS[o.kind].pop; if (n > pn) { pn = n; pb = u; } }
       if (pb && pn >= 10 && cast('promote', pb.x, pb.y)) return;
     }
+    // 1c. side powers that help its own army: reinforcements into a fight, Rally cry, Shield surge
+    for (const k of ['paradrop', 'wave', 'warp'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
+    if (ready('rally') && fighting.length >= 4) { const c = centre(fighting); if (cast('rally', c.x, c.y)) return; }
+    if (ready('surge') && fighting.filter(u => (UNITS[u.kind].shield || 0) > 0 && u.sh < (UNITS[u.kind].shield || 0) * 0.4).length >= 3) { const c = centre(fighting); if (cast('surge', c.x, c.y)) return; }
+    if (ready('ambush') && this.attacking && !fighting.length && army.length >= 5) { const c = centre(army); if (cast('ambush', c.x, c.y)) return; }
     // 2. bomb the biggest enemy group it can see
     const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
     let best: Ent | null = null, bestN = 0;
     for (const e of ground) { let n = 0; for (const o of ground) if (dd(o, e) < 130 * 130) n += UNITS[o.kind].pop; if (n > bestN) { bestN = n; best = e; } }
+    const clear = (r: number) => best && !army.some(u => dd(u, best!) < (r + 60) ** 2);
+    if (ready('emp')) { // the biggest group of enemy machines
+      const mach = enemies.filter(e => UNITS[e.kind].cls !== 'inf'); let mb: Ent | null = null, mn = 0;
+      for (const e of mach) { let n = 0; for (const o of mach) if (dd(o, e) < POWERS.emp.r * POWERS.emp.r) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
+      if (mb && mn >= 8 && cast('emp', mb.x, mb.y)) return;
+    }
+    if (best && bestN >= 8 && ready('stasis') && fighting.length >= 3) { if (cast('stasis', best.x, best.y)) return; }
+    if (best && bestN >= 8 && ready('cruise') && clear(POWERS.cruise.r)) { if (cast('cruise', best.x, best.y)) return; }
+    if (best && bestN >= 7 && ready('rockets') && clear(POWERS.rockets.r)) { if (cast('rockets', best.x, best.y)) return; }
+    if (best && bestN >= 7 && ready('carpet')) {
+      for (let d = 0; d < 4; d++) { const v = DIR8[d]; if (!army.some(u => { const rx = u.x - best!.x, ry = u.y - best!.y, t = rx * v[0] + ry * v[1], q = -rx * v[1] + ry * v[0]; return Math.abs(t) < SIDE_POWER.carpetLen / 2 + 40 && Math.abs(q) < POWERS.carpet.r + 20; }) && cast('carpet', best.x, best.y, d)) return; }
+    }
+    if (ready('minefield') && !fighting.length && pl.cp >= 12) { // mines on the way in from the nearest enemy
+      const foe = w.players.filter(q => q.alive && w.isEnemy(this.me, q.id)).map(q => w.get(q.hq)).filter((e): e is Ent => !!e).sort((a, b) => dd(a, hq) - dd(b, hq))[0];
+      if (foe) { const L = Math.sqrt(dd(foe, hq)) || 1, k = Math.min(0.4, 520 / L); if (cast('minefield', hq.x + (foe.x - hq.x) * k, hq.y + (foe.y - hq.y) * k)) return; }
+    }
     if (best && bestN >= 8 && ready('barrage') && !army.some(u => dd(u, best!) < (POWERS.barrage.r + 60) ** 2)) { if (cast('barrage', best.x, best.y)) return; }
     if (best && bestN >= 6 && ready('airstrike')) {
       let bd = 0, bh = -1;
