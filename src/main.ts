@@ -151,7 +151,7 @@ const mapKey = (n: number, set: MapSet) => 'brinkline.map' + n + (set === 'elev'
 const soloMaps: Record<string, string> = {};
 for (const n of [2, 3, 4]) for (const set of ['flat', 'elev'] as MapSet[]) soloMaps[mapKey(n, set)] = recall(mapKey(n, set), 'random-' + set, ['random-' + set, ...mapsFor(n, set).map(m => m.id)]);
 const soloMapFor = (n: number) => soloMaps[mapKey(n, soloSet)] || 'random-' + soloSet;
-const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky' };
+const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky', wasteland: 'wasteland' };
 const curN = () => (soloMode === 'sandbox' ? 2 : +soloPlayers);
 registerDropdown('players', { get: () => soloPlayers, set: v => { soloPlayers = v; store('brinkline.players', v); refreshDropdowns(); startLabels(); },
   opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'you and two AI'], ['4', '4 players', 'you and three AI']] });
