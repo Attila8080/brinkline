@@ -176,7 +176,7 @@ export function modelShadow(key: string, ang: number, sx: number, sy: number, tu
   const sun = sx + ',' + sy; if (sun !== shadeSun || shades.size > 1500) { shadeSun = sun; shades.clear(); }
   const d = dirOf(ang), t = m.tur && tur !== undefined ? dirOf(tur) : -1, k = key + d + '|' + t + '|' + scale;
   let p = shades.get(k); if (p) return p;
-  p = new Path2D(); const S = m.S * scale, L = S * ELEV_COS;
+  p = new Path2D(); const S = m.S * scale, L = S * ELEV_COS * (m.inf || key === 'mast' ? 1 : 2.1); // low, wide things get a longer shadow than life, or it would hide under their own skirts
   const put = (solids: number[][], a: number, ox: number, oy: number) => {
     const c = Math.cos(a), s = Math.sin(a);
     for (const q of solids) {
