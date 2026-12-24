@@ -79,6 +79,10 @@ body.tv #voice-sub{font-size:20px}body.tv #netbar{font-size:18px}
 body.tv #scorebar{width:min(460px,40vw)}body.tv #scorebar .sbt{font-size:14px}body.tv #sb-nums{font-size:17px}body.tv #sb-bar{height:14px}
 body.tv .ri{width:116px;height:74px;border-radius:14px}body.tv .ri .l{font-size:17px}body.tv .ri .s{font-size:14px}body.tv .ri .bd{font-size:13px}
 body.tv .rc{width:150px;padding:14px}body.tv .rc b{font-size:17px}body.tv .rc small{font-size:13px}
+/* Settings > Interface size (phones start at Large): bigger top bar, messages and info text */
+body[data-ui=large] #top{zoom:1.15}body[data-ui=xl] #top{zoom:1.35}
+body[data-ui=large] #toasts,body[data-ui=large] #info,body[data-ui=large] #target,body[data-ui=large] #voice-sub,body[data-ui=large] #scorebar,body[data-ui=large] #netbar{zoom:1.2}
+body[data-ui=xl] #toasts,body[data-ui=xl] #info,body[data-ui=xl] #target,body[data-ui=xl] #voice-sub,body[data-ui=xl] #scorebar,body[data-ui=xl] #netbar{zoom:1.4}
 #tright{position:absolute;right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));grid-template-columns:repeat(3,58px);gap:6px}
 #tleft{position:absolute;left:calc(8px + var(--sal));bottom:calc(var(--mh,92px) + 16px + var(--sab));grid-template-columns:repeat(2,58px);gap:6px}
 .tb{height:48px;border-radius:10px;background:rgba(20,26,18,.82);border:1px solid var(--line);font-size:13px;font-weight:700;line-height:1.05;touch-action:none;padding:0 2px}
@@ -395,6 +399,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <div class="tabp" data-tab="display">
       <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
       <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
+      <div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div>
     </div>
     <div class="tabp" data-tab="effects">
       <div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div>
@@ -605,7 +610,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <h3>Visual</h3>
     <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
     <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div><div class="row"><label>Blood</label><div class="dd" data-dd="blood"></div></div><div class="row"><label>Screen shake</label><div class="dd" data-dd="fxshake"></div></div><div class="row"><label>Battle effects</label><div class="dd" data-dd="fxq"></div></div>
+    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div><div class="row"><label>Blood</label><div class="dd" data-dd="blood"></div></div><div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div><div class="row"><label>Screen shake</label><div class="dd" data-dd="fxshake"></div></div><div class="row"><label>Battle effects</label><div class="dd" data-dd="fxq"></div></div>
     <div class="row"><label>Game speed</label><span class="ro" id="pause-speed">Normal</span></div>
   </div>
   <div class="grp">

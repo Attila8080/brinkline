@@ -4,8 +4,6 @@
 //   xmix     equal-cost mixed armies at each stage of a match
 //   xstrat   full 1v1 matches: five plans of a against five plans of b, seats swapped every game
 //   xai      full 1v1 matches with the game's own computer player on both sides, per level
-//   xround   every side against every other (each alien clan counts as a side of its own), all plans, on every processor core: one table for a rebalancing round
-//            (--n games per plan pairing, default 2 = 50 games per pair of sides; --only ashen = just the pairs with that side; --teams us,china,veil = only these)
 // Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
 //           --clan elders, --clanb veil (the Drift's native skill for a and for b; left out: none)
 //           --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
@@ -13,9 +11,7 @@ import { StratAI, STRATS, Strat } from './balance-sim';
 import { World, Cmd } from '../src/sim';
 import { mapFor, MapDef } from '../src/map';
 import { AI, AI_PROFILES, AiLevel } from '../src/ai';
-import { UNITS, RULES, sec, Side, SIDES, sideOf, clanOf, Clan, CLANS } from '../src/data';
-import { fork } from 'child_process';
-import { cpus } from 'os';
+import { UNITS, RULES, sec, Side, SIDES, sideOf, clanOf, Clan } from '../src/data';
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
@@ -63,7 +59,7 @@ const PLANS: Record<Side, Record<string, Strat>> = {
   china: {
     rush: { ...STRATS.rush, builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { runner: 1 } },
     infantry: { ...STRATS.infantry, mix: { guard: 1, lance: 1 } },
-    armour: { ...STRATS.armour, builds: ['pad', 'barracks', 'pad', 'garage', 'pad', 'garage', 'turret'], mix: { mantis: 4, runner: 1, lance: 1 } }, // Barracks first: its Garage has no fighting vehicle before Tier 2
+    armour: { ...STRATS.armour, mix: { mantis: 4, runner: 1, lance: 1 } },
     air: { ...STRATS.air, mix: { hornet: 4, guard: 1 } },
     combined: { ...STRATS.marks, name: 'Combined', mix: { guard: 2, lance: 1, mortar: 1, mantis: 3, porcupine: 1 } },
   },
@@ -142,58 +138,5 @@ if (MODE === 'xai') {
       won += w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0; mins += w.tick / sec(60);
     }
     console.log(`${lv.padEnd(8)} ${NA} wins ${won}/${N}, ${(mins / N).toFixed(1)} min a game; trained: ${made.map((m, i) => (i ? NB + ' ' : NA + ' ') + Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / N).toFixed(1)}`).join(', ')).join('; ')}`);
-  }
-}
-
-// One round: the same seeds and maps every time, so two patches can be compared game by game.
-type Team = Exclude<Side, 'drift'> | Clan; // the clans play as sides of their own
-const TEAMS: Team[] = ['us', 'china', 'ashen', 'android', 'elders', 'shards', 'veil'];
-const clanIn = (t: Team) => (t in CLANS ? t as Clan : undefined), sideIn = (t: Team): Side => (clanIn(t) ? 'drift' : t as Side);
-interface Job { a: Team; b: Team; pa: string; pb: string; i: number }
-interface Done { job: Job; score: number; min: number; made: Record<string, number>[]; lost: Record<string, number>[]; tier: number[] }
-function play(j: Job): Done {
-  const seat = j.i % 2, seed = 3000 + j.i * 53, sides: Side[] = [sideIn(j.b), sideIn(j.b)], clans = [clanIn(j.b), clanIn(j.b)]; sides[seat] = sideIn(j.a); clans[seat] = clanIn(j.a);
-  const made: Record<string, number>[] = [{}, {}], lost: Record<string, number>[] = [{}, {}], row = (o: number) => (o === seat ? 0 : 1);
-  const w = match(x => {
-    const spawn = x.spawnUnit.bind(x), gone = (x as any).removeEnt.bind(x);
-    x.spawnUnit = (k, o, px, py) => { const m = made[row(o)]; m[k] = (m[k] || 0) + 1; return spawn(k, o, px, py); };
-    (x as any).removeEnt = (e: any, died: boolean) => { if (died && e.type === 'unit') { const m = lost[row(e.owner)]; m[e.kind] = (m[e.kind] || 0) + 1; } return gone(e, died); };
-    return [0, 1].map(p => new StratAI(p, p === seat ? PLANS[sideIn(j.a)][j.pa] : PLANS[sideIn(j.b)][j.pb], seed + p));
-  }, seed, j.i, sides, clans);
-  return { job: j, score: w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0, min: w.tick / sec(60), made, lost, tier: [w.players[seat].tier, w.players[1 - seat].tier] };
-}
-if (MODE === 'xround' && process.send) {
-  process.on('message', (j: Job) => process.send!(play(j)));
-  process.send('ready');
-} else if (MODE === 'xround') {
-  const G = +opt('n', '2'), only = opt('only', ''), keys = TEAMS.filter(t => opt('teams', TEAMS.join()).split(',').includes(t)), jobs: Job[] = [];
-  let c = 0;
-  for (let x = 0; x < keys.length; x++) for (let y = x + 1; y < keys.length; y++) {
-    if (only && keys[x] !== only && keys[y] !== only) continue;
-    for (const pa of Object.keys(PLANS[sideIn(keys[x])])) for (const pb of Object.keys(PLANS[sideIn(keys[y])])) {
-      if (pa === 'dogs' || pb === 'dogs') continue; // a dogs-only army is no real plan: it cannot hurt vehicles or buildings
-      for (let g = 0; g < G; g++) jobs.push({ a: keys[x], b: keys[y], pa, pb, i: g + c % 6 });
-      c++;
-    }
-  }
-  const all: Done[] = []; let next = 0, open = 0;
-  const report = () => {
-    const pct = (r: number[]) => (r.length ? (r.reduce((a, b) => a + b, 0) / r.length * 100).toFixed(0) + '%' : '-');
-    const res = (f: (s: Team, o: Team, plan: string) => boolean) => all.flatMap(d => [...(f(d.job.a, d.job.b, d.job.pa) ? [d.score] : []), ...(f(d.job.b, d.job.a, d.job.pb) ? [1 - d.score] : [])]);
-    console.log(`\n${all.length} games, ${(all.reduce((a, d) => a + d.min, 0) / all.length).toFixed(1)} min a game. Row side's wins:\n` + ''.padEnd(10) + keys.map(k => k.padStart(9)).join('') + '      all');
-    for (const s of keys) console.log(s.padEnd(10) + keys.map(o => (o === s ? '-' : pct(res((a, b) => a === s && b === o))).padStart(9)).join('') + pct(res(a => a === s)).padStart(9));
-    console.log('\nEach plan of a side against everything the others do:');
-    for (const s of keys) console.log(s.padEnd(10) + Object.keys(PLANS[sideIn(s)]).filter(p => p !== 'dogs').map(p => `${p} ${pct(res((a, _, q) => a === s && q === p))}`.padStart(16)).join(''));
-    console.log('\nTrained a game (share lost):');
-    for (const s of keys) {
-      const m: Record<string, number> = {}, l: Record<string, number> = {}; let n = 0;
-      for (const d of all) for (const [i, k] of [d.job.a, d.job.b].entries()) if (k === s) { n++; for (const u in d.made[i]) m[u] = (m[u] || 0) + d.made[i][u]; for (const u in d.lost[i]) l[u] = (l[u] || 0) + d.lost[i][u]; }
-      console.log(s.padEnd(10) + Object.keys(m).sort((a, b) => m[b] - m[a]).map(u => `${u} ${(m[u] / n).toFixed(1)} (${((l[u] || 0) / m[u] * 100).toFixed(0)}%)`).join(', '));
-    }
-  };
-  for (let k = 0; k < Math.min(cpus().length, jobs.length); k++) {
-    const kid = fork(process.argv[1], argv, { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }); open++;
-    kid.on('message', (m: Done | 'ready') => { if (m !== 'ready') all.push(m); if (next < jobs.length) kid.send(jobs[next++]); else kid.disconnect(); });
-    kid.on('exit', code => { if (code) { console.error('a worker stopped: ' + code); process.exitCode = 1; } if (!--open) report(); });
   }
 }

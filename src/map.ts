@@ -1,14 +1,18 @@
 // Map layouts and grid pathfinding.
-// Nine maps: three each for 2, 3 and 4 players, one of each in the desert, grassland and rocky biomes.
+// Core pack: nine maps, three each for 2, 3 and 4 players, one of each in the desert, grassland and rocky biomes.
+// Elevated pack (maps-elev.ts): nine with high ground. Frontier pack (maps-large.ts): twelve Large maps, also in the wasteland.
 // "Fault Line": 1v1, point-mirrored so both starts are equal.
 // "Crossroads": 4 players, mirrored on both axes so all four corners are equal.
 // The other seven are baked in maps-data.ts (2p point-mirrored, 3p turned in thirds on a round arena, 4p mirrored or pinwheel).
 import { PACK } from './maps-data';
 import { ELEV_PACK } from './maps-elev';
+import { LARGE_PACK } from './maps-large';
 
 export const CELL = 50;
 
-export type Biome = 'desert' | 'grassland' | 'rocky';
+export type Biome = 'desert' | 'grassland' | 'rocky' | 'wasteland';
+export type MapSize = 'std' | 'large';
+export type MapPack = 'core' | 'elevated' | 'frontier'; // for grouping maps into packs later
 export type ObstacleKind = 'rock' | 'trees' | 'water';
 export type BarrierLook = 'rock' | 'chasm' | 'peak'; // how a rock obstacle is drawn (barriers.ts); left out = chosen there
 export interface MapDef {
@@ -21,6 +25,8 @@ export interface MapDef {
   rocks: { x: number; y: number; w: number; h: number; kind?: ObstacleKind; look?: BarrierLook }[]; // rectangles in px; blocked for ground units, air flies over
   blobs?: { x: number; y: number; r: number; kind?: ObstacleKind; look?: BarrierLook }[]; // round obstacles
   arena?: { cx: number; cy: number; r: number; kind: string }; // round playable area; outside it is blocked
+  size?: MapSize; pack?: MapPack; // left out = Standard size, Core or Elevated pack
+  derricks?: { x: number; y: number }[]; // Large maps: neutral derricks to take over
   elev?: string; // Elevated maps only: height grid, one char per cell (maps-elev.ts); these maps are played in iso view
 }
 
@@ -87,21 +93,23 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   return m;
 }
 
-// Two sets: Flat (the first 9, either view) and Elevated (9 with high ground, iso view only)
-export type MapSet = 'flat' | 'elev';
-export interface MapInfo { id: string; name: string; biome: Biome; players: number; elev: boolean }
+// Three sets: Flat (the first 9, either view), Elevated (9 with high ground, iso view only) and Large (the 12 Frontier maps)
+export type MapSet = 'flat' | 'elev' | 'large';
+export interface MapInfo { id: string; name: string; biome: Biome; players: number; elev: boolean; size: MapSize; pack: MapPack }
 export const MAPS: MapInfo[] = [
-  { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2, elev: false },
-  { id: 'crossroads', name: 'Crossroads', biome: 'desert', players: 4, elev: false },
-  ...PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: false })),
-  ...ELEV_PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: true })),
+  { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2, elev: false, size: 'std', pack: 'core' },
+  { id: 'crossroads', name: 'Crossroads', biome: 'desert', players: 4, elev: false, size: 'std', pack: 'core' },
+  ...PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: false, size: 'std' as MapSize, pack: 'core' as MapPack })),
+  ...ELEV_PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: true, size: 'std' as MapSize, pack: 'elevated' as MapPack })),
+  ...LARGE_PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: false, size: 'large' as MapSize, pack: 'frontier' as MapPack })),
 ];
 // maps for a player count; set = one set only, leave it out for both
-export const mapsFor = (players: number, set?: MapSet) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)) && (!set || m.elev === (set === 'elev')));
-// map choices besides a map id: 'random' = any map of both sets (Quick Match), 'random-flat' / 'random-elev' = one set
-export const RANDOM_OF: Record<string, MapSet | undefined> = { random: undefined, 'random-flat': 'flat', 'random-elev': 'elev' };
+export const setOf = (m: MapInfo): MapSet => (m.elev ? 'elev' : m.size === 'large' ? 'large' : 'flat');
+export const mapsFor = (players: number, set?: MapSet) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)) && (!set || setOf(m) === set));
+// map choices besides a map id: 'random' = any map of every set (Quick Match), 'random-flat' / 'random-elev' / 'random-large' = one set
+export const RANDOM_OF: Record<string, MapSet | undefined> = { random: undefined, 'random-flat': 'flat', 'random-elev': 'elev', 'random-large': 'large' };
 export const isRandom = (id: unknown) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(RANDOM_OF, id);
-export const setOfChoice = (id: unknown): MapSet => (id === 'random-elev' || MAPS.some(m => m.id === id && m.elev) ? 'elev' : 'flat');
+export const setOfChoice = (id: unknown): MapSet => { const m = MAPS.find(x => x.id === id); return m ? setOf(m) : id === 'random-elev' ? 'elev' : id === 'random-large' ? 'large' : 'flat'; };
 export const isElevated = (id: unknown) => MAPS.some(m => m.id === id && m.elev);
 // a map id that fits this player count; a random choice rolls a seeded pick; anything unknown falls back to the first flat map
 export function pickMap(id: unknown, players: number, seed = 0): string {
@@ -114,11 +122,11 @@ export function mapFor(players: number, mode: 'ffa' | '2v2', id?: string): MapDe
   const want = pickMap(id, players);
   if (want === 'fault-line') return makeMap();
   if (want === 'crossroads') return makeCrossMap(startOrder(mode));
-  const src = PACK.find(m => m.id === want) || ELEV_PACK.find(m => m.id === want)!;
+  const src = PACK.find(m => m.id === want) || ELEV_PACK.find(m => m.id === want) || LARGE_PACK.find(m => m.id === want)!;
   const m: MapDef = JSON.parse(JSON.stringify(src));
   if (m.starts.length === 4) {
     // Four Fields, Tableland and Terrace Fields use the Crossroads corner order; The Quarry and The Spires are pinwheels listed round the ring (left, top, right, bottom)
-    const order = m.id === 'the-quarry' || m.id === 'the-spires' ? (mode === '2v2' ? [0, 1, 2, 3] : [0, 2, 1, 3]) : startOrder(mode);
+    const order = m.id === 'the-quarry' || m.id === 'the-spires' || m.pack === 'frontier' ? (mode === '2v2' ? [0, 1, 2, 3] : [0, 2, 1, 3]) : startOrder(mode);
     m.starts = order.map(i => src.starts[i]);
   }
   return m;

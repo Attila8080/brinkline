@@ -8,5 +8,6 @@ cliff faces are made by `tools/procterrain.py`. Named `<biome>-<layer>.jpg`:
 - `rocktop`: the flat tops of rock plateaus (the game draws the shadows)
 - `cliff`: the walls of rocks and high ground, repeated sideways
 
+The wasteland set is recoloured from the rocky set by `tools/wasteland-terrain.py` (ash tone, scorch, cracks, rust; seamless).
 A biome with no `ground` file keeps the code-drawn look. How big one repeat is on the map: `TILE` in `src/terrain.ts`.
 Source images are 2048 px, made seamless (half-offset cross-fade), contrast softened a little, saved as JPEG.

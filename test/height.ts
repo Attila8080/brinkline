@@ -37,13 +37,15 @@ ok(scr >= 0 && G.blocked[scr] === 1 && G.blockedInf[scr] === 0, 'scramble cells:
 const mg = new Grid(m), sx = (scr % mg.cols) * 50 + 25, sy = Math.floor(scr / mg.cols) * 50 + 25;
 ok(mg.isBlockedAt(sx, sy) && !mg.isBlockedAt(sx, sy, true), 'isBlockedAt tells infantry from vehicles');
 // sets and random picks
-ok(MAPS.filter(x => x.elev).length === 9 && MAPS.filter(x => !x.elev).length === 9, '9 flat + 9 elevated maps');
+ok(MAPS.filter(x => x.elev).length === 9 && MAPS.filter(x => !x.elev && x.size === 'std').length === 9 && MAPS.filter(x => x.size === 'large').length === 12, '9 flat + 9 elevated + 12 large maps');
 for (const n of [2, 3, 4]) {
   const seen = new Set<string>(), seenF = new Set<string>(), seenA = new Set<string>();
-  for (let s = 0; s < 30; s++) { seen.add(pickMap('random-elev', n, s)); seenF.add(pickMap('random-flat', n, s)); seenA.add(pickMap('random', n, s)); }
+  const seenL = new Set<string>();
+  for (let s = 0; s < 60; s++) { seen.add(pickMap('random-elev', n, s)); seenF.add(pickMap('random-flat', n, s)); seenA.add(pickMap('random', n, s)); seenL.add(pickMap('random-large', n, s)); }
   ok([...seen].every(id => MAPS.find(x => x.id === id)!.elev) && seen.size === 3, `${n}p: Random (Elevated) picks only the 3 elevated maps`);
-  ok([...seenF].every(id => !MAPS.find(x => x.id === id)!.elev) && seenF.size === 3, `${n}p: Random (Flat) picks only the 3 flat maps`);
-  ok(seenA.size === 6, `${n}p: Quick Match random picks from all 6`);
+  ok([...seenF].every(id => !MAPS.find(x => x.id === id)!.elev && MAPS.find(x => x.id === id)!.size === 'std') && seenF.size === 3, `${n}p: Random (Flat) picks only the 3 flat maps`);
+  ok([...seenL].every(id => MAPS.find(x => x.id === id)!.size === 'large') && seenL.size === 4, `${n}p: Random (Large) picks only the 4 large maps`);
+  ok(seenA.size === 10, `${n}p: Quick Match random picks from all 10`);
 }
 // lockstep: the same match on an Elevated map plays out the same on every screen
 const run = () => { const g = new Game({ players: [0, 1, 2, 3].map(i => ({ name: 'P' + i, ai: 'normal' as const })), teams: [0, 1, 2, 3], me: 0, seed: 77, mode: 'ffa', label: 'test', map: 'the-spires' });

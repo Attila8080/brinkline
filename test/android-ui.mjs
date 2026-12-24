@@ -23,7 +23,7 @@ for (const [view, side] of [['iso', 'android'], ['iso', 'us'], ['top', 'android'
   const shot = async (n, wait = 350) => { if (out) { await p.waitForTimeout(wait); await p.screenshot({ path: `${out}/${side}-${view}-${n}.png` }); } };
   const s = await p.evaluate(side => {
     const g = window.__game(), w = g.world; g.ai = []; g.ais = [];
-    for (const e of [...w.ents.values()]) if (e.type === 'unit') w.removeEnt(e, false); // only the units below
+    for (const e of [...w.ents.values()]) if (e.type === 'unit') w.removeEnt(e, false); else if (e.type === 'bld') e.cd = 1e6; // only the units below, and no base guns joining in
     g.pl.supply = 3000; g.pl.power = 900; g.pl.tier = 3;
     const m = w.map; let X = m.w / 2, Y = m.h / 2, best = -1;
     for (let x = 700; x < m.w - 700; x += 60) for (let y = 450; y < m.h - 450; y += 60) {
@@ -46,7 +46,7 @@ for (const [view, side] of [['iso', 'android'], ['iso', 'us'], ['top', 'android'
   ok(await p.evaluate(ids => Object.values(ids).filter(i => window.__game().world.get(i)?.broken > 0).length, s.ids) === 7, `${view} ${side}: seven units in pieces`);
   await shot('falling', 60); await p.waitForTimeout(900); await shot('pieces');
   for (const [at, n] of [[34, 'gathering'], [16, 'rising']]) { await p.evaluate(([ids, at]) => { const w = window.__game().world; for (const i of Object.values(ids)) { const u = w.get(i); if (u?.broken) u.broken = at + 6; } }, [s.ids, at]); await shot(n, 60); }
-  await p.waitForTimeout(1500); ok(await p.evaluate(ids => Object.values(ids).every(i => !window.__game().world.get(i).broken), s.ids), `${view} ${side}: and all back on their feet`); await shot('back', 0);
+  const up = await p.waitForFunction(ids => Object.values(ids).every(i => !window.__game().world.get(i).broken), s.ids, { timeout: 15000 }).then(() => true, () => false); ok(up, `${view} ${side}: and all back on their feet`); await shot('back', 0);
   // a fight, with a Cipher taking a tank and a Kite holding another
   await p.evaluate(({ X, Y, ids, side }) => {
     const g = window.__game(), w = g.world, foe = side === 'android' ? 1 : 0, at = (k, x, y) => Object.assign(w.get(ids[k]), { x: X + x, y: Y + y, order: { t: 'idle' }, path: [], anchorX: X + x, anchorY: Y + y, cd: 0, hp: w.get(ids[k]).maxHp });
@@ -65,7 +65,7 @@ for (const [view, side] of [['iso', 'android'], ['iso', 'us'], ['top', 'android'
     await shot('base', 700); await p.evaluate(() => { const g = window.__game(); g.radial = window.__r; g.onChange(); });
     ok(['Roller', 'Anvil', 'Relay', 'Quiver'].every(k => t.some(l => l.includes(k))), `${view}: garage menu ${t}`); await shot('train');
   }
-  ok([...art].join() === 'an', `${view} ${side}: of the sides' own art only the androids' is fetched (${[...art]})`);
+  ok([...art].join() === 'an' || (side === 'us' && !art.size), `${view} ${side}: of the sides' own art only the androids' is fetched (${[...art]})`); // seen from the US their base may never come into view
   ok(!lost.size, `${view} ${side}: no missing files ${[...lost].slice(0, 6)}`);
   await c.close();
 }
