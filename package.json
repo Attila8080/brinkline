@@ -20,6 +20,7 @@
     "voicetest": "node build.mjs && node test/voice.mjs",
     "passkeytest": "esbuild test/passkey.ts --bundle --platform=node --format=esm --outfile=/tmp/passkey.mjs --log-level=warning && node /tmp/passkey.mjs",
     "heighttest": "esbuild test/height.ts --bundle --platform=node --outfile=/tmp/height.js --log-level=warning && node /tmp/height.js",
+    "guidetest": "esbuild test/guide.ts --bundle --platform=node --outfile=/tmp/guide-test.js --log-level=warning && node /tmp/guide-test.js",
     "quicktest": "esbuild test/quick.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.quick.mjs --log-level=warning && node --no-warnings test/.quick.mjs"
   },
   "author": "",
