@@ -16,6 +16,8 @@ export class Input {
   menuConfirm: (() => void) | null = null;
   menuBack: (() => void) | null = null;
   menuAlt: (() => void) | null = null; // Y on a menu (invite friends in the lobby)
+  menuTab: ((d: number) => void) | null = null; // LB / RB on a menu
+  menuScroll: ((v: number, dt: number) => boolean) | null = null; // sticks scroll the open screen (true = it took them)
   menuOpen: () => boolean = () => false;
 
   constructor(public canvas: HTMLCanvasElement, public get: GetGame) {
@@ -206,12 +208,14 @@ export class Input {
       const v = pressed(12) ? -1 : pressed(13) ? 1 : 0, hz = pressed(14) ? -1 : pressed(15) ? 1 : 0;
       const big = Math.max(Math.abs(ls.x), Math.abs(ls.y));
       let sx = 0, sy = 0;
-      if (big > 0.6 && this.menuRepeat <= 0) { if (Math.abs(ls.y) >= Math.abs(ls.x)) sy = Math.sign(ls.y); else sx = Math.sign(ls.x); }
+      const scrolls = this.menuScroll?.(Math.abs(rs.y) > Math.abs(ls.y) ? rs.y : ls.y, dt);
+      if (!scrolls && big > 0.6 && this.menuRepeat <= 0) { if (Math.abs(ls.y) >= Math.abs(ls.x)) sy = Math.sign(ls.y); else sx = Math.sign(ls.x); }
       if (v || hz || sx || sy) { this.menuNav?.(hz || sx, v || sy); this.menuRepeat = 0.25; }
       if (big < 0.3) this.menuRepeat = 0;
       if (pressed(0)) this.menuConfirm?.();
       if (pressed(1) || pressed(9)) this.menuBack?.();
       if (pressed(3)) this.menuAlt?.();
+      if (pressed(4) || pressed(5)) this.menuTab?.(pressed(5) ? 1 : -1);
       this.prevBtn = btn; return;
     }
     if (!g) { this.prevBtn = btn; return; }
