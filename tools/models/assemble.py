@@ -18,7 +18,7 @@ def save(im, name, mask=False):
     p = f'{ART}/{name}.webp'; im.save(p, lossless=mask, quality=60 if mask else 88, method=5, exact=False); tot += os.path.getsize(p)
 for k, m in meta.items():
     if not os.path.isdir(f'outg/{k}'): continue  # not rendered this time: its sheets in art/ stay as they are
-    a = 0.6 if m['inf'] or k in ('tank', 'apc', 'scout', 'artillery', 'warden', 'gunship', 'carrier', 'ox', 'mantis', 'porcupine', 'comet', 'tortoise', 'hornet') else 0.12 if k == 'mast' else 0.4
+    a = 0.6 if m['inf'] or k in ('tank', 'apc', 'scout', 'artillery', 'warden', 'gunship', 'carrier', 'ox', 'mantis', 'porcupine', 'comet', 'tortoise', 'hornet', 'coyote', 'mole', 'rattler', 'flak', 'crow', 'drumfire', 'hauler') else 0.12 if k == 'mast' else 0.4
     if m['inf']: parts = [('', m['px'], 9, 32, [(i, d, f'iso-d{d:02d}-p{i}') for d in range(32) for i in range(9)], [(i, 0, f'top-p{i}') for i in range(9)])]
     else: parts = [(suf, g['px'], 8, 4, [(d % 8, d // 8, f'iso-{p}-d{d:02d}') for d in range(32)], [(0, 0, f'top-{p}')]) for suf, p, g in ([('', 'hull', m), ('_turret', 'turret', m['tur'])] if m['tur'] else [('', 'all', m)])]
     for suf, px, cols, rows, iso, top in parts:

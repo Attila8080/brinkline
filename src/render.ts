@@ -3,10 +3,10 @@
 // Every shape here is drawn in code. Assets.teamSprite(key, owner) replaces any of them with art.
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
-import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL } from './game';
+import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
-import { Ent, Zone, World } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
+import { Ent, Zone, World, Trap, Fuse } from './sim';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB } from './data';
 import { Assets } from './assets';
 import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
@@ -113,7 +113,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const ents: Ent[] = [];
   for (const e of g.world.ents.values()) {
     if (e.type === 'bld') { const b = V.bldView(e); if (b) ents.push(b); }
-    else if (e.type === 'unit' || e.type === 'crate') { if (V.canSee(e)) ents.push(e); }
+    else if (e.type === 'unit' || e.type === 'crate') { if (V.canSee(e)) ents.push(asSeen(g, e)); }
     else ents.push(e);
   }
   ents.push(...V.staleGhosts());
@@ -163,6 +163,10 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   drawParticles(ctx, dt, 'ground', HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx);
   drawWrecks(ctx, dt, HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined, drawHulk); clearZ(ctx); // charred hulls, crash debris, blood marks // dust, rings: on the sand, under everything standing on it
 
+  for (const t of g.world.traps) if (t.x > tl.x && t.x < br.x && t.y > tl.y && t.y < br.y) { // own and allied traps, and enemy ones someone has found
+    const ours = g.world.isAlly(g.me, t.owner);
+    if (ours || V.allSeen || g.world.foundBy(t, g.me)) { setZ(t.x, t.y); drawTrap(ctx, t, ours); clearZ(ctx); }
+  }
   // team discs: a soft patch of team colour on the ground under every unit, so you can tell sides apart at a glance
   for (const u of units) {
     if (u.owner < 0 || !PCOL[u.owner] || hidden.has(u.id)) continue;
@@ -211,6 +215,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
+  for (const f of g.world.fuses) if (V.visibleAt(f.x, f.y) || g.world.isAlly(g.me, f.owner)) { setZ(f.x, f.y); ground(ctx); drawFuse(ctx, f, g.world.tick); clearZ(ctx); }
   if (ov.aim && g.targetMode?.bunker) { const kind = UNITS[g.world.get(g.targetMode.bunker)?.kind || '']?.field || 'bunker'; drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending(kind), kind), kind); }
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
@@ -278,6 +283,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       }
       ground(ctx);
     }
+    if (UNITS[u.kind].disguised && u.revealT <= 0 && g.world.isAlly(g.me, u.owner)) { upright(ctx, p.x, p.y, unitH(u)); mask(ctx, p.x, p.y - r - (u.hp < u.maxHp || g.sel.has(u.id) ? 24 : 15)); ground(ctx); }
     if (u.stunT > 0) { // dazed: little stars circling over its head
       upright(ctx, p.x, p.y, unitH(u));
       ctx.fillStyle = '#ffe066';
@@ -444,8 +450,9 @@ function tinted(col: string) {
 const CRATE_ART: Record<string, string> = { power: 'cratep', vehicle: 'cratev' };
 // 3D crates with a pulsing glow on the ground; false until the art has loaded
 function drawCrateModel(ctx: CanvasRenderingContext2D, c: Ent) {
-  const key = CRATE_ART[c.kind] || 'crate'; if (!hasModel(key)) return false;
-  const scale = c.kind === 'drop' ? 1.5 : 1, glow = c.kind === 'power' ? '#ff4a3a' : c.kind === 'vehicle' ? '#3d9bff' : '#ffd34a', R = (c.kind === 'vehicle' ? 46 : 30) * scale;
+  const rigged = c.rig >= 0 && !!RW && (RW.isAlly(c.rig, RME) || RW.foundBy(c, RME)); // everyone else sees an honest crate
+  const key = rigged && hasModel('rigcrate') ? 'rigcrate' : CRATE_ART[c.kind] || 'crate'; if (!hasModel(key)) return false;
+  const scale = c.kind === 'drop' ? 1.5 : 1, glow = rigged ? '#ff5a3a' : c.kind === 'power' ? '#ff4a3a' : c.kind === 'vehicle' ? '#3d9bff' : '#ffd34a', R = (c.kind === 'vehicle' ? 46 : 30) * scale;
   const bob = Math.sin(time * 2.5 + c.id) * 0.5 + 0.5;
   ground(ctx); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + bob * 0.3; ctx.drawImage(tinted(glow), c.x - R, c.y - R, R * 2, R * 2); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = PAL.shadow; shade3d(ctx, key, c.x, c.y, 0, undefined, scale);
@@ -767,7 +774,7 @@ function isoDome(ctx: CanvasRenderingContext2D, x: number, y: number, H: number,
   ground(ctx);
 }
 // ---------- units ----------
-function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : u.kind === 'warden' || u.kind === 'tortoise' ? 1.1 : 0.7; }
+function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : BIG_HULL.has(u.kind) ? 1.1 : 0.7; }
 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
@@ -812,7 +819,7 @@ function noteFallen(g: Game, units: Ent[], pos: Map<number, { x: number; y: numb
   for (const u of units) {
     if (UNITS[u.kind].cls !== 'inf' || !hasModel(u.kind)) continue;
     const p = pos.get(u.id)!, ang = Math.atan2(u.fy, u.fx), was = lastInf.get(u.id);
-    if (was && u.men < was.men && u.hp > 0) drop(u.id, p.x, p.y, ang, u.kind, u.owner, was.men, u.men);
+    if (was && was.kind === u.kind && u.men < was.men && u.hp > 0) drop(u.id, p.x, p.y, ang, u.kind, u.owner, was.men, u.men);
     lastInf.set(u.id, { x: p.x, y: p.y, ang, men: u.men, kind: u.kind, owner: u.owner, frame });
   }
   for (const [id, l] of lastInf) {
@@ -829,7 +836,7 @@ function stepFallen(dt: number) {
 const fallK = (f: Fallen) => Math.min(1, f.t / FALL_T), fallA = (f: Fallen) => Math.min(1, (FALL_T + LIE_T - f.t) / 1.2);
 function drawFallenAllTop(ctx: CanvasRenderingContext2D) { for (const f of fallen) drawFallenTop(ctx, f.kind, f.owner, f.x, f.y, f.ang, fallK(f), f.side, fallA(f)); }
 
-let RW: World | null = null; // the world being drawn (for sniper camouflage)
+let RW: World | null = null, RME = 0; // the world being drawn and who is looking (camouflage, disguises, traps)
 // a camouflaged sniper of yours is drawn faded with a small leaf over it (enemies far off don't see it at all)
 function camoFaded(u: Ent) { return u.kind === 'sniper' && !!RW && RW.camoActive(u); }
 function leaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
@@ -839,7 +846,53 @@ function leaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(5, 0); ctx.stroke();
   ctx.restore();
 }
+// Enemy Saboteurs in disguise are drawn as a full squad of the viewer's own infantry, everywhere: map, bars, minimap.
+function asSeen(g: Game, e: Ent): Ent {
+  if (!g.fooledBy(e)) return e;
+  const kind = startInf(g.pl.side), d = UNITS[kind];
+  return { ...e, kind, owner: g.me, men: d.men || 1, hp: d.hp, maxHp: d.hp, vet: 0, buffT: 0, radius: d.radius };
+}
+// a small mask over your own Saboteurs while the enemy is taken in
+function mask(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#f2e6c8'; ctx.strokeStyle = '#2a2118'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(x - 7, y - 4); ctx.quadraticCurveTo(x, y - 7, x + 7, y - 4); ctx.quadraticCurveTo(x + 7, y + 4, x, y + 8); ctx.quadraticCurveTo(x - 7, y + 4, x - 7, y - 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#2a2118'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + s * 3, y - 0.5, 1.9, 1.2, s * 0.25, 0, Math.PI * 2); ctx.fill(); }
+}
+// a Mole underground: a ridge of loose earth with the machine faintly under it
+function mound(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  ground(ctx); const a = Math.atan2(u.fy, u.fx), r = u.radius;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  for (let i = 0; i < 6; i++) { // the trail closing behind it, then the hump
+    const k = i / 5, w = r * (0.4 + k * 0.6), px = -r * 2 + k * r * 2, j = Math.sin(u.id + i * 2.3) * 2.5;
+    ctx.fillStyle = 'rgba(70,52,32,0.55)'; ctx.beginPath(); ctx.ellipse(px + 2, j + 3, w, w * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = i % 2 ? '#a08258' : '#8c7048'; ctx.beginPath(); ctx.ellipse(px, j, w * 0.92, w * 0.54, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(235,210,165,0.5)'; ctx.beginPath(); ctx.ellipse(-r * 0.1, -r * 0.12, r * 0.6, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a452b'; for (let i = 0; i < 7; i++) { const q = i * 2.4 + u.id; ctx.beginPath(); ctx.arc(Math.cos(q) * r * 0.9, Math.sin(q) * r * 0.55, 1.4 + (i % 3) * 0.7, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function drawTrap(ctx: CanvasRenderingContext2D, t: Trap, ours: boolean) {
+  const col = ours ? PCOL[t.owner] : '#ff5a4a', k = 0.5 + 0.5 * Math.sin(time * 3 + t.id);
+  ground(ctx);
+  if (t.mast) { // wired to a mast: a dashed ring round its foot
+    ctx.strokeStyle = hexA(col, 0.55 + k * 0.35); ctx.lineWidth = 2.5; ctx.setLineDash([5, 6]); ctx.beginPath(); ctx.arc(t.x, t.y, 27, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    t = { ...t, x: t.x + 20, y: t.y + 20 };
+  } else { ctx.fillStyle = hexA(col, 0.12 + k * 0.1); ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = hexA(col, 0.5 + k * 0.4); ctx.lineWidth = 1.6; ctx.stroke(); }
+  if (hasModel('trap')) {
+    ctx.fillStyle = PAL.shadow; shade3d(ctx, 'trap', t.x, t.y, 0);
+    if (VIEW.iso) { drawModelIso(ctx, 'trap', t.owner, t.x, t.y, { ang: 0 }, (px, py, l) => upright(ctx, px, py, l)); ground(ctx); } else drawModelTop(ctx, 'trap', t.owner, t.x, t.y, { ang: 0 });
+  } else { ctx.fillStyle = '#4a4034'; ctx.beginPath(); ctx.arc(t.x, t.y, 7, 0, Math.PI * 2); ctx.fill(); }
+}
+// a destroyed Hauler burning down to its blast: how far it reaches and how long is left
+function drawFuse(ctx: CanvasRenderingContext2D, f: Fuse, tick: number) {
+  const left = Math.max(0, f.at - tick), k = 1 - left / BOMB.hauler.fuse, on = 0.5 + 0.5 * Math.sin(time * (8 + k * 22)), R = BOMB.hauler.r;
+  ctx.fillStyle = `rgba(255,60,30,${(0.08 + on * 0.14).toFixed(3)})`; ctx.beginPath(); ctx.arc(f.x, f.y, R, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(255,90,60,${(0.6 + on * 0.4).toFixed(3)})`; ctx.lineWidth = 3; ctx.stroke();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ffd34a'; ctx.beginPath(); ctx.arc(f.x, f.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - k)); ctx.stroke();
+  upright(ctx, f.x, f.y, 40); pill(ctx, f.x, f.y, `Blows up in ${Math.ceil(left / 20)}s`, '#ffb46b'); ground(ctx);
+}
 function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  if (RW?.underground(u)) { mound(ctx, u, x, y); ctx.globalAlpha = 0.3; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; return; }
   if (u.kind === 'carrier') { drawUnit0(ctx, u, x, y); drawHive(ctx, u, x, y); return; }
   if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
   drawUnit0(ctx, u, x, y);
@@ -922,7 +975,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.lineJoin = 'round';
   const turRel = v.tur - ang;
   switch (u.kind) {
-    case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': {
+    case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': case 'raider': case 'tube': case 'rigger': case 'saboteur': {
       const step = Math.sin(v.track * 0.35);
       squad(u).forEach(([dx, dy], i) => {
         const s = u.kind === 'engineer' ? r * 0.5 : r * 0.38, b = (i % 2 ? step : -step) * s * 0.18;
@@ -930,7 +983,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
         if (u.kind === 'engineer') { ctx.fillStyle = p.team; roundRect(ctx, -s * 1.35, -s * 0.6, s * 0.7, s * 1.2, 2); ctx.fill(); } // tool pack
         // weapon
         ctx.fillStyle = '#26261f';
-        if (u.kind === 'rocket' || ((u.kind === 'lance' || u.kind === 'mortar') && i === 0)) { ctx.fillStyle = p.dark; ctx.fillRect(-s * 0.9, s * 0.25, s * 2.3, s * 0.42); ctx.fillStyle = '#26261f'; ctx.fillRect(s * 1.25, s * 0.2, s * 0.25, s * 0.52); }
+        if (u.kind === 'rocket' || ((u.kind === 'tube' || u.kind === 'lance' || u.kind === 'mortar') && i === 0)) { ctx.fillStyle = p.dark; ctx.fillRect(-s * 0.9, s * 0.25, s * 2.3, s * 0.42); ctx.fillStyle = '#26261f'; ctx.fillRect(s * 1.25, s * 0.2, s * 0.25, s * 0.52); }
         else if (UNITS[u.kind].dmg > 0) ctx.fillRect(s * 0.1, s * 0.12, s * 1.45, s * 0.22);
         else { ctx.strokeStyle = '#d8d0b0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(s * 0.3, s * 0.4); ctx.lineTo(s * 1.2, s * 0.6); ctx.stroke(); }
         // shoulders + body armour
@@ -960,7 +1013,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.restore();
       break;
     }
-    case 'scout': {
+    case 'scout': case 'coyote': case 'rattler': {
       ctx.fillStyle = p.tread;
       for (const [wx, wy] of [[0.55, -0.72], [0.55, 0.72], [-0.6, -0.72], [-0.6, 0.72]]) roundRect(ctx, wx * r - r * 0.28, wy * r - r * 0.17, r * 0.56, r * 0.34, 2), ctx.fill();
       ctx.fillStyle = p.hull; ctx.beginPath();
@@ -985,8 +1038,8 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.metal; for (const hx of [-0.5, -0.1]) { ctx.beginPath(); ctx.arc(hx * r, 0, r * 0.13, 0, Math.PI * 2); ctx.fill(); } // roof hatches
       ctx.restore(); gun(ctx, x + Math.cos(ang) * r * 0.35, y + Math.sin(ang) * r * 0.35, r * 0.3, v.tur, v.recoil, p, 1); return;
     }
-    case 'tank': case 'warden': case 'mantis': case 'tortoise': {
-      const big = u.kind === 'warden' || u.kind === 'tortoise';
+    case 'tank': case 'warden': case 'mantis': case 'tortoise': case 'hauler': {
+      const big = BIG_HULL.has(u.kind);
       const tw = r * (big ? 0.36 : 0.4), tl = r * (big ? 1.0 : 1.05), ty = r * (big ? 0.72 : 0.62);
       // tracks with moving tread lines
       for (const s of [-1, 1]) {
@@ -1019,7 +1072,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(-tr * 1.15, -tr * 0.92, tr * 1.9, tr * 0.2);
       ctx.restore(); return;
     }
-    case 'artillery': case 'comet': case 'porcupine': {
+    case 'artillery': case 'comet': case 'porcupine': case 'drumfire': case 'flak': {
       ctx.fillStyle = p.tread;
       for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.2, s * r * 0.6 - r * 0.13, r * 0.4, r * 0.26, 2); ctx.fill(); }
       ctx.fillStyle = p.dark; roundRect(ctx, -r * 0.98, -r * 0.5, r * 1.96, r * 1.0, 3); ctx.fill();
@@ -1067,7 +1120,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.restore();
       return;
     }
-    case 'gunship': case 'hornet': {
+    case 'gunship': case 'hornet': case 'crow': {
       // tail boom + fin
       ctx.fillStyle = p.hull; ctx.fillRect(-r * 1.35, -r * 0.1, r * 1.1, r * 0.2);
       ctx.fillStyle = p.team; ctx.fillRect(-r * 1.45, -r * 0.35, r * 0.22, r * 0.7);
@@ -1171,8 +1224,9 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
   }
   if (m.arena) { const a = m.arena; ctx.fillStyle = B.edge; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(a.cx * s, a.cy * s, a.r * s, 0, Math.PI * 2, true); ctx.fill('evenodd'); }
   const V = visionOf(g); V.drawMini(ctx, s);
-  for (const e of g.world.ents.values()) {
-    if ((e.type === 'unit' || e.type === 'crate') && !V.canSee(e)) continue;
+  for (const e0 of g.world.ents.values()) {
+    if ((e0.type === 'unit' || e0.type === 'crate') && !V.canSee(e0)) continue;
+    const e = asSeen(g, e0);
     if (e.type === 'bld' && !V.bldView(e)) continue;
     const x = e.x * s, y = e.y * s;
     if (e.type === 'tower') { ctx.fillStyle = e.owner >= 0 ? PCOL[e.owner] : '#eee'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); }
@@ -1224,7 +1278,7 @@ const bldH = liftOf;
 function unitH(u: Ent) {
   if (!VIEW.iso) return 0;
   const c = UNITS[u.kind].cls;
-  return c === 'air' ? 56 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' || u.kind === 'tortoise' ? 17 : u.kind === 'scout' ? 10 : 13;
+  return c === 'air' ? 56 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : BIG_HULL.has(u.kind) ? 17 : u.kind === 'scout' ? 10 : 13;
 }
 const SUN = { x: 0.85, y: 0.2 }; // shadow offset per px of height, in world units; moves with the time of day (daynight.ts)
 const ROCK_H = 26, MAST_H = 52, TREE_H = 22;
@@ -1822,7 +1876,7 @@ function nightPass(ctx: CanvasRenderingContext2D, g: Game, units: Ent[], blds: E
       const p = pos.get(u.id)!, cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), fx = Math.cos(ang), fy = Math.sin(ang);
       at(0);
       if (cls === 'veh') {
-        const big = u.kind === 'carrier' ? 2 : 1, len = (u.kind === 'warden' || u.kind === 'tortoise' ? 210 : 175) * big;
+        const big = u.kind === 'carrier' ? 2 : 1, len = (BIG_HULL.has(u.kind) ? 210 : 175) * big;
         cone(p.x + fx * u.radius * 0.8, p.y + fy * u.radius * 0.8, ang, len, 0.34, '255,236,196', 0.95 * k);
         pool(p.x, p.y, u.radius * 2.2, '255,220,170', 0.35 * k);
       } else if (cls === 'inf') {

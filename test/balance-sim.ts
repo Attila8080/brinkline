@@ -110,8 +110,8 @@ export class StratAI extends AI {
       for (const k of this.st.builds) {
         tally[k] = (tally[k] || 0) + 1;
         if ((have[k] || 0) >= tally[k]) continue;
-        const d = BLDS[k];
-        if (d.tier <= pl.tier && pl.supply >= d.s && pl.power >= d.p) {
+        const d = BLDS[k], cost = w.costOf(k, this.me);
+        if (d.tier <= pl.tier && pl.supply >= cost.s && pl.power >= cost.p) {
           const bases = mine.filter(b => (b.kind === 'hq' || b.kind === 'outpost') && b.built);
           for (const b of bases) { const slot = b.slots.indexOf(0); if (slot >= 0) { res.push({ t: 'build', base: b.id, slot, kind: k }); break; } }
         }

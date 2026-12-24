@@ -297,7 +297,7 @@ export class OnlineUi {
     l.sides = slotSides(l); l.sides[i] = sideOf(s);
     this.pushLobby();
   }
-  // side button (US, China): the host can change any seat's; everyone else only their own
+  // side button (US, China, Ashen): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
     const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
@@ -362,7 +362,7 @@ export class OnlineUi {
     $<HTMLButtonElement>('#b-terrain').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
-    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Same colour = same team. US or China = which units you get.';
+    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Same colour = same team. The side button (US, China, Ashen) = which units you get.';
     if (focused >= 0 && box.children[focused]) (box.children[focused] as HTMLElement).focus({ preventScroll: true });
     this.host.refocus();
   }

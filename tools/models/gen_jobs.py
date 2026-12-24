@@ -9,9 +9,11 @@ S = dict(hq=4.693, outpost=7.13, garage=3.865, barracks=4.547, airpad=4.142, gen
 VEH = ['tank', 'apc', 'scout', 'artillery', 'warden', 'gunship', 'carrier']; INF = ['rifle', 'rocket', 'engineer', 'sniper']; SMALL = ['crate', 'cratep', 'cratev']
 CN_VEH = ['ox', 'mantis', 'porcupine', 'comet', 'tortoise', 'hornet']; CN_INF = ['runner', 'guard', 'lance', 'lance_crew', 'mortar', 'mortar_crew', 'sapper'] # China: all in cn.js
 CN = CN_VEH + CN_INF + ['trench']; VEH += CN_VEH; INF += CN_INF
+ASH_VEH = ['coyote', 'mole', 'rattler', 'flak', 'crow', 'drumfire', 'hauler']; ASH_INF = ['raider', 'tube', 'tube_crew', 'rigger', 'saboteur'] # the Ashen: all in ash.js
+ASH = ASH_VEH + ASH_INF + ['trap', 'rigcrate']; VEH += ASH_VEH; INF += ASH_INF
 for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
-S['trench'] = 6.6; S['hornet'] = 5.0
+S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
 POSES = [('walk', i / 6) for i in range(6)] + [('idle', 0), ('aim', 0), ('fire', 0)]
 RES, CAP = 1.6, 440  # sheet px per game px (a 1080p TV at the default zoom shows about 1.56)
 def frame(r, y0, y1, s, res=RES):  # square frame around a thing of radius r between heights y0..y1, seen 30 degrees from above
@@ -38,8 +40,8 @@ for k, s in S.items():
             b = dict(w=g['px'] * 2, h=g['px'] * 2, span=g['span'], cy=g['cy'], elev=30, az=45, mask=1, part=part)
             for d in range(32): J.append(dict(b, name=f'iso-{part}-d{d:02d}', yaw=-d * 11.25))
             J.append(dict(b, name=f'top-{part}', yaw=0, elev=90, az=0))
-    if k in CN:
-        for j in J: j.update(u='cn', n=k.replace('_', '-'))
+    if k in CN or k in ASH:
+        for j in J: j.update(u='cn' if k in CN else 'ash', n=k.replace('_', '-'))
     jobs[k] = J
 # scenery: one frame each (no facing), packed on one sheet, iso and top-down
 PR = dict(pine=4, oak=4, dead=2, bush=3, dry=3, cactus=3, rockA=2, rockB=2, greyA=2, greyB=2); props = []

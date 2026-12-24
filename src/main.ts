@@ -312,7 +312,7 @@ function hud() {
   const pl = g.pl; const r = g.world.rates(g.me);
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`);
-  setText($('#r-pop'), `${pl.pop}/${pl.popCap}`);
+  setText($('#r-pop'), `${Math.ceil(pl.pop - 0.01)}/${pl.popCap}`);
   const readyN = POWER_KEYS.filter(k => g.powerReady(k)).length;
   setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
   $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...POWER_KEYS.map(k => POWERS[k].cost))}★`;
