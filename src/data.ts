@@ -653,7 +653,7 @@ export const CP = {
 };
 export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage' | 'promote'
   // each side's own three (MC, 24 Dec: "need more leadership powers")
-  | 'paradrop' | 'emp' | 'cruise' | 'wave' | 'rally' | 'carpet' | 'ambush' | 'minefield' | 'rockets' | 'warp' | 'surge' | 'stasis';
+  | 'paradrop' | 'emp' | 'cruise' | 'wave' | 'rally' | 'carpet' | 'ambush' | 'minefield' | 'rockets' | 'warp' | 'surge' | 'stasis' | 'assemble' | 'reboot' | 'takeover';
 export interface PowerDef {
   key: PowerKind; name: string; tier: number; cost: number; cd: number; // cost in ★, cooldown in seconds
   r: number; // radius of the area (airstrike: half-width of the strip)
@@ -687,12 +687,16 @@ export const POWERS: Record<PowerKind, PowerDef> = {
   warp: { key: 'warp', side: 'drift', name: 'Warp-in', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Two Hounds warp in where you aim (needs free population)' },
   surge: { key: 'surge', side: 'drift', name: 'Shield surge', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, info: 'Fills the shields of your units in the circle, and patches up 20% of their armour' },
   stasis: { key: 'stasis', side: 'drift', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 6, info: 'Freezes every enemy ground unit in the circle for 6s' },
+  // Recast: they come back, and they take machines over
+  assemble: { key: 'assemble', side: 'android', name: 'Assembly drop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A squad of Pickets and a squad of Riveters put themselves together where you aim (needs free population)' },
+  reboot: { key: 'reboot', side: 'android', name: 'Mass rebuild', tier: 2, cost: 9, cd: 90, r: 220, delay: 0, dur: 0, info: 'Your broken units in the circle stand up at once, and the others repair 15%' },
+  takeover: { key: 'takeover', side: 'android', name: 'Mass override', tier: 3, cost: 16, cd: 120, r: 160, delay: 2, dur: 0, info: 'Takes over up to three enemy vehicles in the circle for 8s, but never a super unit' },
 };
 // which powers a side has: the shared seven plus its own three
 export const powersFor = (side: Side) => (Object.keys(POWERS) as PowerKind[]).filter(k => !POWERS[k].side || POWERS[k].side === side);
 // numbers for the side powers
 export const SIDE_POWER = {
-  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'] } as Record<string, string[]>,
+  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'], assemble: ['picket', 'riveter'] } as Record<string, string[]>,
   empStun: 6, stasisStun: 6, // seconds
   cruiseDmg: 520,
   carpetLen: 760, carpetBombs: 9, carpetDmg: 100,
@@ -700,6 +704,7 @@ export const SIDE_POWER = {
   rallySpeed: 1.25, rallyDmg: 1.2,
   mines: 5,
   surgeHeal: 0.2,
+  rebootHeal: 0.15, takeovers: 3,
 };
 export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
 export const STRIKE = {

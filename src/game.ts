@@ -355,7 +355,7 @@ export class Game {
           const d = POWERS[e.kind as PowerKind];
           if (e.owner === this.me) { sfx('power_' + e.kind); this.toast(`${d.name} called in`); }
           else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
-          else if (['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(e.kind!)) {
+          else if (['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis', 'takeover'].includes(e.kind!)) {
             // everyone sees the warning; shout if it is coming down on my stuff
             if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : e.kind === 'carpet' ? 380 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }

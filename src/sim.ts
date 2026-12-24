@@ -645,18 +645,23 @@ export class World {
     if (d.ability.kind === 'override') { // the nearest enemy vehicle it can see; never a super unit
       let bd = 1e18;
       for (const e of this.ents.values()) {
-        if (e.type !== 'unit' || !this.isEnemy(u.owner, e.owner) || e.hp <= 0 || e.broken || e.jackT > 0 || UNITS[e.kind].cls !== 'veh' || UNITS[e.kind].unique) continue;
+        if (!this.canTake(e, u.owner)) continue;
         const r = ANDROID.override + e.radius, d2 = dist2(u, e);
         if (d2 > r * r || d2 >= bd || !this.canSee(u.owner, e) || (this.hiding() && this.screened(e, u.owner, u.x, u.y))) continue;
         bd = d2; best = e;
       }
       if (!best) return false;
-      const prev = best.owner;
-      best.jackOf = prev; best.jackT = ANDROID.overrideT; this.handOver(best, u.owner);
-      this.events.push({ t: 'override', owner: u.owner, prev, x: best.x, y: best.y, x2: u.x, y2: u.y, id: best.id, kind: best.kind });
+      this.takeOver(best, u.owner, u.x, u.y);
       return true;
     }
     return false;
+  }
+  canTake(e: Ent, by: number) { return e.type === 'unit' && this.isEnemy(by, e.owner) && e.hp > 0 && !e.broken && !e.jackT && UNITS[e.kind].cls === 'veh' && !UNITS[e.kind].unique; }
+  // a vehicle changes hands for a while; x, y: where the signal comes from
+  takeOver(e: Ent, to: number, x: number, y: number) {
+    const prev = e.owner;
+    e.jackOf = prev; e.jackT = ANDROID.overrideT; this.handOver(e, to);
+    this.events.push({ t: 'override', owner: to, prev, x: e.x, y: e.y, x2: x, y2: y, id: e.id, kind: e.kind });
   }
   handOver(e: Ent, to: number) { e.owner = to; e.order = { t: 'idle', x: e.x, y: e.y, target: 0 }; e.path = []; e.anchorX = e.x; e.anchorY = e.y; }
   // the Cipher's hold on a vehicle ends
@@ -1825,7 +1830,7 @@ export class World {
           }
           break;
         }
-        case 'paradrop': case 'wave': case 'warp': // reinforcements, as many as there is room for
+        case 'paradrop': case 'wave': case 'warp': case 'assemble': // reinforcements, as many as there is room for
           if (z.n === 0) {
             z.n = 1; const pl = this.players[z.owner], list = SIDE_POWER.units[z.kind] || [];
             list.forEach((k, i) => {
@@ -1839,7 +1844,7 @@ export class World {
           if (z.n === 0) {
             z.n = 1;
             for (const e of this.ents.values()) {
-              if (e.type !== 'unit' || !this.isEnemy(z.owner, e.owner) || e.hp <= 0) continue;
+              if (e.type !== 'unit' || !this.isEnemy(z.owner, e.owner) || e.hp <= 0 || e.broken) continue;
               const c = UNITS[e.kind].cls; if (z.kind === 'emp' ? c === 'inf' : c === 'air') continue;
               const rr = z.r + e.radius; if (dist2(e, z) <= rr * rr) e.stunT = Math.max(e.stunT, sec(z.kind === 'emp' ? SIDE_POWER.empStun : SIDE_POWER.stasisStun));
             }
@@ -1883,6 +1888,24 @@ export class World {
             }
           }
           break;
+        case 'reboot':
+          if (z.n === 0) {
+            z.n = 1;
+            for (const e of this.ents.values()) {
+              if (e.type !== 'unit' || e.owner !== z.owner || e.hp <= 0) continue;
+              const rr = z.r + e.radius; if (dist2(e, z) > rr * rr) continue;
+              if (e.broken) this.standUp(e); else if (e.hp < this.hpCap(e)) e.hp = Math.min(this.hpCap(e), e.hp + e.maxHp * SIDE_POWER.rebootHeal); else continue;
+              this.events.push({ t: 'heal', owner: z.owner, x: e.x, y: e.y });
+            }
+          }
+          break;
+        case 'takeover': // the vehicles nearest the middle that it can see
+          if (z.n === 0) {
+            z.n = 1;
+            const got = [...this.ents.values()].filter(e => this.canTake(e, z.owner) && dist2(e, z) <= (z.r + e.radius) * (z.r + e.radius) && this.canSee(z.owner, e)).sort((a, b) => dist2(a, z) - dist2(b, z) || a.id - b.id);
+            for (const e of got.slice(0, SIDE_POWER.takeovers)) this.takeOver(e, z.owner, z.x, z.y);
+          }
+          break;
         case 'minefield':
           if (z.n === 0) {
             z.n = 1;
@@ -1915,7 +1938,7 @@ export class World {
         }
       }
     }
-    const once: string[] = ['drop', 'promote', 'paradrop', 'wave', 'warp', 'emp', 'stasis', 'cruise', 'surge', 'minefield'];
+    const once: string[] = ['drop', 'promote', 'paradrop', 'wave', 'warp', 'emp', 'stasis', 'cruise', 'surge', 'minefield', 'assemble', 'reboot', 'takeover'];
     this.zones = this.zones.filter(z => t < z.end || (z.kind === 'airstrike' && z.n < STRIKE.airBombs) || (z.kind === 'barrage' && z.n < STRIKE.shells) || (z.kind === 'carpet' && z.n < SIDE_POWER.carpetBombs) || (z.kind === 'rockets' && z.n < SIDE_POWER.rocketShells) || (once.includes(z.kind) && z.n === 0));
   }
 

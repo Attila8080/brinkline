@@ -124,6 +124,7 @@ const all = Object.values(SIDES.android.trains).flat();
 }
 
 // ---------- same match twice ----------
+let fell = 0, back = 0; // over all the matches: in a single lost one the enemy may finish every one of them off
 for (const sides of (process.argv[2] === 'quick' ? [] : [['android', 'us'], ['china', 'android'], ['android', 'ashen'], ['drift', 'android'], ['android', 'android']]) as Side[][]) {
   const run = () => {
     const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 77, ['A', 'B'], [0, 1], sides), ais = [new AI(0, 'hard', 5), new AI(1, 'hard', 6)], pend: Cmd[] = [], seen = new Set<string>(), got: Record<string, number> = {}; let bad = 0;
@@ -136,7 +137,8 @@ for (const sides of (process.argv[2] === 'quick' ? [] : [['android', 'us'], ['ch
   };
   const a = run(), b = run();
   ok(a.h === b.h && a.t === b.t && !a.bad, `${sides.join(' v ')}: the same match twice, no refused orders, troop counts right (${a.bad} bad, ${(a.t / sec(60)).toFixed(1)} min, ${JSON.stringify(a.got)}, ${[...a.seen].filter(s => sides[+s[0]] === 'android').map(s => s.slice(1)).join(' ')})`);
-  ok((a.got.broken || 0) > 0 && (a.got.rebuilt || 0) > 0, 'androids fell apart and came back in it');
+  fell += a.got.broken || 0; back += a.got.rebuilt || 0;
   ok([...a.seen].every(s => Object.values(SIDES[sides[+s[0]]].trains).flat().includes(s.slice(1))), 'each side only ever fields its own units');
 }
+if (process.argv[2] !== 'quick') ok(fell > 100 && back > 30, `androids fell apart ${fell} times in these matches and came back ${back} times`);
 console.log(fails ? `\n${fails} FAILED` : '\nall Recast checks passed'); process.exit(fails ? 1 : 0);

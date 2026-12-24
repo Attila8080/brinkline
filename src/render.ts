@@ -1894,7 +1894,7 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
   ground(ctx);
   const pend = tick < z.start;
   const mine = z.owner === me;
-  const warned = ['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(z.kind);
+  const warned = ['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis', 'takeover'].includes(z.kind);
   if (z.kind === 'stasis' && !pend) { // a shimmering teal field while the enemy is frozen
     const left = (z.end - tick) / 20, f = Math.min(1, left / 1.5);
     ctx.fillStyle = `rgba(95,240,220,${0.12 * f})`; ctx.strokeStyle = `rgba(95,240,220,${0.8 * f})`; ctx.lineWidth = 3; ctx.setLineDash([4, 8]); ctx.lineDashOffset = time * 40;
@@ -1915,7 +1915,7 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
     }
     return;
   }
-  if ((z.kind === 'drop' || z.kind === 'paradrop' || z.kind === 'wave' || z.kind === 'warp') && pend) {
+  if ((z.kind === 'drop' || z.kind === 'paradrop' || z.kind === 'wave' || z.kind === 'warp' || z.kind === 'assemble') && pend) {
     const k = 1 - (z.start - tick) / (POWERS[z.kind].delay * 20);
     ctx.strokeStyle = 'rgba(255,224,102,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
     ctx.beginPath(); ctx.arc(z.x, z.y, 40 - k * 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);

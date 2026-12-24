@@ -255,9 +255,14 @@ export class AI {
       if (pb && pn >= 10 && cast('promote', pb.x, pb.y)) return;
     }
     // 1c. side powers that help its own army: reinforcements into a fight, Rally cry, Shield surge
-    for (const k of ['paradrop', 'wave', 'warp'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
+    for (const k of ['paradrop', 'wave', 'warp', 'assemble'] as PowerKind[]) if (ready(k) && fighting.length >= 2) { const c = centre(fighting); if (cast(k, c.x, c.y)) return; }
     if (ready('rally') && fighting.length >= 4) { const c = centre(fighting); if (cast('rally', c.x, c.y)) return; }
     if (ready('surge') && fighting.filter(u => (UNITS[u.kind].shield || 0) > 0 && u.sh < (UNITS[u.kind].shield || 0) * 0.4).length >= 3) { const c = centre(fighting); if (cast('surge', c.x, c.y)) return; }
+    if (ready('reboot')) { // where most of its army lies in pieces
+      const down = [...w.ents.values()].filter(e => e.owner === this.me && e.broken > sec(3)); let rb: Ent | null = null, rn = 0;
+      for (const u of down) { let n = 0; for (const o of down) if (dd(o, u) < POWERS.reboot.r * POWERS.reboot.r) n += UNITS[o.kind].pop; if (n > rn) { rn = n; rb = u; } }
+      if (rb && rn >= 5 && cast('reboot', rb.x, rb.y)) return;
+    }
     if (ready('ambush') && this.attacking && !fighting.length && army.length >= 5) { const c = centre(army); if (cast('ambush', c.x, c.y)) return; }
     // 2. bomb the biggest enemy group it can see
     const ground = enemies.filter(e => UNITS[e.kind].cls !== 'air');
@@ -268,6 +273,11 @@ export class AI {
       const mach = enemies.filter(e => UNITS[e.kind].cls !== 'inf'); let mb: Ent | null = null, mn = 0;
       for (const e of mach) { let n = 0; for (const o of mach) if (dd(o, e) < POWERS.emp.r * POWERS.emp.r) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
       if (mb && mn >= 8 && cast('emp', mb.x, mb.y)) return;
+    }
+    if (ready('takeover')) { // three vehicles close together
+      const mach = enemies.filter(e => w.canTake(e, this.me)); let mb: Ent | null = null, mn = 0;
+      for (const e of mach) { const near = mach.filter(o => dd(o, e) < POWERS.takeover.r * POWERS.takeover.r).sort((a, b) => dd(a, e) - dd(b, e)).slice(0, SIDE_POWER.takeovers); let n = 0; for (const o of near) n += UNITS[o.kind].pop; if (n > mn) { mn = n; mb = e; } }
+      if (mb && mn >= 7 && cast('takeover', mb.x, mb.y)) return;
     }
     if (best && bestN >= 8 && ready('stasis') && fighting.length >= 3) { if (cast('stasis', best.x, best.y)) return; }
     if (best && bestN >= 8 && ready('cruise') && clear(POWERS.cruise.r)) { if (cast('cruise', best.x, best.y)) return; }
