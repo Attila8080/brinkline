@@ -102,5 +102,6 @@ window.shot = o => { GEM.value = o.gem || 0; // {w,h,yaw,elev(deg),az(deg),span,
   scene.background = null; for (const m of meshes) m.material = m.userData.m; for (const e of edges) e.visible = true;
   return [art, mask];
 };
+window.rig = { THREE, R, scene, tank, turret, meshes, edges, tpos, RAD, small, reset, setPart, inTurret, isTeam, kind }; // for bake.js
 window.ready = true;
 </script></body></html>
