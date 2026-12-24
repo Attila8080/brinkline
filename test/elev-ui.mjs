@@ -11,7 +11,7 @@ page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.tex
 await page.goto('file:///home/user/brinkline/dist/index.html?view=top');
 await page.waitForTimeout(500);
 await page.click('#b-press'); await page.waitForTimeout(150);
-await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click();
+await page.click('[data-mode=ai]');
 const players = await page.evaluate(id => ({ 'mesa-divide': 2, highmoor: 2, overwatch: 2, 'three-buttes': 3, 'three-hills': 3, 'crater-rim': 3 })[id] || 4, MAP);
 await page.click('[data-dd=players] button'); await page.locator('[data-dd=players] li').nth(players - 2).click();
 await page.click('[data-dd=terrain] button'); await page.locator('[data-dd=terrain] li', { hasText: 'Elevated' }).click();

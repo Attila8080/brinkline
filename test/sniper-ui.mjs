@@ -12,7 +12,7 @@ async function open(phone) {
   await page.waitForTimeout(500);
   if (phone) await page.tap('#b-press'); else await page.click('#b-press');
   await page.waitForTimeout(150);
-  await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click();
+  await page.click('[data-mode=ai]');
   if (phone) await page.tap('#b-go'); else await page.click('#b-go');
   await page.waitForTimeout(800);
   return page;
