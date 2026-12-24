@@ -30,7 +30,10 @@ coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipel
 `al-bld.js`, `an-bld.js` and `ash-bld.js` hold the buildings of the Drift, the androids and the Ashen (`?u=al-bld&n=hq&clan=veil|elders|shards`,
 `?u=an-bld&n=hq`, `?u=ash-bld&n=hq`; names: hq, barracks, garage, airpad, pad, gen, turret). Same footprints and facing as the US buildings;
 the base gun and the turret head are the aiming part. The aliens' sheets of light are see-through materials (`FILM`, `BEAM`).
-Designs only so far: not in `gen_jobs.py` and not in the game.
+In the game as `<look>_<building>` (`veil_hq`, `ash_gen`; looks: `LOOKS` in `gen_jobs.py`; an outpost is the look's Command base, smaller). The androids'
+wait for their units. Redo one: `node measure.cjs veil_hq=al-bld:hq@veil > measure.json`, then `gen_jobs.py`, `run-game.cjs`, `assemble.py` as above,
+`node bake.cjs veil_hq=al-bld:hq@veil`, and `guide-jobs.py`, `run-game.cjs jobs-guide.json veil_hq`, `guide-pics.py veil_hq` for the unit guide.
+The game fetches a look's files only when a match has a side that uses it (`bldModel` in `src/models.ts`).
 
 Cut crystal: a material with `userData.gem` (0..1, strength) gets one tone per facet, and facets flash as `shot({ gem: 0..1 })` runs through one loop
 (`FLASH` in `render-game.html`). `window.glints(o)` lists the crystal tips in the frame, for the star glints the game draws on top. Used by the Shards.

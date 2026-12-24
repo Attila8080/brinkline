@@ -51,6 +51,7 @@ export interface Ent {
   rig: number; // supply crate: player who rigged it (-1 = an honest crate)
   spent: boolean; // Rattler: already gone off
   sh: number; shT: number; // shield left (an Aegis: its dome's), and the tick it was last worn down (SHIELD, DOME)
+  maker: number; // buildings: the player who put it up. It keeps that side's look, health and shield when somebody takes it
   shMax: number; // buildings: full strength of the shield (0: none). It stays with the building when somebody takes it
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
@@ -207,7 +208,7 @@ export class World {
   newEnt(type: EntType, kind: string, owner: number, x: number, y: number, hp: number, radius: number): Ent {
     const e: Ent = { id: this.nextId++, type, kind, owner, x, y, hp, maxHp: hp, radius,
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
-      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, shMax: 0,
+      cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, maker: owner, shMax: 0,
       base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);

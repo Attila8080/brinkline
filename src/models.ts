@@ -5,10 +5,10 @@
 // Magenta in the art is repainted in the owner's colour, one frame at a time, the first time it is needed.
 
 import { VIEW } from './game';
-import { Assets } from './assets';
-import { PCOL } from './data';
+import { Assets, fetchLook } from './assets';
+import { PCOL, Side } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
-import { hasLive, liveCell, prepare, Want } from './live3d';
+import { hasLive, fetchLive, liveCell, prepare, Want } from './live3d';
 
 export { MODELS, PROPS };
 const N = 32, STEP = (Math.PI * 2) / N;
@@ -16,6 +16,19 @@ const NEUTRAL: [number, number, number] = [185, 185, 173];
 const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
 
 export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
+
+// ---------- buildings per side ----------
+// The Ashen and the Drift have buildings of their own, <look>_<building>; the US and China share the plain ones. Which clan of
+// the Drift a player leads only changes the drawing: one line here picks its look.
+const lookOf = (side: Side | undefined, _owner: number) => (side === 'ashen' ? 'ash' : side === 'drift' ? 'veil' : '');
+const fetched = new Set<string>();
+// the model for a building put up by player `maker`. ready: false while its sheets are on their way
+export function bldModel(kind: string, side: Side | undefined, maker: number): { key: string; ready: boolean } {
+  const look = lookOf(side, maker), key = look + '_' + kind; if (!look || !MODELS[key]) return { key: kind, ready: true };
+  if (!fetched.has(look)) { fetched.add(look); fetchLook(look); fetchLive(look); }
+  const img = Assets.sprites[key]; if (!img || (img.complete && !img.naturalWidth)) return { key: kind, ready: true }; // not there: the plain one
+  return { key, ready: img.complete };
+}
 
 function hexRgb(h: string): [number, number, number] {
   const v = h.replace('#', ''); const f = v.length === 3 ? v.split('').map(c => c + c).join('') : v;

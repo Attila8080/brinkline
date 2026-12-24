@@ -15,4 +15,9 @@ for u in 'skiff drifter aegis manta needle strider'.split(): one(u, m[u]['span']
 for u in 'hound trooper piercer binder'.split(): one(u, 4.6 if u == 'hound' else 4.2, 1.15, [AIM, IDLE, WALK], 'al')
 for u in 'coyote mole rattler flak crow drumfire hauler'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'ash')
 for u in 'raider tube tube_crew rigger saboteur'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'ash')
+# the Ashen's and the Drift's own buildings, <look>_<building> (gen_jobs.py LOOKS)
+for l, mod, clan in (('ash', 'ash-bld', None), ('veil', 'al-bld', 'veil'), ('elders', 'al-bld', 'elders'), ('shards', 'al-bld', 'shards')):
+    for b in 'hq outpost pad barracks garage airpad turret gen'.split():
+        k = f'{l}_{b}'; one(k, m[k]['span'] * 1.12, m[k]['cy'], [('idle', 0, 12)], mod)
+        for j in J[k]: j.update(n='hq' if b == 'outpost' else b, **(dict(clan=clan) if clan else {}))
 json.dump(J, open('jobs-guide.json', 'w'))

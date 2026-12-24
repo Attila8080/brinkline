@@ -132,6 +132,9 @@ const PATHS: Record<string, string> = {
   rate: '<circle cx="10" cy="11" r="7"/><path d="M10 11V7M10 11l3 2M8 1.5h4"/>',
 };
 const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
+// the Ashen and the Drift have buildings of their own (models.ts bldModel); field works look the same for everyone
+const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', drift: 'veil' };
+export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : e.key);
 const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
 // 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale
 type Range = [number, number];
@@ -167,7 +170,7 @@ function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
       : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
     + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');
   const box = (cls: string, title: string, items: string[], empty: string) => `<div class="${cls}"><h4>${title}</h4><ul>${items.join('') || none(empty)}</ul></div>`;
-  return `<article data-unit="${e.key}"><div class="gpic"><div>${pic(e.key)}</div><h3>${e.name}<small>Tier ${d.tier}</small><small>${cost}</small></h3></div>
+  return `<article data-unit="${e.key}"><div class="gpic"><div>${pic(picOf(e, side))}</div><h3>${e.name}<small>Tier ${d.tier}</small><small>${cost}</small></h3></div>
 <div class="gtxt"><p>${about(e, side)}</p><dl>${stats}</dl></div>
 <div class="gvs">${b ? (gun ? box('good', 'Strong against', [], 'Hits infantry, vehicles and aircraft equally') : '') : box('good', 'Strong against', good, gun ? 'No bonus against any type' : 'Unarmed') + box('weak', 'Weak against', weak, gun ? 'No weak type' : 'Anything armed')}
 ${box('weak', 'Takes extra damage from', bad, 'Nothing')}</div></article>`;

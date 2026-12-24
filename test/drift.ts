@@ -60,7 +60,7 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   idle(w, TICK_HZ + 2); ok(near(b.sh, S * BLD_SHIELD.rate, S * BLD_SHIELD.rate * 0.15), `then it comes back at ${BLD_SHIELD.rate * 100}% a second`);
   const hp = b.hp; idle(w, sec(26)); ok(b.sh === S && b.hp === hp, 'all the way, and health does not');
   step(w, 0, { t: 'upgrade', bld: b.id } as any); idle(w, sec(120)); ok(b.lvl === 2 ? near(b.shMax, S * FACTORY.hpMul) && near(b.sh, b.shMax) : false, 'a factory upgrade strengthens the shield as well');
-  w.takeBld(b, 1); w.hurt(b, 50, null, 0); ok(b.owner === 1 && near(b.sh, b.shMax - 50), 'captured, it keeps its shield');
+  w.takeBld(b, 1); w.hurt(b, 50, null, 0); ok(b.owner === 1 && near(b.sh, b.shMax - 50), 'captured, it keeps its shield'); ok(b.maker === 0, 'and the look of the side that built it');
 }
 { // new troops are announced with their id, so the light can find them
   const w = fresh(), hq = w.get(w.players[0].hq)!, b = w.spawnBld('barracks', 0, hq.x + 150, hq.y, hq.id, 0, true); hq.slots[0] = b.id;
