@@ -26,3 +26,8 @@ strider). The hound has its own four-legged skeleton with the same poses as the 
 The strider walks: `WALK` in `gen_jobs.py` renders its hull once per step into a `strider_walk` sheet, which `models.ts` shows while it moves.
 `ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
 coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Same pipeline: `node measure.cjs ash:raider ash:coyote ...`.
+
+`al-bld.js`, `an-bld.js` and `ash-bld.js` hold the buildings of the Drift, the androids and the Ashen (`?u=al-bld&n=hq&clan=veil|elders|shards`,
+`?u=an-bld&n=hq`, `?u=ash-bld&n=hq`; names: hq, barracks, garage, airpad, pad, gen, turret). Same footprints and facing as the US buildings;
+the base gun and the turret head are the aiming part. The aliens' sheets of light are see-through materials (`FILM`, `BEAM`).
+Designs only so far: not in `gen_jobs.py` and not in the game.
