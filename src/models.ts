@@ -82,7 +82,8 @@ function blend(a: number) {
 }
 
 // The Shards glitter like cut diamonds: small stars flash at the brightest facets, on their own rhythm and quicker as the thing turns.
-const GLINTS = ['190,225,255', '225,205,255', '255,236,200'].map(rgb => { // white fire with a cold, violet or golden edge
+let stars: HTMLCanvasElement[] | null = null; // drawn on first use
+const makeStars = () => ['190,225,255', '225,205,255', '255,236,200'].map(rgb => { // white fire with a cold, violet or golden edge
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.translate(32, 32);
   const h = x.createRadialGradient(0, 0, 0, 0, 0, 20); h.addColorStop(0, `rgba(${rgb},0.9)`); h.addColorStop(0.3, `rgba(${rgb},0.35)`); h.addColorStop(1, `rgba(${rgb},0)`);
   x.fillStyle = h; x.fillRect(-32, -32, 64, 64); x.fillStyle = '#fff'; x.beginPath();
@@ -109,12 +110,12 @@ function spotsOf(sheet: string, col: number, row: number, px: number) {
 }
 // call right after drawing cell col,row of a sheet W wide with its corner at x,y; n = how many facets, size = of a full flash
 export function glint(ctx: CanvasRenderingContext2D, sheet: string, col: number, row: number, px: number, x: number, y: number, W: number, seed: number, turn: number, n: number, size: number) {
-  const t = performance.now() / 1000, a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
+  const S = (stars ||= makeStars()), t = performance.now() / 1000, a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
   spotsOf(sheet, col, row, px).slice(0, n).forEach(([sx, sy], i) => {
     const f = (t * (0.32 + 0.07 * i) + seed * 0.377 + i * 0.29 + turn * 0.9) % 1, k = ((f + 1) % 1) / 0.2; if (k >= 1) return; // lit a fifth of the time
     const b = Math.sin(k * Math.PI), z = size * (0.45 + 0.55 * b);
     ctx.globalAlpha = a * b; ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(GLINTS[(i + Math.floor(seed)) % GLINTS.length], x + sx * W - z / 2, y + sy * W - z / 2, z, z);
+    ctx.drawImage(S[(i + Math.floor(seed)) % S.length], x + sx * W - z / 2, y + sy * W - z / 2, z, z);
   });
   ctx.globalAlpha = a; ctx.globalCompositeOperation = op;
 }
