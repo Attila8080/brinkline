@@ -8,6 +8,7 @@ import { VIEW } from './game';
 import { Assets } from './assets';
 import { PCOL } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
+import { hasLive, liveCell, prepare, Want } from './live3d';
 
 export { MODELS, PROPS };
 const N = 32, STEP = (Math.PI * 2) / N;
@@ -79,6 +80,7 @@ function blend(a: number) {
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
+  if (hasLive(key) && drawLive(ctx, key, owner, x, y, o, at)) return true;
   const hb = blend(o.ang + VIEW.rot);
   const body = (d: number) => (m.walk && o.walk !== undefined && !o.char && frame(key + '_walk', owner, Math.floor(o.walk) % m.walk, d, m.px)) || pick(key, d);
   const hull = body(hb.d);
@@ -101,6 +103,33 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
       blit(ctx, top, wx - TW / 2, wy - tup - TW / 2, TW, o.flash);
       if (tb.d1 >= 0) { const t2 = pick(key + '_turret', tb.d1); if (t2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * tb.k; blit(ctx, t2, wx - TW / 2, wy - tup - TW / 2, TW, o.flash); ctx.globalAlpha = a; } }
     }
+  }
+  return true;
+}
+
+// ---------- live 3D (live3d.ts): the same picture as the sheets, but at the exact angle ----------
+const tintOf = (owner: number) => (owner >= 0 && PCOL[owner] ? hexRgb(PCOL[owner]) : NEUTRAL);
+let livePx = 1; // device px per game px, set once a frame
+function wants(key: string, owner: number, o: ModelDraw): [Want, Want | null] {
+  const m = MODELS[key], S = m.S * (o.scale || 1) * livePx, base = { tint: tintOf(owner), char: !!o.char, rimA: key === 'mast' ? 0.12 : 0.4 };
+  return [{ ...base, key, ang: o.ang + VIEW.rot, span: m.span, cy: m.cy, px: m.span * S, rim: 1 / m.px },
+    m.tur && o.tur !== undefined ? { ...base, key: key + '_turret', ang: o.tur + VIEW.rot, span: m.tur.span, cy: m.tur.cy, px: m.tur.span * S, rim: 1 / m.tur.px } : null];
+}
+// once a frame, before drawing: everything standing in view
+export function prepareLive(scale: number, list: { key: string; owner: number; o: ModelDraw }[]) {
+  livePx = scale; prepare(list.filter(q => hasLive(q.key)).flatMap(q => wants(q.key, q.owner, q.o)).filter((w): w is Want => !!w));
+}
+function drawLive(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key], [w, wt] = wants(key, owner, o), hull = liveCell(w), top = wt && liveCell(wt); if (!hull || (wt && !top)) return false;
+  const S = m.S * (o.scale || 1), W = m.span * S, up = ELEV_COS * S * m.cy;
+  at(x, y, o.lift || 0);
+  if (o.rise !== undefined && o.rise < 1) { // under construction: rising from the ground up
+    const k = 0.3 + 0.7 * o.rise, sh = hull.px * k; ctx.drawImage(hull.cv, 0, hull.px - sh, hull.px, sh, x - W / 2, y - up - W / 2 + W * (1 - k), W, W * k); return true;
+  }
+  blit(ctx, hull.cv, x - W / 2, y - up - W / 2, W, o.flash);
+  if (top) {
+    const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * S, pz = m.pivot[1] * S, T = m.tur!, TW = T.span * S, wx = x + px * c - pz * s, wy = y + px * s + pz * c;
+    at(wx, wy, o.lift || 0); blit(ctx, top.cv, wx - TW / 2, wy - ELEV_COS * S * T.cy - TW / 2, TW, o.flash);
   }
   return true;
 }

@@ -34,3 +34,16 @@ Designs only so far: not in `gen_jobs.py` and not in the game.
 
 Cut crystal: a material with `userData.gem` (0..1, strength) gets one tone per facet, and facets flash as `shot({ gem: 0..1 })` runs through one loop
 (`FLASH` in `render-game.html`). `window.glints(o)` lists the crystal tips in the frame, for the star glints the game draws on top. Used by the Shards.
+
+## Buildings drawn live in 3D
+
+Buildings, masts and crates are drawn at the exact camera angle by `src/live3d.ts` (WebGL2), so free turning is smooth. `bake.cjs` packs a model:
+only the triangles the camera can ever see, plus one texture with this page's own materials and light already in it.
+
+    node bake.cjs hq garage                                    # <key>: the file <key>.js
+    node bake.cjs trench=cn:trench ash_hq=ash-bld:hq al_hq=al-bld:hq@veil    # <key>=<file>:<name>@<clan>
+
+It writes `mesh/<key>.bin` + `.webp` (and `<key>_turret.*` for a part that aims), which the build ships by itself. The key must be in
+`src/models-data.ts` first. Notes: see-through materials stay see-through; crystals (`material.userData.gem` and the `aG` attribute) flash in the
+game; the sun belongs to the world, so a hull is lit once and an aiming part for 8 headings. Keep the sheets in `art/`: the top-down view, file:// pages and
+devices without WebGL2 use them. Add `?sprites=1` to the address to compare.

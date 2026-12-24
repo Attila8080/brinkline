@@ -10,7 +10,7 @@ const HAVE = new Set<string>(typeof __VOICE__ !== 'undefined' ? __VOICE__ : []);
 const url = (f: string) => 'audio/voice/' + f;
 
 // super units always speak for a mixed group
-const BOSSES = ['carrier', 'warden'];
+const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler'];
 // minimum seconds between the start of two lines
 const GAP: Record<VoiceEvent, number> = { select: 1.2, move: 1.2, attack: 0.8, hurt: 1.2, click: 0, load: 0.8, unload: 0.8 };
 const ORDERS: VoiceEvent[] = ['move', 'attack', 'load', 'unload', 'click']; // may cut a line that is still playing
@@ -38,10 +38,10 @@ function load(ac: AudioContext, f: string) {
     .finally(() => loading.delete(f));
 }
 
-/** load every line in the background (call at match start, after sound is unlocked) */
-export function preloadVoices() {
+/** load the lines of these units in the background (call at match start, after sound is unlocked); any other unit's lines load when first needed */
+export function preloadVoices(units: string[]) {
   const ac = sharedAudio(); if (!ac) return;
-  for (const f of HAVE) load(ac, f);
+  for (const f of HAVE) if (units.includes(f.split('_')[0])) load(ac, f);
 }
 
 function vol() { return AudioSettings.muted ? 0 : AudioSettings.voice; }

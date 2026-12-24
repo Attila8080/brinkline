@@ -8,7 +8,7 @@ import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB } from './data';
 import { Assets } from './assets';
-import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
+import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
@@ -1536,6 +1536,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
   for (const u of units) { if (hidden.has(u.id)) continue; const p = pos.get(u.id)!; const H = unitH(u); zOn(p.x, p.y); if (hasModel(u.kind)) { unitShade(ctx, u, p.x, p.y, H); continue; } unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
   clearZ(ctx);
 
+  prepareLive(RS.z * RS.dpr, [...blds.map(b => ({ key: b.kind as string, owner: b.owner, o: { ang: 0, tur: b.built && MODELS[b.kind]?.tur ? visOf(b).tur : undefined } })),
+    ...towers.map(t => ({ key: 'mast', owner: t.owner, o: { ang: 0, scale: t.value > 1 ? 1.3 : 1 } }))]);
   // ---- everything standing on the ground, back to front
   type Item = { d: number; x: number; y: number; f: () => void; id?: number }; // x, y: the point whose ground lifts it (high ground)
   const items: Item[] = [], put = (x: number, y: number, f: () => void, id?: number, bias = 0) => { if (id === undefined || !hidden.has(id)) items.push({ d: depth(x, y) + bias, x, y, f, id }); };
