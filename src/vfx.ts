@@ -167,6 +167,11 @@ export const BIOMES: Record<string, BiomePal> = {
     rock: '#8a857c', rockTop: '#a39d92', rockDark: '#4a4f52', rockShadow: 'rgba(18,22,26,0.45)', crack: 'rgba(55,58,60,0.55)', cliffLit: '#6e7172', cliffDark: '#4a4f52',
     water: '#3f4c52', waterDeep: '#2f3a3f', bank: '#5a5954', canopy: '#59473a', canopyLight: '#6f5a48', canopyDark: '#40332a',
     edge: '#3b444a', edgeLight: '#5d6266', mini: '#625a50', miniRock: '#33393d' },
+  // nuclear wasteland (2026-12-24): ash and scorch, rust, dead wood; poison pools are amber so they never read as a team colour
+  wasteland: { base: '#77706a', light: 'rgba(148,139,128,0.38)', dark: 'rgba(64,59,55,0.34)', gritDark: 'rgba(40,36,33,0.42)', gritLight: 'rgba(170,160,146,0.30)', track: 'rgba(48,42,38,0.26)',
+    rock: '#6b6259', rockTop: '#857a6e', rockDark: '#3f3934', rockShadow: 'rgba(15,12,10,0.48)', crack: 'rgba(30,26,24,0.6)', cliffLit: '#6e655c', cliffDark: '#433c36',
+    water: '#7d6d33', waterDeep: '#5e5226', bank: '#4b4136', canopy: '#3a332e', canopyLight: '#4e453d', canopyDark: '#2a2420',
+    edge: '#3a3430', edgeLight: '#5a5048', mini: '#5f5853', miniRock: '#35302c' },
 };
 export const biomeOf = (m: MapDef) => BIOMES[m.biome || 'desert'] || BIOMES.desert;
 
@@ -228,6 +233,15 @@ function paintDrawnBase(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, bio
     }
     // wildflower specks
     for (let i = 0; i < 260; i++) { c.fillStyle = R() < 0.5 ? 'rgba(235,228,190,0.55)' : 'rgba(200,170,90,0.5)'; c.fillRect(R() * m.w, R() * m.h, 3, 3); }
+  } else if (biome === 'wasteland') {
+    // scorch marks, old craters and cracks in the ash
+    for (let i = 0; i < 70; i++) {
+      const x = R() * m.w, y = R() * m.h, r = 40 + R() * 90, g = c.createRadialGradient(x, y, r * 0.2, x, y, r);
+      g.addColorStop(0, 'rgba(28,24,22,0.45)'); g.addColorStop(0.7, 'rgba(50,44,40,0.18)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 40; i++) { const x = R() * m.w, y = R() * m.h, r = 18 + R() * 30; c.strokeStyle = 'rgba(150,140,126,0.35)'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke(); c.fillStyle = 'rgba(30,26,24,0.35)'; c.beginPath(); c.arc(x + 2, y + 2, r * 0.75, 0, Math.PI * 2); c.fill(); }
+    c.strokeStyle = 'rgba(30,26,24,0.4)'; c.lineWidth = 2;
+    for (let i = 0; i < 500; i++) { let x = R() * m.w, y = R() * m.h; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (R() - 0.5) * 40; y += (R() - 0.5) * 40; c.lineTo(x, y); } c.stroke(); }
   } else {
     // flat slabs and tawny grass in the cracks
     for (let i = 0; i < 140; i++) {
@@ -655,7 +669,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
     } else if (e.t === 'trap') {
       if (e.kind === 'defused') { add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 8, grow: 46, col: '#9dffc0' }); for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-70, 70), vy: rnd(-70, 70), life: 0.4, size: 2, col: '#ffe066' }); }
       else if (e.kind === 'sprung') for (let i = 0; i < 14; i++) add({ k: 'dust', x: e.x, y: e.y, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.8, 1.4), size: 6, grow: 26, col: '180,150,108' });
-    } else if (e.t === 'tower') {
+    } else if (e.t === 'tower' && e.prev !== -2) {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.9, size: 20, grow: 140, col: e.owner >= 0 ? teamCol(e.owner) : '#dddddd' });
     } else if (e.t === 'crate') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 8, grow: 50, col: '#ffe066' });

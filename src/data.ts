@@ -331,11 +331,15 @@ export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDE
 export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
 
+// Derricks (Large maps, MC feedback 24 Dec): neutral bases to take over. Captured like a mast, then switched on for a
+// one-off cost; each one held pays supply and speeds up training at all its owner's factories (up to buildMax derricks).
+export const DERRICK = { cost: 150, income: 1.2, build: 0.05, buildMax: 3 }; // supply, supply/s (before supplyMul), +5% training speed each
+
 export const TIERS = [
   null,
   null,
-  { s: 250, p: 80, time: 45 }, // to tier 2
-  { s: 380, p: 160, time: 60 }, // to tier 3
+  { s: 200, p: 150, time: 60 }, // to tier 2 (MC, 24 Dec: teching was too easy on supply alone; power now matters, so masts do)
+  { s: 300, p: 300, time: 75 }, // to tier 3
 ];
 
 export const RULES = {
@@ -647,13 +651,16 @@ export const CP = {
   max: 30, // bank cap
   start: 0,
 };
-export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage' | 'promote';
+export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage' | 'promote'
+  // each side's own three (MC, 24 Dec: "need more leadership powers")
+  | 'paradrop' | 'emp' | 'cruise' | 'wave' | 'rally' | 'carpet' | 'ambush' | 'minefield' | 'rockets' | 'warp' | 'surge' | 'stasis';
 export interface PowerDef {
   key: PowerKind; name: string; tier: number; cost: number; cd: number; // cost in ★, cooldown in seconds
   r: number; // radius of the area (airstrike: half-width of the strip)
   delay: number; // seconds of visible warning before it lands
   dur: number; // seconds it lasts
   aimAnywhere?: boolean; // may be aimed into the dust (only the flare)
+  side?: Side; // only this side has it (left out = every side)
   info: string;
 }
 export const POWERS: Record<PowerKind, PowerDef> = {
@@ -664,6 +671,35 @@ export const POWERS: Record<PowerKind, PowerDef> = {
   screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
   promote: { key: 'promote', name: 'Promote', tier: 2, cost: 10, cd: 90, r: 200, delay: 0, dur: 0, info: 'Your units in the circle go up one rank (up to General)' },
   barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
+  // US: the balanced side calls in help from above
+  paradrop: { key: 'paradrop', side: 'us', name: 'Paradrop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A Rifle squad and a Rocket squad parachute in where you aim (needs free population)' },
+  emp: { key: 'emp', side: 'us', name: 'EMP strike', tier: 2, cost: 10, cd: 90, r: 200, delay: 2, dur: 0, info: 'Enemy vehicles and aircraft in the circle shut down for 6s' },
+  cruise: { key: 'cruise', side: 'us', name: 'Cruise missile', tier: 3, cost: 18, cd: 150, r: 140, delay: 5, dur: 0, info: 'One huge blast after a 5s warning: 520 damage, wrecks buildings too' },
+  // China: numbers
+  wave: { key: 'wave', side: 'china', name: 'Human wave', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Three Runner squads join the fight where you aim (needs free population)' },
+  rally: { key: 'rally', side: 'china', name: 'Rally cry', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 12, info: 'Your units in the circle move 25% faster and hit 20% harder for 12s' },
+  carpet: { key: 'carpet', side: 'china', name: 'Carpet bombing', tier: 3, cost: 16, cd: 120, r: 70, delay: 3, dur: 0, info: 'Bombers lay nine bombs along a long line after a 3s warning' },
+  // Ashen: subterfuge and explosives, cheaper
+  ambush: { key: 'ambush', side: 'ashen', name: 'Ambush', tier: 1, cost: 5, cd: 60, r: 240, delay: 0, dur: 25, info: 'Hides your units in the circle from enemy eyes for 25s, until they are right on top of you' },
+  minefield: { key: 'minefield', side: 'ashen', name: 'Minefield', tier: 2, cost: 7, cd: 75, r: 160, delay: 0, dur: 0, info: 'Plants five hidden mines across the circle' },
+  rockets: { key: 'rockets', side: 'ashen', name: 'Rocket rain', tier: 2, cost: 11, cd: 100, r: 260, delay: 2, dur: 5, info: 'Eighteen home-made rockets fall across a wide circle over 5s' },
+  // Drift: tech, shields
+  warp: { key: 'warp', side: 'drift', name: 'Warp-in', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Two Hounds warp in where you aim (needs free population)' },
+  surge: { key: 'surge', side: 'drift', name: 'Shield surge', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, info: 'Fills the shields of your units in the circle, and patches up 20% of their armour' },
+  stasis: { key: 'stasis', side: 'drift', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 6, info: 'Freezes every enemy ground unit in the circle for 6s' },
+};
+// which powers a side has: the shared seven plus its own three
+export const powersFor = (side: Side) => (Object.keys(POWERS) as PowerKind[]).filter(k => !POWERS[k].side || POWERS[k].side === side);
+// numbers for the side powers
+export const SIDE_POWER = {
+  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'] } as Record<string, string[]>,
+  empStun: 6, stasisStun: 6, // seconds
+  cruiseDmg: 520,
+  carpetLen: 760, carpetBombs: 9, carpetDmg: 100,
+  rocketShells: 18, rocketR: 45, rocketDmg: 55,
+  rallySpeed: 1.25, rallyDmg: 1.2,
+  mines: 5,
+  surgeHeal: 0.2,
 };
 export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
 export const STRIKE = {

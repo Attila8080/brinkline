@@ -6,13 +6,14 @@ import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, Clan, clansFor, setPlayerClans } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, Clan, clansFor, setPlayerClans, DERRICK, powersFor } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices, setVoiceClan } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
+const phoneScreen = () => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
 
 // Camera projection. 'iso' = 2:1 isometric (default since Dec 2026), 'top' = straight down: the map is turned 45 degrees and
 // tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
@@ -77,7 +78,7 @@ export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
   if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : BIG_HULL.has(e.kind) ? 17 : e.kind === 'scout' ? 10 : 13; }
-  if (e.type === 'tower') return 30;
+  if (e.type === 'tower' || e.type === 'derrick') return 30;
   return 0;
 }
 // Elevated maps are iso only: for the match the view is iso and the toggle is locked; lockIso(false) puts the player's own view back
@@ -354,9 +355,9 @@ export class Game {
           const d = POWERS[e.kind as PowerKind];
           if (e.owner === this.me) { sfx('power_' + e.kind); this.toast(`${d.name} called in`); }
           else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
-          else if (e.kind === 'airstrike' || e.kind === 'barrage') {
+          else if (['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis'].includes(e.kind!)) {
             // everyone sees the warning; shout if it is coming down on my stuff
-            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : e.kind === 'carpet' ? 380 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }
           break;
         }
@@ -386,11 +387,17 @@ export class Game {
           if (e.kind === 'back') { if (e.owner === this.me) this.toast('Your vehicle is back under your control'); break; }
           const s = Math.round(ANDROID.overrideT / TICK_HZ), name = nameOfUnit(e.kind!);
           if (e.owner === this.me) this.toast(`Enemy ${name} is yours for ${s} seconds`);
-          else if (e.prev === this.me) { this.toast(`An enemy Cipher took over your ${name} for ${s} seconds`); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (e.prev === this.me) { this.toast(`The enemy took over your ${name} for ${s} seconds`); this.lastAlert = { x: e.x, y: e.y }; }
           break;
         }
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
         case 'tower':
+          if (e.kind === 'derrick') { // derricks: switched on for a one-off cost
+            if (e.prev === -2) { if (e.owner === this.me) this.toast(`Derrick ready: needs ${DERRICK.cost} supply to switch on`); }
+            else if (e.owner === this.me) { this.toast(`Derrick switched on (-${DERRICK.cost} supply): +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply/s, faster training`); sfx('tower_captured'); }
+            else if (e.prev === this.me) { this.toast('Derrick lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
+            break;
+          }
           if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
           else if (e.prev === this.me) { this.toast('Signal mast lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
           else if (e.owner >= 0) this.toast(this.world.isAlly(this.me, e.owner) ? `${this.nameOf(e.owner)} took a signal mast` : 'Enemy took a signal mast');
@@ -501,7 +508,7 @@ export class Game {
     if (this.targetMode && (ac.a === 'pick' || ac.a === 'command' || ac.a === 'tap')) {
       const tm = this.targetMode; this.targetMode = null; tm.run(ac.x, ac.y); this.onChange(); return;
     }
-    if (this.targetMode?.power === 'airstrike' && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
+    if ((this.targetMode?.power === 'airstrike' || this.targetMode?.power === 'carpet') && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
     switch (ac.a) {
       case 'turnAim': this.aimDir = (this.aimDir + ac.d + 8) % 8; break;
       case 'tap': {
@@ -778,14 +785,15 @@ export class Game {
     return r; // no Sell: a bunker stays until it is destroyed
   }
 
-  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / 690)); } // ~15% closer than before (playtest: units too small)
+  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / (phoneScreen() ? 560 : 690))); } // ~15% closer than before (playtest: units too small); phones ~23% closer again (MC, 24 Dec)
 
   // enemy Saboteurs that look like one of my own squads from here
   fooledBy(e: Ent) { return this.pl.alive && this.world.winner < 0 && this.world.disguisedTo(e, this.me); }
 
   inspect(e: Ent) {
     if (this.fooledBy(e)) { this.toast(`${UNITS[startInf(this.pl.side)].name}: not answering orders`); return; }
-    if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
+    if (e.type === 'derrick') this.toast(e.owner === this.me ? `Your derrick: +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second, and each derrick you hold trains units ${Math.round(DERRICK.build * 100)}% faster (up to ${DERRICK.buildMax})` : `Derrick: stand a unit next to it, then pay ${DERRICK.cost} supply to switch it on. Pays +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second and trains your units ${Math.round(DERRICK.build * 100)}% faster`);
+    else if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
     else if (e.type === 'crate' && e.rig >= 0 && (this.world.isAlly(e.rig, this.me) || this.world.foundBy(e, this.me))) this.toast(this.world.isAlly(e.rig, this.me) ? 'Rigged crate: it blows up under the enemy who takes it' : 'Rigged crate! Send Engineers to defuse it, or keep away');
     else if (e.type === 'crate') this.toast(e.kind === 'power' ? 'Power crate: drive any ground unit over it for 25, 50 or 75 power'
       : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'
@@ -808,7 +816,7 @@ export class Game {
   }
   powersRadial(): Radial {
     const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [] };
-    for (const k of POWER_KEYS) {
+    for (const k of powersFor(this.pl.side)) {
       const d = POWERS[k];
       r.items.push({ label: d.name, sub: `${d.cost}★`, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
         badge: () => this.pl.tier < d.tier ? `🔒 T${d.tier}` : '',

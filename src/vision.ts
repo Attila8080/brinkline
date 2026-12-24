@@ -22,7 +22,7 @@ export function setDustMotion(on: boolean) { FOG.motion = on; try { localStorage
 // haze look. Unseen = denser; seen-before = a thin veil. Visible = clear.
 const ALPHA_UNSEEN = 0.80, ALPHA_SEEN = 0.46;
 // pale dust, lighter than the ground so it reads as air, not as darkness: sand haze, grassland mist, rocky grey dust
-const HAZES: Record<string, number[]> = { desert: [201, 176, 138], grassland: [192, 196, 168], rocky: [184, 180, 172] };
+const HAZES: Record<string, number[]> = { desert: [201, 176, 138], grassland: [192, 196, 168], rocky: [184, 180, 172], wasteland: [172, 166, 156] };
 
 export class Vision {
   cols: number; rows: number;
