@@ -5,7 +5,7 @@ import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
+import { UNITS, BLDS, TIERS, RULES, DERRICK, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
@@ -77,7 +77,7 @@ export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
   if (e.type === 'unit') { const c = UNITS[e.kind].cls; return e.kind === 'carrier' ? 80 : c === 'air' ? 56 : c === 'inf' ? 6 : BIG_HULL.has(e.kind) ? 17 : e.kind === 'scout' ? 10 : 13; }
-  if (e.type === 'tower') return 30;
+  if (e.type === 'tower' || e.type === 'derrick') return 30;
   return 0;
 }
 // Elevated maps are iso only: for the match the view is iso and the toggle is locked; lockIso(false) puts the player's own view back
@@ -378,6 +378,12 @@ export class Game {
         }
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
         case 'tower':
+          if (e.kind === 'derrick') { // derricks: switched on for a one-off cost
+            if (e.prev === -2) { if (e.owner === this.me) this.toast(`Derrick ready: needs ${DERRICK.cost} supply to switch on`); }
+            else if (e.owner === this.me) { this.toast(`Derrick switched on (-${DERRICK.cost} supply): +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply/s, faster training`); sfx('tower_captured'); }
+            else if (e.prev === this.me) { this.toast('Derrick lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
+            break;
+          }
           if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
           else if (e.prev === this.me) { this.toast('Signal mast lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
           else if (e.owner >= 0) this.toast(this.world.isAlly(this.me, e.owner) ? `${this.nameOf(e.owner)} took a signal mast` : 'Enemy took a signal mast');
@@ -772,7 +778,8 @@ export class Game {
 
   inspect(e: Ent) {
     if (this.fooledBy(e)) { this.toast(`${UNITS[startInf(this.pl.side)].name}: not answering orders`); return; }
-    if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
+    if (e.type === 'derrick') this.toast(e.owner === this.me ? `Your derrick: +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second, and each derrick you hold trains units ${Math.round(DERRICK.build * 100)}% faster (up to ${DERRICK.buildMax})` : `Derrick: stand a unit next to it, then pay ${DERRICK.cost} supply to switch it on. Pays +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second and trains your units ${Math.round(DERRICK.build * 100)}% faster`);
+    else if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
     else if (e.type === 'crate' && e.rig >= 0 && (this.world.isAlly(e.rig, this.me) || this.world.foundBy(e, this.me))) this.toast(this.world.isAlly(e.rig, this.me) ? 'Rigged crate: it blows up under the enemy who takes it' : 'Rigged crate! Send Engineers to defuse it, or keep away');
     else if (e.type === 'crate') this.toast(e.kind === 'power' ? 'Power crate: drive any ground unit over it for 25, 50 or 75 power'
       : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'

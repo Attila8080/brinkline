@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, DERRICK, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, SHIELD, DOME, DRIFT } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -28,7 +28,7 @@ export type Command =
 
 export interface Cmd { tick: number; player: number; c: Command }
 
-export type EntType = 'unit' | 'bld' | 'tower' | 'crate' | 'site';
+export type EntType = 'unit' | 'bld' | 'tower' | 'crate' | 'site' | 'derrick';
 
 export interface Ent {
   id: number; type: EntType; kind: string; owner: number;
@@ -66,6 +66,7 @@ export interface Ent {
 export interface Player {
   id: number; name: string; side: Side; supply: number; power: number; tier: number; tierProg: number;
   pop: number; popCap: number; alive: boolean; towers: number; hq: number;
+  derricks: number; // derricks held (counted once a second, for the training speed bonus)
   pts: number; // capture the flag: possession points earned by holding bases
   salvage: boolean; salvageProg: number; // Salvage Protocols research
   camo: boolean; camoProg: number; // sniper Camouflage research
@@ -129,7 +130,7 @@ export function sightOf(e: Ent): number {
     return e.gar ? r * e.garSight : r; // in a bunker: +50% line of sight
   }
   if (e.type === 'bld') return !e.built ? SIGHT.building : e.kind === 'hq' ? SIGHT.hq : e.kind === 'outpost' ? SIGHT.outpost : e.kind === 'turret' ? SIGHT.turret : FIELD[e.kind] ? SIGHT.bunker : SIGHT.bld;
-  if (e.type === 'tower') return e.owner >= 0 ? SIGHT.mast : 0;
+  if (e.type === 'tower' || e.type === 'derrick') return e.owner >= 0 ? SIGHT.mast : 0;
   return 0;
 }
 
@@ -184,7 +185,7 @@ export class World {
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
-        pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, towers: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {},
+        pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, towers: 0, derricks: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {},
         stats: newStats() });
       if (this.players[i].side === 'ashen') this.sneaky = true;
       const s = map.starts[i];
@@ -196,6 +197,7 @@ export class World {
       for (const [kind, dx, dy] of SIDES[this.players[i].side].start) { this.spawnUnit(kind, i, s.x + toCentre * dx, s.y + dy); this.players[i].pop += UNITS[kind].pop; }
     }
     for (const t of map.towers) { const e = this.newEnt('tower', 'tower', -1, t.x, t.y, 1, 30); e.value = t.value; }
+    for (const d of map.derricks || []) this.newEnt('derrick', 'derrick', -1, d.x, d.y, 1, 30);
     for (const s of map.sites) this.newEnt('site', 'site', -1, s.x, s.y, 1, 36);
     for (let i = 0; i < 3; i++) this.spawnCrate();
     this.sCols = Math.ceil(map.w / SIGHT.cell); this.sRows = Math.ceil(map.h / SIGHT.cell);
@@ -477,7 +479,11 @@ export class World {
     this.events.push({ t: 'rank', owner: u.owner, x: u.x, y: u.y, kind: RANKS.names[r] });
   }
   // ticks a factory needs to train one unit (Level 2+ trains faster)
-  trainTicks(b: Ent, kind: string) { const t = sec(UNITS[kind].time); return b.lvl >= 2 ? Math.floor(t * FACTORY.trainMul) : t; }
+  trainTicks(b: Ent, kind: string) {
+    const t = sec(UNITS[kind].time), d = Math.min(DERRICK.buildMax, b.owner >= 0 ? this.players[b.owner].derricks : 0);
+    const f = d ? 1 / (1 + DERRICK.build * d) : 1; // each derrick held trains 5% faster
+    return Math.floor(t * (b.lvl >= 2 ? FACTORY.trainMul : 1) * f);
+  }
   // the next upgrade step of a factory, supply pad, turret, Command base gun or mast laser (undefined = top level or none)
   nextLevel(b: Ent) {
     if (b.type === 'tower') return b.owner >= 0 ? LASER.levels[b.laser] : undefined;
@@ -796,6 +802,7 @@ export class World {
     pl.alive = false;
     for (const o of this.ents.values()) if (o.owner === pid && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
     for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === pid) { t.owner = -1; t.capProg = 0; this.wreckLaser(t); }
+    for (const t of this.ents.values()) if (t.type === 'derrick' && t.owner === pid) { t.owner = -1; t.capProg = 0; }
   }
 
   // ---------- APC ----------
@@ -960,10 +967,10 @@ export class World {
     if (this.weather.length) this.updateWeather();
     if (this.dayLen) this.night = this.nightAt(this.tick);
 
-    let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [];
+    let units: Ent[] = []; const blds: Ent[] = [], towers: Ent[] = [], crates: Ent[] = [], derricks: Ent[] = [];
     for (const e of this.ents.values()) {
       if (e.type === 'unit') units.push(e); else if (e.type === 'bld') blds.push(e);
-      else if (e.type === 'tower') towers.push(e); else if (e.type === 'crate') crates.push(e);
+      else if (e.type === 'tower') towers.push(e); else if (e.type === 'crate') crates.push(e); else if (e.type === 'derrick') derricks.push(e);
     }
 
     if (units.length) this.shieldStep(units);
@@ -1187,6 +1194,7 @@ export class World {
 
     // towers
     for (const t of towers) this.towerStep(t, units);
+    for (const d of derricks) this.captureStep(d, units);
 
     // deaths
     for (const e of [...this.ents.values()]) if ((e.type === 'unit' || e.type === 'bld') && e.hp <= 0) this.removeEnt(e, true);
@@ -1207,6 +1215,7 @@ export class World {
       if (e.type === 'bld' && e.built) s += (BLDS[e.kind].income || 0) * (e.kind === 'pad' && e.lvl >= 2 ? BLD_UP.padIncome : 1);
       if (e.type === 'bld' && e.built) p += BLDS[e.kind].pincome || 0;
       if (e.type === 'tower') { p += this.mastPower(e); s += RULES.towerSupply * e.value; }
+      if (e.type === 'derrick') s += DERRICK.income;
     }
     const alive = this.players.filter(q => q.alive);
     const minHeld = Math.min(...alive.map(q => held[q.id]));
@@ -1237,6 +1246,7 @@ export class World {
       for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pl.id && e.built && trainsOf(e.kind, pl.side)) { st.prodTotal++; if (!e.queue.length) st.prodIdle++; }
       const r = this.rates(pl.id);
       pl.towers = r.towers;
+      pl.derricks = 0; for (const e of this.ents.values()) if (e.type === 'derrick' && e.owner === pl.id) pl.derricks++;
       const m = this.incomeMul[pl.id] ?? 1;
       pl.supply += r.s * m; pl.power += r.p * m; pl.stats.supplyEarned += r.s * m;
       this.addCp(pl.id, CP.trickle);
@@ -1255,7 +1265,12 @@ export class World {
       }
     }
     if (t.owner >= 0 && t.laser > 0) this.laserStep(t);
-    const r = RULES.towerRadius;
+    this.captureStep(t, units);
+  }
+
+  // taking a mast or a derrick: stand next to it; enemies first knock it back to neutral
+  captureStep(t: Ent, units: Ent[]) {
+    const r = RULES.towerRadius, mast = t.type === 'tower';
     const present: number[] = this.players.map(() => 0);
     for (const u of units) {
       const d = UNITS[u.kind];
@@ -1273,15 +1288,20 @@ export class World {
     if (t.owner >= 0) {
       // neutralise enemy tower first
       t.capProg -= rate;
-      if (t.capProg <= 0) { const prev = t.owner; t.owner = -1; t.capOwner = -1; t.capProg = 0; this.wreckLaser(t); this.events.push({ t: 'tower', owner: -1, prev, x: t.x, y: t.y }); this.mastTrap(t, p); }
+      if (t.capProg <= 0) { const prev = t.owner; t.owner = -1; t.capOwner = -1; t.capProg = 0; if (mast) { this.wreckLaser(t); this.mastTrap(t, p); } this.events.push({ t: 'tower', owner: -1, prev, x: t.x, y: t.y, kind: t.type }); }
       return;
     }
     if (t.capOwner !== p) { t.capOwner = p; t.capProg = 0; }
     t.capProg += rate;
     if (t.capProg >= RULES.captureTicks) {
+      if (!mast) { // a derrick is switched on for a one-off cost; until its taker can pay, the capture waits at full
+        const pl = this.players[p];
+        if (pl.supply < DERRICK.cost) { t.capProg = RULES.captureTicks; if (this.tick % sec(5) === 0) this.events.push({ t: 'tower', owner: p, prev: -2, x: t.x, y: t.y, kind: 'derrick' }); return; }
+        pl.supply -= DERRICK.cost;
+      }
       t.owner = p; t.capProg = RULES.captureTicks;
-      this.players[p].stats.towersTaken++; this.addCp(p, CP.mast);
-      this.events.push({ t: 'tower', owner: p, prev: -1, x: t.x, y: t.y });
+      if (mast) { this.players[p].stats.towersTaken++; this.addCp(p, CP.mast); }
+      this.events.push({ t: 'tower', owner: p, prev: -1, x: t.x, y: t.y, kind: t.type });
     }
   }
 

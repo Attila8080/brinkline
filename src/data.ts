@@ -259,11 +259,15 @@ export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDE
 export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
 
+// Derricks (Large maps, MC feedback 24 Dec): neutral bases to take over. Captured like a mast, then switched on for a
+// one-off cost; each one held pays supply and speeds up training at all its owner's factories (up to buildMax derricks).
+export const DERRICK = { cost: 150, income: 1.2, build: 0.05, buildMax: 3 }; // supply, supply/s (before supplyMul), +5% training speed each
+
 export const TIERS = [
   null,
   null,
-  { s: 250, p: 80, time: 45 }, // to tier 2
-  { s: 380, p: 160, time: 60 }, // to tier 3
+  { s: 200, p: 150, time: 60 }, // to tier 2 (MC, 24 Dec: teching was too easy on supply alone; power now matters, so masts do)
+  { s: 300, p: 300, time: 75 }, // to tier 3
 ];
 
 export const RULES = {

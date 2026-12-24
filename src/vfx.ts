@@ -638,7 +638,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
     } else if (e.t === 'trap') {
       if (e.kind === 'defused') { add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 8, grow: 46, col: '#9dffc0' }); for (let i = 0; i < 6; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-70, 70), vy: rnd(-70, 70), life: 0.4, size: 2, col: '#ffe066' }); }
       else if (e.kind === 'sprung') for (let i = 0; i < 14; i++) add({ k: 'dust', x: e.x, y: e.y, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.8, 1.4), size: 6, grow: 26, col: '180,150,108' });
-    } else if (e.t === 'tower') {
+    } else if (e.t === 'tower' && e.prev !== -2) {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.9, size: 20, grow: 140, col: e.owner >= 0 ? teamCol(e.owner) : '#dddddd' });
     } else if (e.t === 'crate') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 8, grow: 50, col: '#ffe066' });
