@@ -5,7 +5,8 @@
 //   xstrat   full 1v1 matches: five plans of a against five plans of b, seats swapped every game
 //   xai      full 1v1 matches with the game's own computer player on both sides, per level
 //   xround   every side against every other, all plans, on every processor core: one table for a rebalancing round
-//            (--n games per plan pairing, default 2 = 50 games per pair of sides; --only ashen = just the pairs with that side; --teams us,china,veil = only these; --seed 9000 = other matches than usual)
+//            (--n games per plan pairing, default 2 = 50 games per pair of sides; --only ashen = just the pairs with that side; --teams us,china,veil = only these; --seed 9000 = other matches than usual;
+//            --ai hard = the game's own computer player on both sides instead of the plans, --n games per pair of sides)
 // Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
 //           --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
 import { StratAI, STRATS, Strat } from './balance-sim';
@@ -148,7 +149,7 @@ if (MODE === 'xai') {
 }
 
 // One round: the same seeds and maps every time, so two patches can be compared game by game.
-const SEED = +opt('seed', '3000');
+const SEED = +opt('seed', '3000'), AI_LEVEL = opt('ai', '') as AiLevel | '';
 interface Job { a: Side; b: Side; pa: string; pb: string; i: number }
 interface Done { job: Job; score: number; min: number; made: Record<string, number>[]; lost: Record<string, number>[]; tier: number[] }
 function play(j: Job): Done {
@@ -158,6 +159,7 @@ function play(j: Job): Done {
     const spawn = x.spawnUnit.bind(x), gone = (x as any).removeEnt.bind(x);
     x.spawnUnit = (k, o, px, py) => { const m = made[row(o)]; m[k] = (m[k] || 0) + 1; return spawn(k, o, px, py); };
     (x as any).removeEnt = (e: any, died: boolean) => { if (died && e.type === 'unit') { const m = lost[row(e.owner)]; m[e.kind] = (m[e.kind] || 0) + 1; } return gone(e, died); };
+    if (AI_LEVEL) { x.incomeMul = [AI_PROFILES[AI_LEVEL].income, AI_PROFILES[AI_LEVEL].income]; return [0, 1].map(p => new AI(p, AI_LEVEL, seed + p)); }
     return [0, 1].map(p => new StratAI(p, p === seat ? PLANS[j.a][j.pa] : PLANS[j.b][j.pb], seed + p));
   }, seed, j.i, sides);
   return { job: j, score: w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0, min: w.tick / sec(60), made, lost, tier: [w.players[seat].tier, w.players[1 - seat].tier] };
@@ -170,6 +172,7 @@ if (MODE === 'xround' && process.send) {
   let c = 0;
   for (let x = 0; x < keys.length; x++) for (let y = x + 1; y < keys.length; y++) {
     if (only && keys[x] !== only && keys[y] !== only) continue;
+    if (AI_LEVEL) { for (let g = 0; g < G; g++) jobs.push({ a: keys[x], b: keys[y], pa: AI_LEVEL, pb: AI_LEVEL, i: g }); continue; }
     for (const pa of Object.keys(PLANS[keys[x]])) for (const pb of Object.keys(PLANS[keys[y]])) {
       if (pa === 'dogs' || pb === 'dogs') continue; // a dogs-only army is no real plan: it cannot hurt vehicles or buildings
       for (let g = 0; g < G; g++) jobs.push({ a: keys[x], b: keys[y], pa, pb, i: g + c % 10 });
@@ -182,8 +185,8 @@ if (MODE === 'xround' && process.send) {
     const res = (f: (s: Side, o: Side, plan: string) => boolean) => all.flatMap(d => [...(f(d.job.a, d.job.b, d.job.pa) ? [d.score] : []), ...(f(d.job.b, d.job.a, d.job.pb) ? [1 - d.score] : [])]);
     console.log(`\n${all.length} games, ${(all.reduce((a, d) => a + d.min, 0) / all.length).toFixed(1)} min a game. Row side's wins:\n` + ''.padEnd(10) + keys.map(k => k.padStart(9)).join('') + '      all');
     for (const s of keys) console.log(s.padEnd(10) + keys.map(o => (o === s ? '-' : pct(res((a, b) => a === s && b === o))).padStart(9)).join('') + pct(res(a => a === s)).padStart(9));
-    console.log('\nEach plan of a side against everything the others do:');
-    for (const s of keys) console.log(s.padEnd(10) + Object.keys(PLANS[s]).filter(p => p !== 'dogs').map(p => `${p} ${pct(res((a, _, q) => a === s && q === p))}`.padStart(16)).join(''));
+    if (!AI_LEVEL) console.log('\nEach plan of a side against everything the others do:');
+    if (!AI_LEVEL) for (const s of keys) console.log(s.padEnd(10) + Object.keys(PLANS[s]).filter(p => p !== 'dogs').map(p => `${p} ${pct(res((a, _, q) => a === s && q === p))}`.padStart(16)).join(''));
     console.log('\nTrained a game (share lost):');
     for (const s of keys) {
       const m: Record<string, number> = {}, l: Record<string, number> = {}; let n = 0;

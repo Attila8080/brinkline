@@ -81,10 +81,15 @@ export const STRATS: Record<string, Strat> = {
   tech: { name: 'Turtle to Warden + artillery', prof: { firstAttack: 13, attackAt: 24, tier2: 3, tier3: 7.5 }, builds: ['pad', 'barracks', 'turret', 'pad', 'garage', 'pad', 'turret', 'airpad'], mix: { warden: 6, artillery: 2, tank: 1, rifle: 1, rocket: 1 } },
 };
 
+// how much bigger an army a side gathers before it attacks (the Ashen win far less without it)
+const PLAN_BULK: Partial<Record<DATA.Side, number>> = { ashen: 1.4, elders: 1.15, veil: 1.1 };
+
 export class StratAI extends AI {
   p: AiProfile;
   constructor(me: number, public st: Strat, seed: number, base: AiProfile = BASE) { super(me, 'normal', seed); this.p = { ...base, ...st.prof }; this.attackAt = this.p.attackAt; }
   get prof() { return this.p; }
+  // fixed here, apart from the computer player's own habits (ai.ts), so that teaching it something does not move these results
+  habits(w: World) { return { taste: {}, bulk: PLAN_BULK[w.players[this.me].side] ?? 1, tech: 0 }; }
   think(w: World): Command[] {
     const out = super.think(w);
     if (!this.st.builds && !this.st.mix) return out;
