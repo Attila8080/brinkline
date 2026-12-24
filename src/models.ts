@@ -7,9 +7,9 @@
 import { VIEW } from './game';
 import { Assets } from './assets';
 import { PCOL } from './data';
-import { MODELS } from './models-data';
+import { MODELS, PROPS, Prop } from './models-data';
 
-export { MODELS };
+export { MODELS, PROPS };
 const N = 32, STEP = (Math.PI * 2) / N;
 const NEUTRAL: [number, number, number] = [185, 185, 173];
 const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
@@ -24,11 +24,11 @@ function hexRgb(h: string): [number, number, number] {
 // frame cache: sheet + owner colour + frame cell -> canvas with team colour painted in
 const cache = new Map<string, HTMLCanvasElement | null>();
 let cached = 0;
-function frame(sheet: string, owner: number, col: number, row: number, px: number): CanvasImageSource | null {
+function frame(sheet: string, owner: number, col: number, row: number, px: number, char = false): CanvasImageSource | null {
   const img = Assets.getSprite(sheet); if (!img) return null;
   if (Assets.sprites[sheet + '_team'] && !Assets.getSprite(sheet + '_team')) return null; // mask still loading
   const colr = owner >= 0 && PCOL[owner] ? PCOL[owner] : 'n';
-  const k = sheet + '|' + colr + '|' + col + '|' + row;
+  const k = (char ? '!' : '') + sheet + '|' + colr + '|' + col + '|' + row;
   let c = cache.get(k);
   if (c === undefined) {
     if (cached > 6000) { cache.clear(); cached = 0; } // safety valve; frames are re-made on demand
@@ -41,6 +41,7 @@ function frame(sheet: string, owner: number, col: number, row: number, px: numbe
       tx.globalCompositeOperation = 'source-in'; const [r, g, b] = colr === 'n' ? NEUTRAL : hexRgb(colr); tx.fillStyle = `rgb(${r},${g},${b})`; tx.fillRect(0, 0, px, px);
       x.globalCompositeOperation = 'multiply'; x.drawImage(t, 0, 0); x.globalCompositeOperation = 'source-over';
     } else try { paintTeam(x, px, colr === 'n' ? NEUTRAL : hexRgb(colr)); } catch { /* file:// pages can't read pixels: plain art still works */ }
+    if (char) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(20,16,13,0.8)'; x.fillRect(0, 0, px, px); x.globalCompositeOperation = 'source-over'; } // burnt out
     cache.set(k, c); cached++;
   }
   return c;
@@ -63,7 +64,9 @@ function paintTeam(x: CanvasRenderingContext2D, px: number, [tr, tg, tb]: [numbe
 
 const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
 
-export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number }
+export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number; scale?: number;
+  char?: boolean; // burnt-out wreck: the same art, charred
+  rise?: number } // 0..1: only the lower part has been built so far
 
 // While the camera swings, the two nearest rendered angles are blended so the art turns smoothly instead of stepping.
 function blend(a: number) {
@@ -74,22 +77,27 @@ function blend(a: number) {
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
   const m = MODELS[key]; if (!m) return false;
-  const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, m.px);
+  const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
   const hb = blend(o.ang + VIEW.rot);
   const hull = pick(key, hb.d);
   if (!hull) return false;
-  const W = m.span * m.S, up = ELEV_COS * m.S; // frame centre is 1 m above the ground point
+  const S = m.S * (o.scale || 1), W = m.span * S, up = ELEV_COS * S * m.cy; // the frame centre is cy metres above the ground point
+  if (o.rise !== undefined && o.rise < 1) { // under construction: rising from the ground up
+    const k = 0.3 + 0.7 * o.rise, sy = Math.round(m.px * (1 - k)), sh = m.px - sy;
+    at(x, y, o.lift || 0); ctx.drawImage(hull, 0, sy, m.px, sh, x - W / 2, y - up - W / 2 + (W * sy) / m.px, W, (W * sh) / m.px);
+    return true;
+  }
   at(x, y, o.lift || 0);
   blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
   if (hb.d1 >= 0) { const h2 = pick(key, hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
   if (m.tur && o.tur !== undefined) {
     const tb = blend(o.tur + VIEW.rot), top = pick(key + '_turret', tb.d);
     if (top) {
-      const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * m.S, pz = m.pivot[1] * m.S;
+      const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * S, pz = m.pivot[1] * S, T = m.tur, TW = T.span * S, tup = ELEV_COS * S * T.cy;
       const wx = x + px * c - pz * s, wy = y + px * s + pz * c;
       at(wx, wy, o.lift || 0);
-      blit(ctx, top, wx - W / 2, wy - up - W / 2, W, o.flash);
-      if (tb.d1 >= 0) { const t2 = pick(key + '_turret', tb.d1); if (t2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * tb.k; blit(ctx, t2, wx - W / 2, wy - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
+      blit(ctx, top, wx - TW / 2, wy - tup - TW / 2, TW, o.flash);
+      if (tb.d1 >= 0) { const t2 = pick(key + '_turret', tb.d1); if (t2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * tb.k; blit(ctx, t2, wx - TW / 2, wy - tup - TW / 2, TW, o.flash); ctx.globalAlpha = a; } }
     }
   }
   return true;
@@ -98,14 +106,14 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
 // Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
 export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
   const m = MODELS[key]; if (!m) return false;
-  const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : frame(key + '_top', owner, 0, 0, m.px);
+  const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : frame(key + '_top', owner, 0, 0, m.px, o.char);
   if (!hull) return false;
-  const W = m.span * m.S;
+  const S = m.S * (o.scale || 1), W = m.span * S;
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.ang);
   blit(ctx, hull, -W / 2, -W / 2, W, o.flash);
   if (m.tur && o.tur !== undefined) {
-    const top = frame(key + '_top_turret', owner, 0, 0, m.px);
-    if (top) { ctx.translate(m.pivot[0] * m.S, m.pivot[1] * m.S); ctx.rotate(o.tur - o.ang); blit(ctx, top, -W / 2, -W / 2, W, o.flash); }
+    const top = frame(key + '_top_turret', owner, 0, 0, m.tur.px, o.char), TW = m.tur.span * S;
+    if (top) { ctx.translate(m.pivot[0] * S, m.pivot[1] * S); ctx.rotate(o.tur - o.ang); blit(ctx, top, -TW / 2, -TW / 2, TW, o.flash); }
   }
   ctx.restore();
   return true;
@@ -115,7 +123,7 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
 export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number, at: (x: number, y: number, lift: number) => void) {
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key, owner, 6, dirOf(ang + VIEW.rot), m.px); if (!img) return;
-  const W = m.span * m.S, up = ELEV_COS * m.S, ea = k * k; // falls slowly first, then fast
+  const W = m.span * m.S, up = ELEV_COS * m.S * m.cy, ea = k * k; // falls slowly first, then fast
   at(x, y, 0);
   const g = ctx.globalAlpha; ctx.save(); ctx.globalAlpha = g * a;
   ctx.translate(x, y); ctx.rotate(side * ea * 1.45); ctx.scale(1, 1 - ea * 0.15);
@@ -149,3 +157,45 @@ export function infPose(moving: boolean, track: number, recoil: number, aimT: nu
   return 6;
 }
 
+
+// ---------- ground shadows from the models' real shape ----------
+// Every model ships the points of its few biggest solids (models-data.ts). Each solid is thrown along the sun and
+// outlined; the outlines of one object make one path, so overlapping parts never darken twice.
+// sx, sy = shadow offset in world px per px of height. The path is in world px around the object's centre.
+type Pt = [number, number];
+const shades = new Map<string, Path2D>();
+let shadeSun = '';
+function shadeHull(ps: Pt[]): Pt[] {
+  ps.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (q: Pt[]) => { const o: Pt[] = []; for (const p of q) { while (o.length > 1 && (o[o.length - 1][0] - o[o.length - 2][0]) * (p[1] - o[o.length - 2][1]) - (o[o.length - 1][1] - o[o.length - 2][1]) * (p[0] - o[o.length - 2][0]) <= 0) o.pop(); o.push(p); } o.pop(); return o; };
+  const lo = half(ps), up = half(ps.slice().reverse()); return lo.concat(up);
+}
+export function modelShadow(key: string, ang: number, sx: number, sy: number, tur?: number, scale = 1): Path2D | null {
+  const m = MODELS[key]; if (!m) return null;
+  sx = Math.round(sx * 25) / 25; sy = Math.round(sy * 25) / 25; // the sun creeps: a new shadow every few seconds is plenty
+  const sun = sx + ',' + sy; if (sun !== shadeSun || shades.size > 1500) { shadeSun = sun; shades.clear(); }
+  const d = dirOf(ang), t = m.tur && tur !== undefined ? dirOf(tur) : -1, k = key + d + '|' + t + '|' + scale;
+  let p = shades.get(k); if (p) return p;
+  p = new Path2D(); const S = m.S * scale, L = S * ELEV_COS;
+  const put = (solids: number[][], a: number, ox: number, oy: number) => {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const q of solids) {
+      const pts: Pt[] = []; for (let i = 0; i < q.length; i += 3) pts.push([ox + (q[i] * c - q[i + 2] * s) * S + sx * q[i + 1] * L, oy + (q[i] * s + q[i + 2] * c) * S + sy * q[i + 1] * L]);
+      const h = shadeHull(pts); h.forEach(([x, y], i) => (i ? p!.lineTo(x, y) : p!.moveTo(x, y))); p!.closePath();
+    }
+  };
+  const a = d * STEP, c = Math.cos(a), s = Math.sin(a);
+  put(m.sh, a, 0, 0);
+  if (t >= 0) put(m.tsh, t * STEP, (m.pivot[0] * c - m.pivot[1] * s) * S, (m.pivot[0] * s + m.pivot[1] * c) * S);
+  shades.set(k, p); return p;
+}
+
+// ---------- scenery (trees, bushes, boulders): one frame each from art/props.webp ----------
+export const propsOf = (...kinds: string[]) => PROPS.filter(p => kinds.includes(p.k));
+export function drawProp(ctx: CanvasRenderingContext2D, p: Prop, x: number, y: number, k: number, iso: boolean, flip = false) {
+  const img = Assets.getSprite('props'); if (!img) return false;
+  const [sx, sy] = iso ? p.iso : p.top, W = p.span * p.S * k, up = iso ? ELEV_COS * p.S * p.cy * k : 0;
+  if (flip) { ctx.save(); ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(img, sx, sy, p.px, p.px, -W / 2, y - up - W / 2, W, W); ctx.restore(); }
+  else ctx.drawImage(img, sx, sy, p.px, p.px, x - W / 2, y - up - W / 2, W, W);
+  return true;
+}

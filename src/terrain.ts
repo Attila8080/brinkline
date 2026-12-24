@@ -1,14 +1,15 @@
 // Painted terrain textures (Leonardo, Phoenix 1.0), per biome. Files live in terrain/<biome>-<layer>.jpg:
 //   ground   the main surface, repeated across the whole map and drawn every frame, so it stays sharp at any zoom
 //   patch    a second surface blended in as large soft patches to hide the repeat
-//   rocktop  the flat tops of rock plateaus (the game still draws the cliff faces and shadows)
+//   rocktop  the flat tops of rock plateaus
+//   cliff    the upright rock faces (1024 x 256: 400 world px along the wall, 100 up it; bottom edge = foot of the wall)
 // A biome with no ground file keeps the code-drawn look. Textures are draw-only: the match never depends on them.
 
 declare const __TERRAIN__: string[];
 const FILES: string[] = typeof __TERRAIN__ !== 'undefined' ? __TERRAIN__ : [];
-export type Layer = 'ground' | 'patch' | 'rocktop';
+export type Layer = 'ground' | 'patch' | 'rocktop' | 'cliff';
 // world px covered by one repeat of each layer (sized so ripples, cracks and stones sit at unit scale)
-export const TILE: Record<Layer, number> = { ground: 560, patch: 400, rocktop: 340 };
+export const TILE: Record<Layer, number> = { ground: 700, patch: 400, rocktop: 340, cliff: 400 };
 // per-biome overrides (grass blades read best smaller than sand ripples)
 const TILE_BIOME: Record<string, Partial<Record<Layer, number>>> = { grassland: { ground: 600 } };
 export const tileOf = (biome: string, layer: Layer) => TILE_BIOME[biome]?.[layer] ?? TILE[layer];
@@ -26,7 +27,7 @@ function img(biome: string, layer: Layer): HTMLImageElement | null {
 export function hasTerrain(biome: string) { return FILES.includes(`${biome}-ground.jpg`); }
 // true once the main ground texture has loaded (the others may follow; the ground layer is repainted when they do)
 export function terrainReady(biome: string) { return !!img(biome, 'ground'); }
-export function terrainKey(biome: string) { return (['ground', 'patch', 'rocktop'] as Layer[]).map(l => (img(biome, l) ? 1 : 0)).join(''); }
+export function terrainKey(biome: string) { return (['ground', 'patch', 'rocktop', 'cliff'] as Layer[]).map(l => (img(biome, l) ? 1 : 0)).join(''); }
 
 const pats = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
 // a repeating pattern for one layer, scaled so one repeat covers TILE[layer] world px (in the context's current space)

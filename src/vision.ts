@@ -109,8 +109,8 @@ export class Vision {
     for (let i = 0; i < this.alpha.length; i++) this.alpha[i] += (this.target[i] - this.alpha[i]) * k;
     for (let y = 0; y < R + 2; y++) for (let x = 0; x < W; x++) {
       const cx = Math.min(C - 1, Math.max(0, x - 1)), cy = Math.min(R - 1, Math.max(0, y - 1));
-      const a = this.alpha[cy * C + cx], o = (y * W + x) * 4;
-      const HAZE = this.haze; d[o] = HAZE[0]; d[o + 1] = HAZE[1]; d[o + 2] = HAZE[2]; d[o + 3] = Math.round(a * 255);
+      const a = x < 1 || y < 1 || x > C || y > R ? 0 : this.alpha[cy * C + cx], o = (y * W + x) * 4;
+      const HAZE = this.haze; d[o] = HAZE[0]; d[o + 1] = HAZE[1]; d[o + 2] = HAZE[2]; d[o + 3] = Math.round(a * 255); // clear one cell outside the map, so the haze melts away there
     }
     this.mctx.putImageData(this.img, 0, 0);
 

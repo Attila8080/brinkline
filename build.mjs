@@ -2,11 +2,11 @@ import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'fs';
 // RELAY_URL: address of the online game server (set by the deploy workflow). Empty = online play switched off.
 const relay = (process.env.RELAY_URL || '').trim();
-// art/: every <key>.png here ships with the game and is registered as the sprite for <key>
-const art = existsSync('art') ? readdirSync('art').filter(f => /^[a-z0-9_]+\.png$/.test(f)).sort() : [];
+// art/: every <key>.png or <key>.webp here ships with the game and is registered as the sprite for <key>
+const art = existsSync('art') ? readdirSync('art').filter(f => /^[a-z0-9_]+\.(png|webp)$/.test(f)).sort() : [];
 // audio/voice/: unit voice lines <unit>_<event>_<n>.m4a (the game only asks for the ones listed here)
-// terrain/: painted ground textures <biome>-<layer>.jpg (layers: ground, patch, rocktop)
-const terrain = existsSync('terrain') ? readdirSync('terrain').filter(f => /^[a-z]+-(ground|patch|rocktop)\.jpg$/.test(f)).sort() : [];
+// terrain/: painted ground textures <biome>-<layer>.jpg (layers: ground, patch, rocktop, cliff)
+const terrain = existsSync('terrain') ? readdirSync('terrain').filter(f => /^[a-z]+-(ground|patch|rocktop|cliff)\.jpg$/.test(f)).sort() : [];
 // audio/sfx/: sound effects <key>.m4a (shot_<unit>, boom, death_<cls>, ready, built, thunder)
 const sfxFiles = existsSync('audio/sfx') ? readdirSync('audio/sfx').filter(f => /^[a-z0-9_]+\.m4a$/.test(f)).sort() : [];
 const voice = existsSync('audio/voice') ? readdirSync('audio/voice').filter(f => /^[a-z0-9]+_[a-z]+_[0-9]+\.m4a$/.test(f)).sort() : [];
