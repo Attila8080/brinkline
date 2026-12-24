@@ -18,3 +18,6 @@ Rendered without ground shadow: the game draws shadows from each model's biggest
 
 `cn.js` holds every China unit (`render-game.html?u=cn&n=guard`; names: runner, guard, lance, lance-crew, mortar, mortar-crew, sapper,
 trench, ox, mantis, porcupine, comet, hornet, tortoise). Previews only: not yet in `gen_jobs.py` or the game.
+
+`ash.js` holds every unit of the Ashen, the terrorist side (`render-game.html?u=ash&n=raider`; names: raider, tube, tube-crew, rigger, saboteur,
+coyote, mole, rattler, flak, crow, drumfire, hauler, trap, rigcrate). Previews only: not yet in `gen_jobs.py` or the game.
