@@ -19,6 +19,9 @@ import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
+const UI_MINI: Record<string, number> = { normal: 1, large: 1.15, xl: 1.3 }; // minimap grows a little with the interface
+let uiSize = (() => { try { const v = localStorage.getItem('brinkline.uisize'); return v && ['auto', 'normal', 'large', 'xl'].includes(v) ? v : 'auto'; } catch { return 'auto'; } })();
+const isPhone = () => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const cv = $<HTMLCanvasElement>('#cv');
@@ -41,8 +44,9 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
-  const tv = document.body.classList.contains('tv');
-  const mw = Math.round(Math.min(tv ? 300 : 200, Math.max(130, w * (tv ? 0.16 : 0.18)))), mh = Math.round(mw * (game ? game.world.map.h / game.world.map.w : 1760 / 2880));
+  const tv = document.body.classList.contains('tv'), uk = UI_MINI[uiEff()] || 1;
+  document.body.dataset.ui = uiEff();
+  const mw = Math.round(uk * Math.min(tv ? 300 : 200, Math.max(130, w * (tv ? 0.16 : 0.18)))), mh = Math.round(mw * (game ? game.world.map.h / game.world.map.w : 1760 / 2880));
   document.body.style.setProperty('--mh', mh + 'px');
   mini.width = mw * dpr; mini.height = mh * dpr; mini.style.width = mw + 'px'; mini.style.height = mh + 'px';
   if (game) { game.view = { w, h }; game.clampCam(); }
@@ -137,6 +141,11 @@ function start(level: AiLevel) {
 const SPEED_KEY = 'brinkline.speed';
 let soloSpeed: SpeedKey = (() => { try { const v = localStorage.getItem(SPEED_KEY); return v && Object.prototype.hasOwnProperty.call(SPEEDS, v) ? v as SpeedKey : 'normal'; } catch { return 'normal'; } })();
 // remembered start-menu choices (mode and difficulty)
+// Settings > Interface size: Auto = Large on phones (MC, 24 Dec: too small on a phone), Normal elsewhere
+const UI_KEY = 'brinkline.uisize';
+function uiEff() { const v = uiSize; return v === 'auto' ? (isPhone() ? 'large' : 'normal') : v; }
+registerDropdown('uisize', { get: () => uiSize, set: v => { uiSize = v; store(UI_KEY, v); resize(); },
+  opts: () => [['auto', 'Auto', isPhone() ? 'Large on this phone' : 'Normal on this screen'], ['normal', 'Normal'], ['large', 'Large', 'bigger top bar and text'], ['xl', 'Extra large']] });
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const recall = (k: string, def: string, ok: string[]) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : def; } catch { return def; } };
 const MODES = ['ai', 'sandbox', 'online'];
@@ -150,19 +159,19 @@ registerDropdown('diff', { get: () => soloDiff, set: v => { soloDiff = v as AiLe
 // players (vs AI: you plus 1-3 AI, free-for-all) and map, remembered per device; the map list follows the player count
 let soloPlayers = recall('brinkline.players', '2', ['2', '3', '4']);
 // Terrain: Flat (the first 9 maps) or Elevated (9 iso-only maps with high ground); each set keeps its own map pick
-let soloSet = recall('brinkline.mapset', 'flat', ['flat', 'elev']) as MapSet;
-const mapKey = (n: number, set: MapSet) => 'brinkline.map' + n + (set === 'elev' ? 'e' : '');
+let soloSet = recall('brinkline.mapset', 'flat', ['flat', 'elev', 'large']) as MapSet;
+const mapKey = (n: number, set: MapSet) => 'brinkline.map' + n + (set === 'elev' ? 'e' : set === 'large' ? 'l' : '');
 const soloMaps: Record<string, string> = {};
-for (const n of [2, 3, 4]) for (const set of ['flat', 'elev'] as MapSet[]) soloMaps[mapKey(n, set)] = recall(mapKey(n, set), 'random-' + set, ['random-' + set, ...mapsFor(n, set).map(m => m.id)]);
+for (const n of [2, 3, 4]) for (const set of ['flat', 'elev', 'large'] as MapSet[]) soloMaps[mapKey(n, set)] = recall(mapKey(n, set), 'random-' + set, ['random-' + set, ...mapsFor(n, set).map(m => m.id)]);
 const soloMapFor = (n: number) => soloMaps[mapKey(n, soloSet)] || 'random-' + soloSet;
 const BIOME_NAME: Record<string, string> = { desert: 'desert', grassland: 'grassland', rocky: 'rocky', wasteland: 'wasteland' };
 const curN = () => (soloMode === 'sandbox' ? 2 : +soloPlayers);
 registerDropdown('players', { get: () => soloPlayers, set: v => { soloPlayers = v; store('brinkline.players', v); refreshDropdowns(); startLabels(); },
   opts: () => [['2', '1 v 1', 'you and one AI'], ['3', '3 players', 'you and two AI'], ['4', '4 players', 'you and three AI']] });
 registerDropdown('terrain', { get: () => soloSet, set: v => { soloSet = v as MapSet; store('brinkline.mapset', v); refreshDropdowns(); startLabels(); },
-  opts: () => [['flat', 'Flat', 'the first 9 maps'], ['elev', 'Elevated', 'high ground, iso view']] });
+  opts: () => [['flat', 'Flat', 'the first 9 maps'], ['elev', 'Elevated', 'high ground, iso view'], ['large', 'Large', 'bigger maps, more bases, derricks']] });
 registerDropdown('map', { get: () => soloMapFor(curN()), set: v => { soloMaps[mapKey(curN(), soloSet)] = v; store(mapKey(curN(), soloSet), v); startLabels(); },
-  opts: () => [['random-' + soloSet, 'Random', 'any ' + curN() + '-player ' + (soloSet === 'elev' ? 'elevated' : 'flat') + ' map'], ...mapsFor(curN(), soloSet).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
+  opts: () => [['random-' + soloSet, 'Random', 'any ' + curN() + '-player ' + ({ flat: 'flat', elev: 'elevated', large: 'large' } as Record<MapSet, string>)[soloSet] + ' map'], ...mapsFor(curN(), soloSet).map(m => [m.id, m.name, BIOME_NAME[m.biome]] as [string, string, string])] });
 // teams (vs AI with 3-4 players), your colour and how the match is won, remembered per device
 const TEAM_KEYS = Object.keys(TEAM_PRESETS) as TeamsKey[];
 const soloTeams: Record<string, string> = { 3: recall('brinkline.teams3', 'ffa', TEAM_KEYS), 4: recall('brinkline.teams4', 'ffa', TEAM_KEYS) };
@@ -201,7 +210,7 @@ function startLabels() {
   $('#row-map').style.display = online ? 'none' : '';
   $('#row-terrain').style.display = online ? 'none' : '';
   $('#row-weather').style.display = online ? 'none' : '';
-  const mp = soloMapFor(curN()), mapName = (isRandom(mp) ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map') + (soloSet === 'elev' ? ' (elevated)' : '');
+  const mp = soloMapFor(curN()), mapName = (isRandom(mp) ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map') + (soloSet === 'elev' ? ' (elevated)' : soloSet === 'large' ? ' (large)' : '');
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';

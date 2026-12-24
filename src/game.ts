@@ -12,6 +12,7 @@ import { preloadSfx, thump } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
+const phoneScreen = () => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
 
 // Camera projection. 'iso' = 2:1 isometric (default since Dec 2026), 'top' = straight down: the map is turned 45 degrees and
 // tilted, so world (x, y) -> screen ((x - y) * K, (x + y) * K * TILT). Height lifts things straight up the screen.
@@ -759,7 +760,7 @@ export class Game {
     return r; // no Sell: a bunker stays until it is destroyed
   }
 
-  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / 690)); } // ~15% closer than before (playtest: units too small)
+  defaultZoom() { return Math.max(this.minZoom(), Math.min(1.5, Math.min(this.view.w, this.view.h * 1.6) / (phoneScreen() ? 560 : 690))); } // ~15% closer than before (playtest: units too small); phones ~23% closer again (MC, 24 Dec)
 
   // enemy Saboteurs that look like one of my own squads from here
   fooledBy(e: Ent) { return this.pl.alive && this.world.winner < 0 && this.world.disguisedTo(e, this.me); }

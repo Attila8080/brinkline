@@ -93,8 +93,8 @@ export function makeCrossMap(order: number[] = startOrder('ffa')): MapDef {
   return m;
 }
 
-// Two sets: Flat (the first 9, either view) and Elevated (9 with high ground, iso view only)
-export type MapSet = 'flat' | 'elev';
+// Three sets: Flat (the first 9, either view), Elevated (9 with high ground, iso view only) and Large (the 12 Frontier maps)
+export type MapSet = 'flat' | 'elev' | 'large';
 export interface MapInfo { id: string; name: string; biome: Biome; players: number; elev: boolean; size: MapSize; pack: MapPack }
 export const MAPS: MapInfo[] = [
   { id: 'fault-line', name: 'Fault Line', biome: 'desert', players: 2, elev: false, size: 'std', pack: 'core' },
@@ -104,11 +104,12 @@ export const MAPS: MapInfo[] = [
   ...LARGE_PACK.map(m => ({ id: m.id!, name: m.name, biome: m.biome!, players: m.players!, elev: false, size: 'large' as MapSize, pack: 'frontier' as MapPack })),
 ];
 // maps for a player count; set = one set only, leave it out for both
-export const mapsFor = (players: number, set?: MapSet) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)) && (!set || m.elev === (set === 'elev')));
-// map choices besides a map id: 'random' = any map of both sets (Quick Match), 'random-flat' / 'random-elev' = one set
-export const RANDOM_OF: Record<string, MapSet | undefined> = { random: undefined, 'random-flat': 'flat', 'random-elev': 'elev' };
+export const setOf = (m: MapInfo): MapSet => (m.elev ? 'elev' : m.size === 'large' ? 'large' : 'flat');
+export const mapsFor = (players: number, set?: MapSet) => MAPS.filter(m => m.players === Math.max(2, Math.min(4, players)) && (!set || setOf(m) === set));
+// map choices besides a map id: 'random' = any map of every set (Quick Match), 'random-flat' / 'random-elev' / 'random-large' = one set
+export const RANDOM_OF: Record<string, MapSet | undefined> = { random: undefined, 'random-flat': 'flat', 'random-elev': 'elev', 'random-large': 'large' };
 export const isRandom = (id: unknown) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(RANDOM_OF, id);
-export const setOfChoice = (id: unknown): MapSet => (id === 'random-elev' || MAPS.some(m => m.id === id && m.elev) ? 'elev' : 'flat');
+export const setOfChoice = (id: unknown): MapSet => { const m = MAPS.find(x => x.id === id); return m ? setOf(m) : id === 'random-elev' ? 'elev' : id === 'random-large' ? 'large' : 'flat'; };
 export const isElevated = (id: unknown) => MAPS.some(m => m.id === id && m.elev);
 // a map id that fits this player count; a random choice rolls a seeded pick; anything unknown falls back to the first flat map
 export function pickMap(id: unknown, players: number, seed = 0): string {
