@@ -13,7 +13,8 @@ for (const [name, w, h, touch] of [['phone', 390, 844, 1], ['phone-side', 844, 3
   if (name === 'tv') await p.addInitScript(() => { window.__b = Array(17).fill(0); window.__a = [0, 0, 0, 0]; navigator.getGamepads = () => [{ connected: true, buttons: window.__b.map(v => ({ pressed: !!v, value: v })), axes: window.__a }]; });
   await p.goto(url); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   if (out) { await p.locator('#b-guide').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/menu-${name}.png` }); }
-  if (name === 'tv') {
+  if (name === 'tv') { // the controller walks the menu as players see it, not the inline test layout
+    await p.evaluate(() => document.body.classList.remove('sheets-inline'));
     const press = async i => { await p.evaluate(i => { window.__b[i] = 1; }, i); await p.waitForTimeout(80); await p.evaluate(i => { window.__b[i] = 0; }, i); await p.waitForTimeout(80); };
     let found = false; for (let i = 0; i < 25 && !found; i++) { await press(13); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); if (!found && await p.evaluate(() => ['b-settings', 'b-go'].includes(document.activeElement?.id))) { await press(15); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); } }
     ok(found, 'controller: D-pad reaches the About button'); await press(0);

@@ -16,6 +16,7 @@ export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg
   | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep'; // the Drift (DRIFT below)
 
 export interface UnitDef {
+  clan?: boolean; // looks and sounds different for each alien clan (CLANS)
   key: string; name: string; short: string; cls: Cls; tier: number;
   hp: number; dmg: number; range: number; minRange?: number; cd: number; // cd in ticks
   speed: number; // px per second
@@ -164,36 +165,36 @@ export const UNITS: Record<string, UnitDef> = {
 
   // ---------- The Drift: aliens, few troops with shields (SIDES below) ----------
   // Almost everything carries a shield that comes back when it is left alone. Dear, small squads; vehicles hover.
-  hound: { key: 'hound', name: 'Hounds', short: 'HND', cls: 'inf', tier: 1, hp: 305, dmg: 23, range: 26, cd: sec(0.6), speed: 112,
+  hound: { key: 'hound', clan: true, name: 'Hounds', short: 'HND', cls: 'inf', tier: 1, hp: 305, dmg: 23, range: 26, cd: sec(0.6), speed: 112,
     s: 75, p: 0, pop: 2, time: 7, strong: ['inf'], weak: ['veh'], hits: ['inf'], noAir: true, capMul: 0, radius: 12, from: 'barracks', men: 3, sight: 390, spots: 220,
     ability: { kind: 'speed', name: 'Pounce', cd: 15, dur: 3 } },
-  trooper: { key: 'trooper', name: 'Shield troopers', short: 'STR', cls: 'inf', tier: 1, hp: 150, shield: 100, dmg: 15, range: 160, cd: sec(0.7), speed: 64,
+  trooper: { key: 'trooper', clan: true, name: 'Shield troopers', short: 'STR', cls: 'inf', tier: 1, hp: 150, shield: 100, dmg: 15, range: 160, cd: sec(0.7), speed: 64,
     s: 120, p: 0, pop: 3, time: 11, strong: ['air'], weak: [], capMul: 1, radius: 12, from: 'barracks', men: 2,
     ability: { kind: 'shield', name: 'Surge', cd: 30, dur: 0 } },
-  piercer: { key: 'piercer', name: 'Piercers', short: 'PIR', cls: 'inf', tier: 1, hp: 145, shield: 90, dmg: 36, range: 190, cd: sec(1.6), speed: 60,
+  piercer: { key: 'piercer', clan: true, name: 'Piercers', short: 'PIR', cls: 'inf', tier: 1, hp: 145, shield: 90, dmg: 36, range: 190, cd: sec(1.6), speed: 60,
     s: 130, p: 0, pop: 3, time: 13, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks', men: 2,
     ability: { kind: 'overload', name: 'Overload', cd: 25, dur: 8 } },
-  binder: { key: 'binder', name: 'Binder', short: 'BND', cls: 'inf', tier: 2, hp: 110, shield: 90, dmg: 0, range: 0, cd: sec(1), speed: 70,
+  binder: { key: 'binder', clan: true, name: 'Binder', short: 'BND', cls: 'inf', tier: 2, hp: 110, shield: 90, dmg: 0, range: 0, cd: sec(1), speed: 70,
     s: 130, p: 25, pop: 1, time: 11, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks', captures: true,
     ability: { kind: 'recharge', name: 'Recharge', cd: 12, dur: 0 } },
-  skiff: { key: 'skiff', name: 'Skiff', short: 'SKF', cls: 'veh', tier: 1, hp: 120, shield: 60, dmg: 7, range: 145, cd: sec(0.6), speed: 122, hover: true,
+  skiff: { key: 'skiff', clan: true, name: 'Skiff', short: 'SKF', cls: 'veh', tier: 1, hp: 120, shield: 60, dmg: 7, range: 145, cd: sec(0.6), speed: 122, hover: true,
     s: 105, p: 0, pop: 1, time: 9, strong: ['inf'], weak: ['veh', 'air'], capMul: 1.5, radius: 16, from: 'garage', seats: 1, sight: 390,
     ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
-  drifter: { key: 'drifter', name: 'Drifter hover tank', short: 'DRF', cls: 'veh', tier: 2, hp: 400, shield: 240, dmg: 41, range: 190, cd: sec(1.4), speed: 72, hover: true,
+  drifter: { key: 'drifter', clan: true, name: 'Drifter hover tank', short: 'DRF', cls: 'veh', tier: 2, hp: 400, shield: 240, dmg: 41, range: 190, cd: sec(1.4), speed: 72, hover: true,
     s: 260, p: 60, pop: 5, time: 19, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
     ability: { kind: 'blink', name: 'Blink', cd: 20, dur: 0 } },
   // no gun: its dome soaks up shots fired from outside at its own side's units inside (its own shield is the dome)
-  aegis: { key: 'aegis', name: 'Aegis', short: 'AEG', cls: 'veh', tier: 2, hp: 300, shield: 600, dome: 130, dmg: 0, range: 0, cd: sec(1), speed: 64, hover: true,
+  aegis: { key: 'aegis', clan: true, name: 'Aegis', short: 'AEG', cls: 'veh', tier: 2, hp: 300, shield: 600, dome: 130, dmg: 0, range: 0, cd: sec(1), speed: 64, hover: true,
     s: 170, p: 55, pop: 2, time: 17, strong: [], weak: [], capMul: 0, radius: 20, from: 'garage',
     ability: { kind: 'brace', name: 'Brace', cd: 30, dur: 6 } },
-  manta: { key: 'manta', name: 'Manta', short: 'MNA', cls: 'air', tier: 2, hp: 250, shield: 130, dmg: 16.5, range: 165, cd: sec(0.8), speed: 112,
+  manta: { key: 'manta', clan: true, name: 'Manta', short: 'MNA', cls: 'air', tier: 2, hp: 250, shield: 130, dmg: 16.5, range: 165, cd: sec(0.8), speed: 112,
     s: 220, p: 60, pop: 4, time: 19, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 22, from: 'airpad',
     ability: { kind: 'speed', name: 'Dive', cd: 15, dur: 3 } },
-  needle: { key: 'needle', name: 'Needle', short: 'NDL', cls: 'veh', tier: 3, hp: 260, shield: 120, dmg: 175, range: 350, minRange: 90, cd: sec(6), speed: 52, hover: true,
+  needle: { key: 'needle', clan: true, name: 'Needle', short: 'NDL', cls: 'veh', tier: 3, hp: 260, shield: 120, dmg: 175, range: 350, minRange: 90, cd: sec(6), speed: 52, hover: true,
     s: 300, p: 120, pop: 5, time: 23, strong: ['veh'], weak: ['inf'], noAir: true, vsBld: 1.4, capMul: 1, radius: 22, from: 'garage',
     bonus: { warden: 1.6, tortoise: 1.6 }, ability: { kind: 'aimed', name: 'Full charge', cd: 25, dur: 8, mul: 2 } },
   // super unit: walks on tall legs (it does not hover). No flying super unit on this side.
-  strider: { key: 'strider', name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
+  strider: { key: 'strider', clan: true, name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
     s: 920, p: 400, pop: 12, time: 54, strong: ['inf', 'veh'], weak: ['air'], aoe: 26, vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
     ability: { kind: 'sweep', name: 'Sweep', cd: 25, dur: 0 } },
 };
@@ -227,6 +228,7 @@ export const BLDS: Record<string, BldDef> = {
 export type Side = 'us' | 'china' | 'ashen' | 'drift';
 export interface SideDef {
   name: string; short: string; info: string;
+  skill?: { name: string; info: string }; // what this side is good at from the start (the Drift's depends on the clan: CLANS)
   trains: Record<string, string[]>; // factory kind -> units
   start: [string, number, number][]; // units at the start: kind, px toward the middle of the map, px down
   crate: string[]; // what a vehicle crate can give
@@ -237,13 +239,16 @@ export interface SideDef {
 }
 export const SIDES: Record<Side, SideDef> = {
   us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
+    skill: { name: 'Veterans', info: 'Every rank a unit earns makes it 20% better. For China it is 10%.' },
     trains: { barracks: BLDS.barracks.trains!, garage: BLDS.garage.trains!, airpad: BLDS.airpad.trains! },
     start: [['rifle', 230, -30], ['rifle', 230, 30], ['scout', 265, 0]], crate: ['scout', 'apc', 'tank', 'artillery'] },
   china: { name: 'China', short: 'China', info: 'more troops, bigger squads',
+    skill: { name: 'Strength in numbers', info: 'Bigger squads, and an army limit of 70.' },
     trains: { barracks: ['runner', 'guard', 'lance', 'mortar', 'sapper'], garage: ['ox', 'mantis', 'porcupine', 'comet', 'tortoise'], airpad: ['hornet'] },
     start: [['guard', 230, 0], ['runner', 235, -36], ['runner', 235, 36]], crate: ['ox', 'mantis', 'porcupine', 'comet'],
     popCap: 70, rankBonus: 0.1 },
   ashen: { name: 'The Ashen', short: 'Ashen', info: 'cheap, hidden, explosive',
+    skill: { name: 'Hidden and explosive', info: 'Traps, disguises and tunnels, blasts that hit big squads harder, and buildings that cost 20% less.' },
     trains: { barracks: ['raider', 'tube', 'rigger', 'saboteur'], garage: ['coyote', 'mole', 'rattler', 'flak', 'drumfire', 'hauler'], airpad: ['crow'] },
     start: [['raider', 230, -30], ['raider', 230, 30], ['coyote', 265, 0]], crate: ['coyote', 'rattler', 'flak', 'drumfire'],
     bldCost: 0.8, bldHp: 0.8 },
@@ -254,6 +259,19 @@ export const SIDES: Record<Side, SideDef> = {
 };
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
+// Alien clans: a look, a voice and one native skill each (CLAN_SKILL). Units, stats and orders are the same.
+export type Clan = 'elders' | 'shards' | 'veil';
+export const CLANS: Record<Clan, { name: string; info: string; skill: { name: string; info: string }; rgb: string; hex: string; deep: string }> = { // rgb, hex, deep: the light of their shields and guns
+  elders: { name: 'Elders', info: 'life drain: heal from the soldiers they hurt', skill: { name: 'Life drain', info: 'Units heal by 8% of the damage they do to the health of soldiers and dogs. Vehicles, aircraft and buildings give nothing.' }, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  shards: { name: 'Shards', info: 'fast shields: full again in 8 seconds', skill: { name: 'Fast shields', info: 'Shields start to come back after 3 seconds and are full 5 seconds later. Other clans need 18.5 seconds in all.' }, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
+  veil: { name: 'Veil', info: 'speed: every unit moves 10% faster', skill: { name: 'Speed', info: 'Every unit moves 10% faster.' }, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+};
+// drain: share of the damage done to the health of organic units that heals the attacker. shards: like SHIELD and DOME, but sooner and faster. speed: times normal.
+export const CLAN_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) }, speed: 1.1 };
+export const CLAN_KEYS = Object.keys(CLANS) as Clan[];
+export const clanOf = (v: unknown): Clan | undefined => (CLAN_KEYS.includes(v as Clan) ? v as Clan : undefined);
+// a seat that has not picked one (an AI) gets one from the match seed, the same on every screen
+export const clansFor = (seed: number, picked: (Clan | undefined)[]) => picked.map((c, i) => c || CLAN_KEYS[(seed + i) % CLAN_KEYS.length]);
 export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
 // what a building costs this side
 export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
@@ -472,6 +490,10 @@ const SHADES: [string, string][][] = [ // [trim, dark] per colour: base, lighter
 // colour of each player in the current match (trim and dark trim); set by setPlayerColors when a match starts
 export const PCOL: string[] = TEAM_COLORS.slice();
 export const PDARK: string[] = TEAM_DARK.slice();
+// clan of each player in the current match, for drawing (the simulation has its own: Player.clan); set when a match starts
+export const PCLAN: Clan[] = [];
+export function setPlayerClans(c: Clan[]) { PCLAN.length = 0; PCLAN.push(...c); }
+export const glowOf = (owner: number) => CLANS[PCLAN[owner] || 'veil'];
 export function setPlayerColors(colors: number[]) {
   const seen = [0, 0, 0, 0];
   PCOL.length = 0; PDARK.length = 0;

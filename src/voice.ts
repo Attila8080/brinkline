@@ -2,15 +2,23 @@
 // Only your own units speak, one line at a time, on your screen only (never part of the simulation,
 // so online games cannot go out of sync). Files: audio/voice/<unit>_<event>_<n>.m4a; the build lists
 // the ones that exist in __VOICE__, so a missing file is skipped and new recordings just drop in.
+import { UNITS } from './data';
 import { AudioSettings, sharedAudio, soundReady, duckMusic } from './music';
-import { VOICE_LINES, voiceFile, VoiceEvent } from './voice-lines';
+import { VOICE_LINES, voiceFile, VoiceEvent, SHARED, CLAN_LINES } from './voice-lines';
 
 declare const __VOICE__: string[];
 const HAVE = new Set<string>(typeof __VOICE__ !== 'undefined' ? __VOICE__ : []);
+// alien units: their clan's own folder, or the shared one
+let clan = 'veil';
+export function setVoiceClan(c: string) { clan = c; }
+const dirOf = (unit: string) => (!UNITS[unit]?.clan ? '' : SHARED.includes(unit) ? 'shared/' : clan + '/');
 const url = (f: string) => 'audio/voice/' + f;
+// a clan's alien-language phrases (lang_*) and creature sounds (call_*): any of its units that speaks may use one instead of a line
+const TONGUE = 0.2;
+const tongues = (unit: string, ev: string) => (!UNITS[unit]?.clan || SHARED.includes(unit) ? [] : [...HAVE].filter(f => f.startsWith(`${clan}/lang_${ev}_`) || f.startsWith(`${clan}/call_${ev}_`)));
 
 // super units always speak for a mixed group
-const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler'];
+const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler', 'strider'];
 // minimum seconds between the start of two lines
 const GAP: Record<VoiceEvent, number> = { select: 1.2, move: 1.2, attack: 0.8, hurt: 1.2, click: 0, load: 0.8, unload: 0.8 };
 const ORDERS: VoiceEvent[] = ['move', 'attack', 'load', 'unload', 'click']; // may cut a line that is still playing
@@ -41,7 +49,8 @@ function load(ac: AudioContext, f: string) {
 /** load the lines of these units in the background (call at match start, after sound is unlocked); any other unit's lines load when first needed */
 export function preloadVoices(units: string[]) {
   const ac = sharedAudio(); if (!ac) return;
-  for (const f of HAVE) if (units.includes(f.split('_')[0])) load(ac, f);
+  for (const f of HAVE) if (units.some(u => f.startsWith(dirOf(u) + u + '_'))) load(ac, f);
+  for (const u of units) for (const ev of Object.keys(GAP)) for (const f of tongues(u, ev)) load(ac, f);
 }
 
 function vol() { return AudioSettings.muted ? 0 : AudioSettings.voice; }
@@ -87,7 +96,9 @@ export function say(unit: string, ev: VoiceEvent): boolean {
   const key = unit + ':' + ev;
   let n = Math.floor(Math.random() * lines.length);
   if (lines.length > 1 && n === lastPick[key]) n = (n + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length;
-  const f = voiceFile(unit, ev, n + 1);
+  let f = dirOf(unit) + voiceFile(unit, ev, n + 1), text = (UNITS[unit]?.clan && CLAN_LINES[clan]?.[`${unit}_${ev}_${n + 1}`]) || lines[n];
+  const alien = Math.random() < TONGUE ? tongues(unit, ev) : [];
+  if (alien.length) { f = alien[Math.floor(Math.random() * alien.length)]; text = ''; } // no words to show
   let d = 0;
   if (soundReady() && HAVE.has(f)) {
     if (busy) current?.stop();
@@ -96,7 +107,7 @@ export function say(unit: string, ev: VoiceEvent): boolean {
   if (d <= 0 && !AudioSettings.subs) return false;
   lastPick[key] = n; lastStart = t; playingUntil = t + (d || 1);
   if (d > 0) duckMusic(d + 0.3);
-  subtitle(lines[n], d || 1.2);
+  if (text) subtitle(text, d || 1.2); else subEl?.classList.remove('on');
   return true;
 }
 
