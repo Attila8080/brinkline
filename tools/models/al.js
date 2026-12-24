@@ -4,8 +4,16 @@ import { MAT, makeSoldier } from './soldier.js';
 // shell plates; vehicles hover on lit keels instead of wheels; the Hound is a new four-legged body. Dark indigo shell,
 // pale bone plates, teal light. Faces +X, Y up, 1 unit ~ 1 m. Team parts use C.MAG / MAT.MAG like every other model.
 const N = new URLSearchParams(location.search).get('n') || 'trooper';
-const S1 = M(0x4b4a66, { r: 0.42, m: 0.25, flat: false }), S2 = M(0x34344a, { r: 0.45, m: 0.3, flat: false }), S3 = M(0x23232f, { r: 0.5, m: 0.4, flat: false }),
-  BONE = M(0xbdb6a6, { r: 0.6, flat: false }), GLOW = M(0x7ff5e6, { e: 0x2fd6c4, flat: false }), HIDE = M(0x5d566f, { r: 0.8, flat: false }), HIDE_D = M(0x3f3a50, { r: 0.85, flat: false }), MAG = M(0xff00ff, { r: 0.5, flat: false });
+// Clans share every shape and differ in shell and light only: &clan=veil (default) | elders | shards
+// [shell, shell dark, joints, bone, glow, glow light, hide, hide dark]. Shells stay dark or grey so the team colour reads.
+export const CLANS = {
+  veil: [0x4b4a66, 0x34344a, 0x23232f, 0xbdb6a6, 0x7ff5e6, 0x2fd6c4, 0x5d566f, 0x3f3a50],
+  elders: [0x5e4a38, 0x43352a, 0x2a221c, 0xd2c3a0, 0xe0b8ff, 0x9a4fe0, 0x6b5846, 0x4a3c30],
+  shards: [0x7d858c, 0x555c64, 0x24282d, 0xe3e8ec, 0xf4fbff, 0xa8d4ff, 0x70777f, 0x4c525a],
+};
+const [K1, K2, K3, K4, K5, K6, K7, K8] = CLANS[new URLSearchParams(location.search).get('clan')] || CLANS.veil;
+const S1 = M(K1, { r: 0.42, m: 0.25, flat: false }), S2 = M(K2, { r: 0.45, m: 0.3, flat: false }), S3 = M(K3, { r: 0.5, m: 0.4, flat: false }),
+  BONE = M(K4, { r: 0.6, flat: false }), GLOW = M(K5, { e: K6, flat: false }), HIDE = M(K7, { r: 0.8, flat: false }), HIDE_D = M(K8, { r: 0.85, flat: false }), MAG = M(0xff00ff, { r: 0.5, flat: false });
 const both = f => { f(1); f(-1); };
 const add = (g, ...m) => { g.add(...m); return g; };
 const rot = (m, x = 0, y = 0, z = 0) => { m.rotation.set(x, y, z); return m; };
@@ -125,7 +133,7 @@ const BUILD = {
 let S;
 export function build() {
   if (N === 'hound') { S = makeHound(); return S; }
-  if (KIT[N]) { MAT.SUIT.color.set(0x4b4a66); MAT.SUIT_D.color.set(0x34344a); MAT.VEST.color.set(0x2b2b3a); MAT.BOOT.color.set(0x23232f); MAT.GLOVE.color.set(0x23232f);
+  if (KIT[N]) { MAT.SUIT.color.set(K1); MAT.SUIT_D.color.set(K2); MAT.VEST.color.set(K3); MAT.BOOT.color.set(K3); MAT.GLOVE.color.set(K3);
     S = makeSoldier(KIT[N][0](), { gear: KIT[N][1] }); S.tank.scale.setScalar(1.16); return S; } // taller than a human
   const tank = new THREE.Group(), turret = new THREE.Group(); tank.add(turret); BUILD[N](tank, turret); lit(tank); return { tank, turret };
 }
