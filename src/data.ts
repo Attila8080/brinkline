@@ -12,7 +12,8 @@ export const SPEED_NAMES: Record<SpeedKey, string> = { slow: 'Slow (0.75×)', no
 export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
-export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed' | 'trap' | 'detonate';
+export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed' | 'trap' | 'detonate'
+  | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep'; // the Drift (DRIFT below)
 
 export interface UnitDef {
   key: string; name: string; short: string; cls: Cls; tier: number;
@@ -37,7 +38,10 @@ export interface UnitDef {
   bonus?: Record<string, number>; // extra damage multiplier against these unit kinds
   resist?: Record<string, number>; // damage taken from these unit kinds is multiplied by this
   from: 'barracks' | 'garage' | 'airpad'; unique?: boolean;
-  ability: { kind: AbilityKind; name: string; cd: number; dur: number };
+  shield?: number; // second health bar that takes damage first and comes back by itself (SHIELD below)
+  dome?: number; // px: projects its shield over its own side's units this close (Aegis, DOME below)
+  hover?: boolean; // floats over water and crevasses
+  ability: { kind: AbilityKind; name: string; cd: number; dur: number; mul?: number }; // mul: what an 'aimed' shot is multiplied by, instead of SNIPER.aimedMul
 }
 
 export const UNITS: Record<string, UnitDef> = {
@@ -157,6 +161,41 @@ export const UNITS: Record<string, UnitDef> = {
   hauler: { key: 'hauler', name: 'Hauler (super unit)', short: 'HAU', cls: 'veh', tier: 3, hp: 2700, dmg: 58, range: 200, cd: sec(1.3), speed: 46,
     s: 650, p: 280, pop: 10, time: 42, strong: ['inf', 'veh'], weak: ['air'], vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
     ability: { kind: 'dmg', name: 'All guns', cd: 30, dur: 6 } },
+
+  // ---------- The Drift: aliens, few troops with shields (SIDES below) ----------
+  // Almost everything carries a shield that comes back when it is left alone. Dear, small squads; vehicles hover.
+  hound: { key: 'hound', name: 'Hounds', short: 'HND', cls: 'inf', tier: 1, hp: 305, dmg: 23, range: 26, cd: sec(0.6), speed: 112,
+    s: 75, p: 0, pop: 2, time: 7, strong: ['inf'], weak: ['veh'], hits: ['inf'], noAir: true, capMul: 0, radius: 12, from: 'barracks', men: 3, sight: 390, spots: 220,
+    ability: { kind: 'speed', name: 'Pounce', cd: 15, dur: 3 } },
+  trooper: { key: 'trooper', name: 'Shield troopers', short: 'STR', cls: 'inf', tier: 1, hp: 150, shield: 100, dmg: 15, range: 160, cd: sec(0.7), speed: 64,
+    s: 120, p: 0, pop: 3, time: 11, strong: ['air'], weak: [], capMul: 1, radius: 12, from: 'barracks', men: 2,
+    ability: { kind: 'shield', name: 'Surge', cd: 30, dur: 0 } },
+  piercer: { key: 'piercer', name: 'Piercers', short: 'PIR', cls: 'inf', tier: 1, hp: 145, shield: 90, dmg: 36, range: 190, cd: sec(1.6), speed: 60,
+    s: 130, p: 0, pop: 3, time: 13, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks', men: 2,
+    ability: { kind: 'overload', name: 'Overload', cd: 25, dur: 8 } },
+  binder: { key: 'binder', name: 'Binder', short: 'BND', cls: 'inf', tier: 2, hp: 110, shield: 90, dmg: 0, range: 0, cd: sec(1), speed: 70,
+    s: 130, p: 25, pop: 1, time: 11, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks', captures: true,
+    ability: { kind: 'recharge', name: 'Recharge', cd: 12, dur: 0 } },
+  skiff: { key: 'skiff', name: 'Skiff', short: 'SKF', cls: 'veh', tier: 1, hp: 120, shield: 60, dmg: 7, range: 145, cd: sec(0.6), speed: 122, hover: true,
+    s: 105, p: 0, pop: 1, time: 9, strong: ['inf'], weak: ['veh', 'air'], capMul: 1.5, radius: 16, from: 'garage', seats: 1, sight: 390,
+    ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
+  drifter: { key: 'drifter', name: 'Drifter hover tank', short: 'DRF', cls: 'veh', tier: 2, hp: 400, shield: 240, dmg: 41, range: 190, cd: sec(1.4), speed: 72, hover: true,
+    s: 260, p: 60, pop: 5, time: 19, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
+    ability: { kind: 'blink', name: 'Blink', cd: 20, dur: 0 } },
+  // no gun: its dome soaks up shots fired from outside at its own side's units inside (its own shield is the dome)
+  aegis: { key: 'aegis', name: 'Aegis', short: 'AEG', cls: 'veh', tier: 2, hp: 300, shield: 600, dome: 130, dmg: 0, range: 0, cd: sec(1), speed: 64, hover: true,
+    s: 170, p: 55, pop: 2, time: 17, strong: [], weak: [], capMul: 0, radius: 20, from: 'garage',
+    ability: { kind: 'brace', name: 'Brace', cd: 30, dur: 6 } },
+  manta: { key: 'manta', name: 'Manta', short: 'MNA', cls: 'air', tier: 2, hp: 250, shield: 130, dmg: 16.5, range: 165, cd: sec(0.8), speed: 112,
+    s: 220, p: 60, pop: 4, time: 19, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 22, from: 'airpad',
+    ability: { kind: 'speed', name: 'Dive', cd: 15, dur: 3 } },
+  needle: { key: 'needle', name: 'Needle', short: 'NDL', cls: 'veh', tier: 3, hp: 260, shield: 120, dmg: 175, range: 350, minRange: 90, cd: sec(6), speed: 52, hover: true,
+    s: 300, p: 120, pop: 5, time: 23, strong: ['veh'], weak: ['inf'], noAir: true, vsBld: 1.4, capMul: 1, radius: 22, from: 'garage',
+    bonus: { warden: 1.6, tortoise: 1.6 }, ability: { kind: 'aimed', name: 'Full charge', cd: 25, dur: 8, mul: 2 } },
+  // super unit: walks on tall legs (it does not hover). No flying super unit on this side.
+  strider: { key: 'strider', name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
+    s: 920, p: 400, pop: 12, time: 54, strong: ['inf', 'veh'], weak: ['air'], aoe: 26, vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
+    ability: { kind: 'sweep', name: 'Sweep', cd: 25, dur: 0 } },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -185,7 +224,7 @@ export const BLDS: Record<string, BldDef> = {
 // ---------- Sides ----------
 // Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
 // A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
-export type Side = 'us' | 'china' | 'ashen';
+export type Side = 'us' | 'china' | 'ashen' | 'drift';
 export interface SideDef {
   name: string; short: string; info: string;
   trains: Record<string, string[]>; // factory kind -> units
@@ -208,6 +247,10 @@ export const SIDES: Record<Side, SideDef> = {
     trains: { barracks: ['raider', 'tube', 'rigger', 'saboteur'], garage: ['coyote', 'mole', 'rattler', 'flak', 'drumfire', 'hauler'], airpad: ['crow'] },
     start: [['raider', 230, -30], ['raider', 230, 30], ['coyote', 265, 0]], crate: ['coyote', 'rattler', 'flak', 'drumfire'],
     bldCost: 0.8, bldHp: 0.8 },
+  drift: { name: 'The Drift', short: 'Drift', info: 'aliens: few troops, shields, dogs',
+    trains: { barracks: ['hound', 'trooper', 'piercer', 'binder'], garage: ['skiff', 'drifter', 'aegis', 'needle', 'strider'], airpad: ['manta'] },
+    start: [['trooper', 230, -30], ['hound', 230, 30], ['skiff', 265, 0]], crate: ['skiff', 'drifter', 'aegis', 'needle'],
+    popCap: 50 },
 };
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
@@ -283,6 +326,19 @@ export const DISGUISE = { back: sec(8), capture: 100 }; // a blown disguise retu
 export const DIG = { down: 10, up: 5 }; // ticks of moving before a Mole is under, ticks of standing still before it is up
 export const CROWD = { men: 4 }; // squads this big take UnitDef.crowd times the damage (traps and the Hauler's blast: BOMB.crowd)
 export const BOMB = { early: 0.4, hauler: { dmg: 330, r: 150, fuse: sec(4) }, crowd: 1.3 };
+
+// ---------- Shields (the Drift) ----------
+// Damage comes off the shield first and the rest carries on to health. Left alone for `delay`, it comes back at `rate` of
+// its full strength a second. Explosions (area damage) wear a shield down at `blast` strength.
+export const SHIELD = { delay: sec(6), rate: 0.08, blast: 0.5 };
+// The Aegis: shots from outside the dome at its side's units inside come off the dome's shield. brace: share of that it takes while braced.
+export const DOME = { delay: sec(8), rate: 0.08, brace: 0.4 };
+export const DRIFT = {
+  recharge: 180, // px a Binder reaches with Recharge
+  overload: sec(3), overloadBig: sec(1), // how long an Overload hit stops a vehicle, and a super unit
+  blink: 170, // px a Drifter jumps
+  sweep: { len: 300, half: 34, mul: 2 }, // the Strider's Sweep: length and half width of the strip (px), and its damage as a multiple of one shot
+};
 
 // ---------- Engineer captures ----------
 // An engineer that reaches an enemy building takes it over and is used up. A Command base needs two engineers:

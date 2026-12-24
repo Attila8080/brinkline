@@ -11,6 +11,8 @@ for u in 'ox mantis porcupine comet hornet tortoise trench'.split(): one(u, m[u]
 for u in 'rifle rocket engineer'.split(): one(u, 4, 1.1, [AIM, IDLE])
 one('sniper', 4.7, 1.0, [('prone', 0, 14)])
 for u in 'runner guard lance lance_crew mortar mortar_crew sapper'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'cn')
+for u in 'skiff drifter aegis manta needle strider'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'al')
+for u in 'hound trooper piercer binder'.split(): one(u, 4.6 if u == 'hound' else 4.2, 1.15, [AIM, IDLE, WALK], 'al')
 for u in 'coyote mole rattler flak crow drumfire hauler'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'ash')
 for u in 'raider tube tube_crew rigger saboteur'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'ash')
 json.dump(J, open('jobs-guide.json', 'w'))
