@@ -41,6 +41,10 @@ function add(p: Partial<P> & { k: PK; x: number; y: number; life: number }) {
   if (parts.length >= MAX_PARTS) parts.shift();
   parts.push({ vx: 0, vy: 0, t: 0, size: 4, grow: 0, rot: 0, col: '#fff', x2: 0, y2: 0, h: 0, ...p });
 }
+// how each unit's fire looks: big shells, rockets with a smoke trail, or rounds lobbed high
+const HEAVY = new Set(['tank', 'warden', 'artillery', 'carrier', 'mantis', 'tortoise', 'comet']);
+const ROCKETS = new Set(['rocket', 'gunship', 'lance', 'porcupine', 'hornet']);
+const LOBBED: Record<string, { life: number; size: number; n?: number }> = { artillery: { life: 0.55, size: 4 }, mortar: { life: 0.55, size: 3 }, comet: { life: 0.7, size: 3, n: 6 } };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------- wrecks and blood (on screen only; fade out, never stamped for good) ----------
@@ -53,7 +57,7 @@ interface Wreck { kind: string; x: number; y: number; ang: number; r: number; ai
 interface Blood { x: number; y: number; t: number; life: number; r: number; dots: { dx: number; dy: number; s: number }[] }
 let wrecks: Wreck[] = [], bloods: Blood[] = [];
 function addWreck(kind: string, x: number, y: number, air: boolean, ang = rnd(0, Math.PI * 2)) {
-  const big = kind === 'warden' || kind === 'carrier';
+  const big = !!UNITS[kind]?.unique;
   const r = Math.max(10, (UNITS[kind]?.radius || 16) * 1.4);
   const n = air ? (big ? 9 : 5) : 0;
   const bits = Array.from({ length: n }, () => ({ dx: rnd(-1.4, 1.4) * r, dy: rnd(-1.4, 1.4) * r, a: rnd(0, Math.PI), s: rnd(0.25, 0.5) * r }));
@@ -472,11 +476,11 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       const dx = e.x2! - e.x, dy = e.y2! - e.y, ang = Math.atan2(dy, dx), d = Math.sqrt(dx * dx + dy * dy) || 1;
       let mx = e.x, my = e.y, len = 14;
       if (src) {
-        const v = visOf(src); v.tur = ang; v.aimT = 2.5; v.recoil = 1;
+        if (src.type === 'bld' || src.kind === e.kind) { const v = visOf(src); v.tur = ang; v.aimT = 2.5; v.recoil = 1; } // not when a passenger shoots out of it
         len = src.radius * 1.25;
       }
       mx += Math.cos(ang) * len; my += Math.sin(ang) * len;
-      const heavy = e.kind === 'tank' || e.kind === 'warden' || e.kind === 'artillery' || e.kind === 'carrier' || e.cls === 'bld';
+      const heavy = HEAVY.has(e.kind!) || e.cls === 'bld', rk = ROCKETS.has(e.kind!), lob = LOBBED[e.kind!];
       if (e.cls === 'laser') { // mast laser: a thick pulsing beam from the mast head, a burning spot where it lands
         const lv = e.prev || 1, tw = towerAt(w, e.x, e.y), tgt = nearestEnt(w, e.x2!, e.y2!);
         addHigh({ k: 'beam', x: e.x, y: e.y, l0: (tw && tw.value > 1 ? 1.3 : 1) * 52 + 4, x2: e.x2!, y2: e.y2!, l1: tgt ? liftGuess(tgt) : 6, life: 0.3 + lv * 0.05, size: lv });
@@ -531,21 +535,24 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         if (tgt) visOf(tgt).flash = 1;
         continue;
       }
-      if (e.cls === 'grenade' || e.kind === 'artillery') {
-        add({ k: 'shell', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: e.kind === 'artillery' ? 0.55 : 0.4, size: e.kind === 'artillery' ? 4 : 3, h: Math.min(140, d * 0.35) });
+      if (e.cls === 'grenade' || lob) {
+        const L = lob || { life: 0.4, size: 3 }, n = L.n || 1; // a rocket truck sends a ripple of them, spread round the target
+        for (let i = 0; i < n; i++) {
+          add({ k: 'shell', x: mx, y: my, x2: e.x2! + (i ? rnd(-45, 45) : 0), y2: e.y2! + (i ? rnd(-45, 45) : 0), life: L.life, size: L.size, h: Math.min(140, d * 0.35), t: -i * 0.07 });
+          if (n > 1) add({ k: 'smoke', x: mx + rnd(-6, 6), y: my + rnd(-6, 6), life: 1, size: 5, grow: 16, col: '210,205,190', t: -i * 0.07 });
+        }
       } else {
-        add({ k: 'tracer', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: Math.min(0.16, d / 2200), size: heavy ? 3 : e.kind === 'rocket' || e.kind === 'gunship' ? 2.5 : 1.6, col: e.kind === 'rocket' || e.kind === 'gunship' || e.kind === 'carrier' ? '#ffd9a0' : '#fff2c0', t: 0 });
-        if (e.kind === 'rocket' || e.kind === 'gunship' || e.kind === 'carrier') for (let i = 0; i < 5; i++) { const k = i / 5; add({ k: 'smoke', x: mx + dx * k * 0.6, y: my + dy * k * 0.6, life: 0.6 + k * 0.3, size: 3, grow: 10, col: '200,190,170' }); }
+        add({ k: 'tracer', x: mx, y: my, x2: e.x2!, y2: e.y2!, life: Math.min(0.16, d / 2200), size: heavy ? 3 : rk ? 2.5 : 1.6, col: rk || e.kind === 'carrier' ? '#ffd9a0' : '#fff2c0', t: 0 });
+        if (rk || e.kind === 'carrier') for (let i = 0; i < 5; i++) { const k = i / 5; add({ k: 'smoke', x: mx + dx * k * 0.6, y: my + dy * k * 0.6, life: 0.6 + k * 0.3, size: 3, grow: 10, col: '200,190,170' }); }
         // impact: heavy rounds burst in a small fireball with a dirt spray; small arms kick up sparks and dust
         const ix = e.x2! + rnd(-6, 6), iy = e.y2! + rnd(-6, 6), fly = Math.min(0.16, d / 2200), tg = nearestEnt(w, e.x2!, e.y2!), tl = tg ? liftGuess(tg) * 0.6 : 0;
-        const rk = e.kind === 'rocket' || e.kind === 'gunship';
         if (heavy || rk) { hit(ix, iy, heavy ? 12 : 8, fly, tl); add({ k: 'ring', x: ix, y: iy, life: 0.35, size: 4, grow: heavy ? 34 : 22, col: 'rgba(215,190,150,0.8)', t: -fly }); }
         else {
           for (let i = 0; i < 3; i++) add({ k: 'spark', x: ix, y: iy, vx: rnd(-120, 120), vy: rnd(-120, 120), life: rnd(0.12, 0.3), size: 1.5, col: '#ffd27a', t: -fly });
           if (!tg || tg.type !== 'unit' || UNITS[tg.kind].cls === 'inf') add({ k: 'dust', x: ix, y: iy, life: 0.6, size: 2, grow: 9, col: '200,168,120', t: -fly });
         }
       }
-      if (src) muzzle(mx, my, liftGuess(src) * 0.75, ang, heavy ? (e.kind === 'artillery' ? 30 : 24) : e.kind === 'rocket' || e.kind === 'gunship' ? 15 : 9, heavy);
+      if (src) muzzle(mx, my, liftGuess(src) * 0.75, ang, heavy ? (e.kind === 'artillery' || e.kind === 'tortoise' ? 30 : 24) : rk || lob ? 15 : 9, heavy);
       add({ k: 'flash', x: mx, y: my, life: heavy ? 0.09 : 0.06, size: heavy ? 16 : 9, rot: ang }); // still drives the night light
       const target = nearestEnt(w, e.x2!, e.y2!);
       if (target) visOf(target).flash = 1;
@@ -561,7 +568,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; add({ k: 'dust', x: e.x + Math.cos(a) * 40, y: e.y + Math.sin(a) * 40, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 1.6, size: 16, grow: 40, col: '196,165,118', t: -0.9 }); }
         for (let i = 0; i < 8; i++) puff(e.x + rnd(-30, 30), e.y + rnd(-30, 30), rnd(14, 22), 'dark', rnd(20, 36), rnd(3.5, 5));
       } else if (e.cls === 'air') blast(e.x, e.y, 24, { l: e.kind === 'carrier' ? 80 : 56, chunks: true }); // blown up in the air; the wreck crashes below
-      else explode(e.x, e.y, e.kind === 'warden' ? 44 : 28, true);
+      else explode(e.x, e.y, UNITS[e.kind!]?.unique ? 44 : 28, true);
       if (e.cls === 'air') stamp(c => scorch(c, e.x + 10, e.y + 22, 30));
       if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(e.kind, e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air', e.id !== undefined ? vis.get(e.id)?.face : undefined);
       if (e.cls === 'inf') addBlood(e.x, e.y);

@@ -49,12 +49,12 @@ function mortarTube() { // barrel, base plate and bipod to fire; barrel on the s
   return g;
 }
 function shell() { // a mortar bomb held in both hands
-  const g = new THREE.Group(); g.add(xc(0.03, 0.11, 0.2, 0.26, 0, 0, MAT.STEEL, 8), xc(0.11, 0.09, 0.3, 0.02, 0, 0, MAT.SUIT_D, 8), xc(0.04, 0.04, 0.16, -0.2, 0, 0, MAT.STEEL, 6), xc(0.11, 0.11, 0.05, -0.28, 0, 0, MAT.STEEL, 6)); flash(g, 0, 9);
+  const g = new THREE.Group(); g.add(xc(0.03, 0.11, 0.2, 0.26, 0, 0, MAT.STEEL, 8), xc(0.11, 0.09, 0.3, 0.02, 0, 0, MAT.SUIT_D, 8), xc(0.04, 0.04, 0.16, -0.2, 0, 0, MAT.STEEL, 6), xc(0.11, 0.11, 0.05, -0.28, 0, 0, MAT.STEEL, 6)); flash(g, 0, 0, 0.001);
   g.userData.place = (n, gun, R) => { const on = n === 'aim' || n === 'fire'; gun.position.set(0.48, on ? 0.92 : 1.18, 0); gun.rotation.set(0, 0, 0.9); R('shR', 0.25, 0, 0.75); R('elR', 0, 0, 0.8); R('shL', -0.25, 0, 0.75); R('elL', 0, 0, 0.8); };
   return g;
 }
 function shovel() {
-  const g = new THREE.Group(); g.add(xc(0.028, 0.028, 1.15, 0, 0, 0, WOOD, 6)); const b = hull3([[0.55, 0.02, -0.15], [0.55, 0.02, 0.15], [0.86, 0.02, -0.14], [0.86, 0.02, 0.14], [0.98, 0, 0], [0.55, -0.03, -0.15], [0.55, -0.03, 0.15], [0.9, -0.03, 0]], MAT.STEEL); g.add(b); g.add(at(box(0.05, 0.05, 0.22, WOOD), -0.58, 0, 0)); flash(g, 0, 9);
+  const g = new THREE.Group(); g.add(xc(0.028, 0.028, 1.15, 0, 0, 0, WOOD, 6)); const b = hull3([[0.55, 0.02, -0.15], [0.55, 0.02, 0.15], [0.86, 0.02, -0.14], [0.86, 0.02, 0.14], [0.98, 0, 0], [0.55, -0.03, -0.15], [0.55, -0.03, 0.15], [0.9, -0.03, 0]], MAT.STEEL); g.add(b); g.add(at(box(0.05, 0.05, 0.22, WOOD), -0.58, 0, 0)); flash(g, 0, 0, 0.001);
   g.userData.place = (n, gun, R) => { if (n === 'aim' || n === 'fire') { gun.position.set(0.62, 0.62, -0.05); gun.rotation.set(0, 0, n === 'fire' ? -0.9 : -0.65); R('shR', -0.2, 0, 0.7); R('elR', 0, 0, 0.6); R('shL', 0.2, 0, 1.0); R('elL', 0, 0, 0.3); R('torso', 0, 0, -0.35); }
     else { gun.position.set(0.34, 1.28, -0.02); gun.rotation.set(0.9, 0, 0.75); } };
   return g;

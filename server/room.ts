@@ -10,7 +10,7 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
-export const PROTOCOL = 2;          // clients older than this are asked to reload (the relay now starts matches itself)
+export const PROTOCOL = 3;          // clients older than this are asked to reload (3: players can fight as different sides)
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
@@ -30,6 +30,8 @@ export function cleanName(s: string | null) {
 }
 
 const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
+export const SIDES = ['us', 'china']; // keep in sync with src/data.ts
+const sideOf = (v: unknown) => (SIDES.includes(v as string) ? v as string : 'us');
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
@@ -49,10 +51,10 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
     if (p.peer !== undefined) {
       if (!peerIds.includes(p.peer) || seen.has(p.peer)) return { why: 'Seat ' + (i + 1) + ' is not a player in this room' };
       seen.add(p.peer);
-      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color });
+      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color, side: sideOf(p.side) });
     } else {
       if (!AI_LEVELS.includes(p.ai)) return { why: 'Bad AI level for seat ' + (i + 1) };
-      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color });
+      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color, side: sideOf(p.side) });
     }
   }
   if (!seen.has(host)) return { why: 'The host must play' };
@@ -66,7 +68,7 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
   } };
 }
 
-interface PeerConn { id: number; name: string; fc: string; sock: Sock; tokens: number; last: number; heard: number }
+interface PeerConn { id: number; name: string; fc: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -108,7 +110,7 @@ export class Room {
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
@@ -130,7 +132,8 @@ export class Room {
     if (d.k === 'ping') { this.sendTo(p, { k: 'pong', t: d.t }); return; }
     // Only the messages the game really sends are passed on; anything else is dropped.
     if (!this.locked && this.quick) {
-      // the only thing a player can ask in a quick room: "nobody else is here, let me play the AI now"
+      // all a player can ask in a quick room: which side they fight as, and "nobody else is here, let me play the AI now"
+      if (d.k === 'side') p.side = sideOf(d.s);
       if (d.k === 'qgo' && this.peers.size === 1) this.quickStart();
       return;
     }
@@ -139,7 +142,7 @@ export class Room {
         if (d.k === 'kick') { if (d.id !== id && this.peers.has(d.id)) this.kick(d.id, 'Removed by the host'); return; }
         if (d.k === 'start') { this.start(d.cfg); return; }
         if (d.k !== 'lobby') return;
-      } else if (d.k !== 'col') return; // a guest may only ask for a colour; the host decides
+      } else if (d.k !== 'col' && d.k !== 'side') return; // a guest may only ask for a colour or a side; the host decides
       this.broadcast({ k: 'm', f: id, d }, id);
       return;
     }
@@ -245,7 +248,7 @@ export class Room {
     if (!this.quick || this.locked || !this.peers.size) return;
     const peers = [...this.peers.values()].sort((a, b) => a.id - b.id);
     this.host = peers[0].id;
-    this.start(quickStartCfg(peers, true));
+    this.start(quickStartCfg(peers, true, SIDES));
     this.seats(0);
   }
   seats(free: number, now = Date.now()) { this.seatsTold = now; this.onSeats(free); }
