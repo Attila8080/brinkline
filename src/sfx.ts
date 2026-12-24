@@ -15,6 +15,7 @@ const LIKE: Record<string, string> = { runner: 'rifle', guard: 'rifle', lance: '
   picket: 'trooper', roller: 'scout', mule: 'apc', riveter: 'drifter', anvil: 'drifter', kite: 'trooper', quiver: 'rocket', paragon: 'needle' };
 // one generic cue for every unit/building kind
 function resolve(key: string): string {
+  key = key.replace(/_(elders|shards)_/, '_'); // the alien races share their sounds
   if (HAVE.has(key)) return key;
   if (key.startsWith('ready_')) return 'ready';
   if (key.startsWith('built_')) return 'built';

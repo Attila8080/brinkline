@@ -6,11 +6,11 @@ import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, Clan, clansFor, setPlayerClans, DERRICK, powersFor } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, powersFor, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump } from './sfx';
-import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices, setVoiceClan } from './voice';
+import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
 const phoneScreen = () => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
@@ -73,7 +73,7 @@ export function tickView(dt: number) {
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
 export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, trench: 8, gen: 24 };
-export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler', 'strider', 'paragon']); // the ground super units stand taller
+export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler', 'paragon', ...ALIEN_KEYS.map(r => raceKind(r, 'strider'))]); // the ground super units stand taller
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
   if (e.type === 'bld') { const H = BLD_H[e.kind] ?? 20; return e.built ? H : 3 + H * 0.85 * Math.min(1, e.prog / (BLDS[e.kind].time * TICK_HZ)); }
@@ -114,14 +114,13 @@ export interface Setup {
   win?: WinKey; // how the match is won (default Total destruction)
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
-  clans?: (Clan | undefined)[]; // the Drift's look, voice and native skill; left out = picked from the seed
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; clan?: Clan; aiSides?: Side[] } = {}): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; aiSides?: Side[] } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
   const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
   // seat colours from the preset, with seat 0's colour swapped for the one you picked
@@ -132,7 +131,7 @@ export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, 
   for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
   if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
   const sides = ps.map((_, i) => (i ? opt.aiSides?.[i - 1] : opt.side) || 'us');
-  return { speed, map, sides, clans: ps.map((_, i) => (i ? undefined : opt.clan)), players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+  return { speed, map, sides, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
 }
 // map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
 // (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
@@ -208,8 +207,7 @@ export class Game {
     const ts = teamStarts(setup.teams);
     const map = mapFor(n, ts.mode, setup.map);
     const starts = map.starts.slice(); map.starts = ts.order.map(k => starts[k]);
-    const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i]));
-    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides, clans);
+    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides);
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
@@ -230,9 +228,8 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    const drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
-    setPlayerClans(drift); for (const [i, c] of clans.entries()) if (this.world.players[i].side === 'drift') Assets.loadClan(c);
-    setVoiceClan(clans[this.me]); preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
+    setPlayerSides(this.world.players.map(p => p.side)); for (const p of this.world.players) if (isAlien(p.side)) Assets.loadLook(p.side);
+    preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
 
   get pl() { return this.world.players[this.me]; }
@@ -377,7 +374,7 @@ export class Game {
           break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
         case 'shieldDown': case 'blink': case 'sweep': case 'jam': {
-          const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('drift_' + e.t.toLowerCase(), (e.t === 'shieldDown' && e.kind !== 'aegis' && !BLDS[e.kind!] ? 0.25 : 0.6) * ear, this.panOf(e.x, e.y));
+          const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('drift_' + e.t.toLowerCase(), (e.t === 'shieldDown' && !UNITS[e.kind!]?.dome && !BLDS[e.kind!] ? 0.25 : 0.6) * ear, this.panOf(e.x, e.y));
           if (e.t === 'jam' && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 36, max: 36, color: '#5ff0dc', text: 'Jammed' });
           break;
         }
@@ -1168,15 +1165,15 @@ export const clsNames = (c: string[]) => c.length ? c.map(x => ({ inf: 'infantry
 const nameOfUnit = (k: string) => UNITS[k].name.replace(' (super unit)', '');
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 const FIELD_WORD: Record<string, string> = { bunker: 'bunker', trench: 'trench' };
-const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench', ashen: 'bunker', drift: 'bunker', android: 'bunker' }; // (the Ashen, the Drift and the Recast build neither)
+const SIDE_FIELD: Record<Side, string> = { us: 'bunker', china: 'trench', ashen: 'bunker', android: 'bunker', elders: 'bunker', shards: 'bunker', veil: 'bunker' }; // (the Ashen, the Recast and the aliens build neither)
 // what infantry inside a bunker or trench get
 function fieldPerks(k: string) {
   const F = FIELD[k], pct = (m: number) => `+${Math.round((m - 1) * 100)}%`;
   return `${F.seats} infantry inside keep shooting with ${pct(F.sightMul)} sight, ${F.armourMul === F.hpMul ? `${pct(F.armourMul)} armour and HP` : `${pct(F.armourMul)} armour, ${pct(F.hpMul)} HP`}. Max ${F.max}${F.perPlayer ? ' each' : ' on the map'}`;
 }
 // how a unit's rounds land: light = a crack, heavy = a crack and a thump, lob = the same after a slow flight
-const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = { tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob', drifter: 'light', needle: 'heavy', strider: 'heavy', riveter: 'light', anvil: 'light', quiver: 'lob', paragon: 'heavy' };
-const ROLE: Record<string, () => string> = {
+const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = forRaces({ tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob', drifter: 'light', needle: 'heavy', strider: 'heavy', riveter: 'light', anvil: 'light', quiver: 'lob', paragon: 'heavy' });
+const ROLE: Record<string, (d: UnitDef) => string> = {
   runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles',
   guard: () => 'Six rifles in one squad. Holds the line and shoots down aircraft. Snipers and scouts are its problem',
   lance: () => 'One heavy missile that outranges tanks, with a slow reload. Put it behind the Guards. Cannot hit air',
@@ -1205,7 +1202,7 @@ const ROLE: Record<string, () => string> = {
   binder: () => 'Heals nearby units and buildings and takes masts fast. Send it at an enemy building to capture it (used up). A Command base takes two within 60s. No weapons',
   skiff: () => `Fast hover scout that carries ${UNITS.skiff.seats} infantry and crosses water and crevasses. Grabs masts and crates, runs from tanks`,
   drifter: () => 'Hover tank with a strong shield. Crosses water and crevasses. Watch for aircraft',
-  aegis: () => `No gun. Its dome soaks up shots at your units inside until ${UNITS.aegis.shield} damage gets it down; explosions hurt it less. Keep it behind the front line`,
+  aegis: d => `No gun. Its dome soaks up shots at your units inside until ${d.shield} damage gets it down; explosions hurt it less. Keep it behind the front line`,
   manta: () => 'Flier that hunts vehicles, with a shield. Rifles and anti-air guns bring it down',
   needle: () => 'One huge beam every few seconds, far away. Breaks tanks and super units. Helpless up close and against air',
   strider: () => 'Super unit, one at a time. A walking machine with the strongest shield there is. Watch for aircraft',
@@ -1223,7 +1220,7 @@ const ROLE: Record<string, () => string> = {
 };
 export function unitInfo(k: string) {
   const d = UNITS[k];
-  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s' : ROLE[k] ? ROLE[k]()
+  const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s' : ROLE[baseOf(k)] ? ROLE[baseOf(k)](d)
     : k === 'apc' ? `Carries ${d.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }

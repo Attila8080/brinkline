@@ -2,20 +2,18 @@
 // Only your own units speak, one line at a time, on your screen only (never part of the simulation,
 // so online games cannot go out of sync). Files: audio/voice/<unit>_<event>_<n>.m4a; the build lists
 // the ones that exist in __VOICE__, so a missing file is skipped and new recordings just drop in.
-import { UNITS } from './data';
+import { UNITS, baseOf } from './data';
 import { AudioSettings, sharedAudio, soundReady, duckMusic } from './music';
-import { VOICE_LINES, voiceFile, VoiceEvent, SHARED, CLAN_LINES } from './voice-lines';
+import { VOICE_LINES, voiceFile, VoiceEvent, SHARED, RACE_LINES } from './voice-lines';
 
 declare const __VOICE__: string[];
 const HAVE = new Set<string>(typeof __VOICE__ !== 'undefined' ? __VOICE__ : []);
-// alien units: their clan's own folder, or the shared one
-let clan = 'veil';
-export function setVoiceClan(c: string) { clan = c; }
-const dirOf = (unit: string) => (!UNITS[unit]?.clan ? '' : SHARED.includes(unit) ? 'shared/' : clan + '/');
+// alien units: their race's own folder, or the shared one. Lines and files go by the unit's base name
+const dirOf = (unit: string) => { const d = UNITS[unit]; return !d?.race ? '' : SHARED.includes(d.base!) ? 'shared/' : d.race + '/'; };
 const url = (f: string) => 'audio/voice/' + f;
-// a clan's alien-language phrases (lang_*) and creature sounds (call_*): any of its units that speaks may use one instead of a line
+// a race's alien-language phrases (lang_*) and creature sounds (call_*): any of its units that speaks may use one instead of a line
 const TONGUE = 0.2;
-const tongues = (unit: string, ev: string) => (!UNITS[unit]?.clan || SHARED.includes(unit) ? [] : [...HAVE].filter(f => f.startsWith(`${clan}/lang_${ev}_`) || f.startsWith(`${clan}/call_${ev}_`)));
+const tongues = (unit: string, ev: string) => (!UNITS[unit]?.race || SHARED.includes(baseOf(unit)) ? [] : [...HAVE].filter(f => f.startsWith(`${UNITS[unit].race}/lang_${ev}_`) || f.startsWith(`${UNITS[unit].race}/call_${ev}_`)));
 
 // super units always speak for a mixed group
 const BOSSES = ['carrier', 'warden', 'tortoise', 'hauler', 'strider', 'paragon'];
@@ -49,7 +47,7 @@ function load(ac: AudioContext, f: string) {
 /** load the lines of these units in the background (call at match start, after sound is unlocked); any other unit's lines load when first needed */
 export function preloadVoices(units: string[]) {
   const ac = sharedAudio(); if (!ac) return;
-  for (const f of HAVE) if (units.some(u => f.startsWith(dirOf(u) + u + '_'))) load(ac, f);
+  for (const f of HAVE) if (units.some(u => f.startsWith(dirOf(u) + baseOf(u) + '_'))) load(ac, f);
   for (const u of units) for (const ev of Object.keys(GAP)) for (const f of tongues(u, ev)) load(ac, f);
 }
 
@@ -86,7 +84,7 @@ function subtitle(text: string, secs: number) {
 
 /** pick a line for this unit + event (random, never the same one twice running) and play it */
 export function say(unit: string, ev: VoiceEvent): boolean {
-  const lines = VOICE_LINES[unit]?.[ev];
+  const lines = VOICE_LINES[baseOf(unit)]?.[ev];
   if (!lines?.length || vol() <= 0) return false;
   const t = now();
   if (t < quietUntil && ev !== 'click') return false;
@@ -96,7 +94,7 @@ export function say(unit: string, ev: VoiceEvent): boolean {
   const key = unit + ':' + ev;
   let n = Math.floor(Math.random() * lines.length);
   if (lines.length > 1 && n === lastPick[key]) n = (n + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length;
-  let f = dirOf(unit) + voiceFile(unit, ev, n + 1), text = (UNITS[unit]?.clan && CLAN_LINES[clan]?.[`${unit}_${ev}_${n + 1}`]) || lines[n];
+  let f = dirOf(unit) + voiceFile(baseOf(unit), ev, n + 1), text = (UNITS[unit]?.race && RACE_LINES[UNITS[unit].race!]?.[`${baseOf(unit)}_${ev}_${n + 1}`]) || lines[n];
   const alien = Math.random() < TONGUE ? tongues(unit, ev) : [];
   if (alien.length) { f = alien[Math.floor(Math.random() * alien.length)]; text = ''; } // no words to show
   let d = 0;
@@ -114,7 +112,7 @@ export function say(unit: string, ev: VoiceEvent): boolean {
 /** which unit type speaks for a group: a super unit if there is one, else the type you have most of */
 export function speakerOf(kinds: string[]): string | null {
   if (!kinds.length) return null;
-  for (const b of BOSSES) if (kinds.includes(b)) return b;
+  for (const b of BOSSES) { const k = kinds.find(x => baseOf(x) === b); if (k) return k; }
   const count = new Map<string, number>();
   for (const k of kinds) count.set(k, (count.get(k) || 0) + 1);
   return [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];

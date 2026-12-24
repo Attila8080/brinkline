@@ -2,7 +2,7 @@
 // Every browser that applies the same commands on the same ticks reaches the same state,
 // which is what lockstep multiplayer needs. hash() gives a checksum to detect desyncs.
 
-import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, ANDROID, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT, CLAN_SKILL, Clan, DERRICK, SIDE_POWER } from './data';
+import { HEIGHT, UNITS, BLDS, RULES, TIERS, SALVAGE, TICK_HZ, sec, Cls, UnitDef, SIGHT, CP, POWERS, PowerKind, STRIKE, DIR8, RANKS, FACTORY, FACTORY_LEVELS, APC, BUNKER, FIELD, Side, SIDES, trainsOf, CAPTURE, CRATES, CARRIER, BLD_LEVELS, BLD_UP, LASER, GENERATOR, WIN_MODES, WinKey, SCORE, CTF, SNIPER, WEATHER, WEATHER_RULES, WeatherKind, WeatherSetting, DAYNIGHT, bldCost, HIDDEN, TRAP, DISGUISE, DIG, CROWD, BOMB, ANDROID, SHIELD, BLD_SHIELD, bldStats, DOME, DRIFT, DERRICK, SIDE_POWER, powersFor, isAlien, raceKind, RACE_SKILL } from './data';
 import { MapDef, Grid, Gait } from './map';
 
 export type Command =
@@ -70,7 +70,7 @@ export interface Ent {
 }
 
 export interface Player {
-  id: number; name: string; side: Side; clan?: Clan; // clan: the Drift only, sets its native skill (CLAN_SKILL)
+  id: number; name: string; side: Side;
   supply: number; power: number; tier: number; tierProg: number;
   pop: number; popCap: number; alive: boolean; towers: number; hq: number;
   derricks: number; // derricks held (counted once a second, for the training speed bonus)
@@ -98,7 +98,7 @@ export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towe
 export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
     | 'load' | 'unload' | 'captured' | 'breach' | 'breachEnd' | 'bunker' | 'garrison'
-    | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' | 'drain' // the Drift. drain: life runs from the victim (x, y) to the Elder (x2, y2, id); dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
+    | 'dome' | 'shieldDown' | 'blink' | 'sweep' | 'jam' | 'drain' // the aliens. drain: life runs from the victim (x, y) to the Elder (x2, y2, id); dome: a shot soaked up (x, y where it hits, x2, y2 the Aegis); blink, sweep: from x, y to x2, y2
     | 'broken' | 'rebuilt' | 'override' // the Recast: a unit falls to pieces, stands up again; a vehicle is taken over (prev: its owner) or given back (kind 'back')
     | 'trap' | 'fuse'; // trap, kind: set, mast, crate (rigged), close (no room: too near another), sprung, defused
   owner: number; x: number; y: number; x2?: number; y2?: number; kind?: string; prev?: number; cls?: string; id?: number;
@@ -186,14 +186,14 @@ export class World {
   // day and night: cycle length in ticks (0 = always day) and how deep into the night it is this tick (0..1)
   dayLen = 0; night = 0;
 
-  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[], sides?: Side[], clans?: (Clan | undefined)[]) {
+  constructor(public map: MapDef, numPlayers: number, seed: number, names: string[], teams?: number[], sides?: Side[]) {
     this.grid = new Grid(map);
     this.seed = seed;
     this.rng = new Rng(seed);
     this.incomeMul = Array.from({ length: numPlayers }, () => 1);
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
-      this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', clan: sides?.[i] === 'drift' ? clans?.[i] : undefined, supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
+      this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
         pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, towers: 0, derricks: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {},
         stats: newStats() });
       if (this.players[i].side === 'ashen') this.sneaky = true;
@@ -398,7 +398,7 @@ export class World {
       }
       case 'power': {
         const d = POWERS[c.kind];
-        if (!d || (d.side && d.side !== pl.side) || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
+        if (!d || !powersFor(pl.side).includes(c.kind) || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
         if (pl.tier < d.tier || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
         pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++;
         const dir = DIR8[((c.dir | 0) % 8 + 8) % 8];
@@ -556,7 +556,7 @@ export class World {
     this.events.push({ t: 'ability', owner: u.owner, x: u.x, y: u.y, kind: u.kind });
   }
 
-  // the Drift's special moves that act at once; false = not one of them, or nothing to use it on
+  // the aliens' special moves that act at once; false = not one of them, or nothing to use it on
   driftAbility(u: Ent, d: UnitDef): boolean {
     const full = (e: Ent) => UNITS[e.kind].shield || 0;
     switch (d.ability.kind) {
@@ -676,7 +676,7 @@ export class World {
     this.domes = []; this.relays = [];
     for (const u of units) {
       const d = UNITS[u.kind]; if (d.relay) this.relays.push(u); if (!d.shield || u.hp <= 0) continue;
-      const R = d.dome ? DOME : SHIELD, S = this.players[u.owner].clan === 'shards' ? CLAN_SKILL.shards : null;
+      const R = d.dome ? DOME : SHIELD, S = this.players[u.owner].side === 'shards' ? RACE_SKILL.shards : null;
       const delay = !S ? R.delay : d.dome ? S.domeDelay : S.delay, rate = S ? S.rate : R.rate;
       if (u.sh < d.shield && this.tick - u.shT > delay) u.sh = Math.min(d.shield, u.sh + d.shield * rate / TICK_HZ);
       if (d.dome) this.domes.push(u);
@@ -686,8 +686,8 @@ export class World {
   organic(t: Ent) { return t.type === 'unit' && UNITS[t.kind].cls === 'inf' && !UNITS[t.kind].android; }
   // the Elders' native skill: dmg is what got through to t's health
   drain(by: Ent, t: Ent, dmg: number) {
-    if (by.type !== 'unit' || by.hp <= 0 || this.players[by.owner].clan !== 'elders' || !this.organic(t)) return;
-    const got = Math.min(this.hpCap(by) - by.hp, Math.min(dmg, t.hp) * CLAN_SKILL.drain);
+    if (by.type !== 'unit' || by.hp <= 0 || this.players[by.owner].side !== 'elders' || !this.organic(t)) return;
+    const got = Math.min(this.hpCap(by) - by.hp, Math.min(dmg, t.hp) * RACE_SKILL.drain);
     if (got <= 0) return;
     by.hp += got;
     this.events.push({ t: 'drain', owner: by.owner, x: t.x, y: t.y, x2: by.x, y2: by.y, id: by.id, kind: by.kind });
@@ -707,7 +707,7 @@ export class World {
       if (g.hp <= 0 || g.sh <= 0 || !this.isAlly(g.owner, t.owner) || dist2(g, t) > r * r || (by && dist2(g, by) <= r * r)) continue;
       const m = g.buffT > 0 ? DOME.brace : 1, a = Math.min(g.sh / m, dmg);
       g.sh = Math.max(0, g.sh - a * m); g.shT = this.tick; dmg -= a;
-      this.events.push({ t: g.sh > 0 ? 'dome' : 'shieldDown', owner: g.owner, x: t.x, y: t.y, x2: g.x, y2: g.y, id: g.id, kind: 'aegis' });
+      this.events.push({ t: g.sh > 0 ? 'dome' : 'shieldDown', owner: g.owner, x: t.x, y: t.y, x2: g.x, y2: g.y, id: g.id, kind: g.kind });
       if (dmg <= 0) return 0;
     }
     if (d.shield && !d.dome) {
@@ -1209,7 +1209,6 @@ export class World {
       if (u.buffT > 0 && d.ability.kind === 'lock') speed = 0;
       if (u.slowT > 0) { u.slowT--; speed *= ANDROID.slow; }
       if (u.rallyT > 0) speed *= SIDE_POWER.rallySpeed;
-      if (this.players[u.owner].clan === 'veil') speed *= CLAN_SKILL.speed;
 
       if (d.heal && this.tick % 10 === 0) {
         for (const o of units) if (o.owner === u.owner && o !== u && !o.broken && o.hp < this.hpCap(o) && dist2(o, u) < 130 * 130) o.hp = Math.min(this.hpCap(o), o.hp + d.heal / 2);
@@ -1832,7 +1831,7 @@ export class World {
         }
         case 'paradrop': case 'wave': case 'warp': case 'assemble': // reinforcements, as many as there is room for
           if (z.n === 0) {
-            z.n = 1; const pl = this.players[z.owner], list = SIDE_POWER.units[z.kind] || [];
+            z.n = 1; const pl = this.players[z.owner], list = (SIDE_POWER.units[z.kind] || []).map(k => (isAlien(pl.side) ? raceKind(pl.side, k) : k));
             list.forEach((k, i) => {
               if (!UNITS[k] || pl.pop + UNITS[k].pop > pl.popCap) return;
               const a = (i / list.length) * 6.283, u = this.spawnUnit(k, z.owner, z.x + Math.cos(a) * 34, z.y + Math.sin(a) * 34); pl.pop += UNITS[k].pop; u.order = { t: 'idle', x: u.x, y: u.y, target: 0 };

@@ -6,7 +6,7 @@
 
 import { VIEW } from './game';
 import { Assets } from './assets';
-import { PCOL, PCLAN, UNITS, Side } from './data';
+import { PCOL, UNITS, Side, isAlien } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
 import { hasLive, fetchLive, liveCell, prepare, Want } from './live3d';
 
@@ -15,22 +15,20 @@ const N = 32, STEP = (Math.PI * 2) / N;
 const NEUTRAL: [number, number, number] = [185, 185, 173];
 const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
 
-// the model a unit is drawn with: its owner's clan's own one, once that is loaded
-export function skinOf(key: string, owner: number) {
-  const c = PCLAN[owner]; if (!c || c === 'veil' || !UNITS[key]?.clan) return key;
-  const k = c + '_' + key; return MODELS[k] && Assets.getSprite(k) && Assets.getSprite(k + '_top') ? k : key;
+// the model a unit is drawn with: its own, or while an alien race's sheets are still loading, the Veil's
+export function skinOf(key: string) {
+  const base = UNITS[key]?.base; return !base || (MODELS[key] && Assets.getSprite(key) && Assets.getSprite(key + '_top')) ? key : base;
 }
-export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
+export function hasModel(key: string) { key = skinOf(key); return !!MODELS[key] && !!Assets.getSprite(key); }
 
 // ---------- buildings per side ----------
-// The Ashen, the Drift and the Recast have buildings of their own, <look>_<building>; the US and China share the plain ones. The Drift's
-// look is their player's clan.
-const lookOf = (side: Side | undefined, owner: number) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : side === 'drift' ? PCLAN[owner] || 'veil' : '');
+// The Ashen, the Recast and each alien race have buildings of their own, <look>_<building>; the US and China share the plain ones.
+const lookOf = (side: Side | undefined) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : isAlien(side) ? side : '');
 const fetched = new Set<string>();
-// the model for a building put up by player `maker`. ready: false while its sheets are on their way
-export function bldModel(kind: string, side: Side | undefined, maker: number): { key: string; ready: boolean } {
-  const look = lookOf(side, maker), key = look + '_' + kind; if (!look || !MODELS[key]) return { key: kind, ready: true };
-  if (!fetched.has(look)) { fetched.add(look); Assets.loadClan(look); fetchLive(look); }
+// the model for a building put up by this side. ready: false while its sheets are on their way
+export function bldModel(kind: string, side: Side | undefined): { key: string; ready: boolean } {
+  const look = lookOf(side), key = look + '_' + kind; if (!look || !MODELS[key]) return { key: kind, ready: true };
+  if (!fetched.has(look)) { fetched.add(look); Assets.loadLook(look); fetchLive(look); }
   const img = Assets.sprites[key]; if (!img || (img.complete && !img.naturalWidth)) return { key: kind, ready: true }; // not there: the plain one
   return { key, ready: img.complete };
 }
@@ -137,7 +135,7 @@ const glitters = (key: string, owner: number, o: ModelDraw) => owner >= 0 && !o.
 
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
-  key = skinOf(key, owner);
+  key = skinOf(key);
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
   if (hasLive(key) && drawLive(ctx, key, owner, x, y, o, at)) {
@@ -201,7 +199,7 @@ function drawLive(ctx: CanvasRenderingContext2D, key: string, owner: number, x: 
 
 // Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
 export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
-  key = skinOf(key, owner);
+  key = skinOf(key);
   const m = MODELS[key]; if (!m) return false;
   const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : (m.walk && o.walk !== undefined && !o.char && frame(key + '_top_walk', owner, Math.floor(o.walk) % m.walk, 0, m.px)) || frame(key + '_top', owner, 0, 0, m.px, o.char);
   if (!hull) return false;
@@ -219,7 +217,7 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
 
 // A fallen soldier: the standing frame toppled sideways about its feet (k = 0 standing .. 1 down), fading with `a`.
 export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number, at: (x: number, y: number, lift: number) => void) {
-  key = skinOf(key, owner);
+  key = skinOf(key);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key, owner, 6, dirOf(ang + VIEW.rot), m.px); if (!img) return;
   const W = m.span * m.S, up = ELEV_COS * m.S * m.cy, ea = k * k; // falls slowly first, then fast
@@ -230,7 +228,7 @@ export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner:
   ctx.restore(); ctx.globalAlpha = g;
 }
 export function drawFallenTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number) {
-  key = skinOf(key, owner);
+  key = skinOf(key);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key + '_top', owner, 6, 0, m.px); if (!img) return;
   const W = m.span * m.S, g = ctx.globalAlpha;

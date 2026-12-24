@@ -34,7 +34,7 @@ for (const [name, w, h, touch] of [['phone', 390, 844, 1], ['phone-side', 844, 3
     for (const k of ['bld', 'air', 'veh', 'inf']) { await p.click(`.gtypes [data-g=${k}]`); await p.waitForTimeout(80); ok((await st(p)).type === k, `${name}: ${k} box jumps and lights up`); }
     await p.click('.gsides button:nth-child(2)'); await p.waitForTimeout(200); s = await st(p); ok(s.side === 'China' && s.n === 20 && !s.wide && !s.cut.length, `${name}: China list ${s.cut}`);
     if (out) await p.screenshot({ path: `${out}/${name}-china.png` });
-    await p.click('.gsides button:nth-child(5)'); await p.waitForTimeout(200); s = await st(p); ok(s.side === 'Recast' && s.n === 19 && !s.wide && !s.cut.length, `${name}: Recast list ${s.side} ${s.n} ${s.cut}`);
+    await p.click('.gsides button:nth-child(4)'); await p.waitForTimeout(200); s = await st(p); ok(s.side === 'Recast' && s.n === 19 && !s.wide && !s.cut.length, `${name}: Recast list ${s.side} ${s.n} ${s.cut}`);
     if (out) await p.screenshot({ path: `${out}/${name}-android.png` });
     await p.click('.gsides button:nth-child(1)');
     if (name === 'phone') { // a real swipe

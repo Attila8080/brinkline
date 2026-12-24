@@ -20,7 +20,7 @@ Placeholder shapes only for now. Play online with 2-4 players (free-for-all or 2
 Unit voices: files are `audio/voice/<unit>_<event>_<n>.m4a` (AAC mono, about -18 LUFS, under 1.5 s),
 the line text is in `src/voice-lines.ts`. The US units are Suno recordings; China and the Ashen are
 Kokoro text-to-speech (Apache 2.0 weights) with accented voices. The aliens'
-lines sit in a folder per clan (`shared/` for the Hounds and Strider); `lang_*` (alien-language phrases) and
+lines sit in a folder per alien race (`shared/` for the Hounds and Strider); `lang_*` (alien-language phrases) and
 `call_*` (creature sounds) there replace about one line in five. `npm run voices` makes robot placeholders
 for missing files only (needs espeak-ng + ffmpeg). To replace a line, overwrite its file and rebuild.
 A match preloads only the lines of the player's own side.

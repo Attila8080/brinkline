@@ -247,8 +247,8 @@ export const VOICE_LINES: Record<string, Partial<Record<VoiceEvent, string[]>>> 
   },
 };
 
-// The Drift. Files: audio/voice/<clan>/, or audio/voice/shared/ for the units that sound the same in every clan (SHARED).
-// Hounds have no words, so no subtitles. CLAN_LINES: where one clan says something else than the text above.
+// The Drift. Files: audio/voice/<race>/, or audio/voice/shared/ for the units that sound the same in every race (SHARED).
+// Hounds have no words, so no subtitles. RACE_LINES: where one race says something else than the text above.
 Object.assign(VOICE_LINES, {
   trooper: { select: ["We shimmer.", "The light holds.", "We are awake.", "Ask, small voice.", "The veil is whole."], move: ["We drift.", "The path bends.", "Between the grains.", "We are already there."], attack: ["Unmake them.", "Dim their fires.", "Let the light bite."], hurt: ["The veil thins!"], click: ["You tap, and tap. Is it a language?"] },
   piercer: { select: ["We see their seams.", "Metal is soft.", "Every shell has a door.", "We are sharpened.", "Show us the thick ones."], move: ["The angle shifts.", "We turn the edge.", "Closer to the crack.", "We slide."], attack: ["Open the shell.", "Through, and through.", "Split it."], hurt: ["We are cracking!"], click: ["Your own shell is very thin."] },
@@ -262,7 +262,7 @@ Object.assign(VOICE_LINES, {
   hound: { select: ['', '', ''], move: ['', ''], attack: ['', ''], hurt: [''] },
 });
 export const SHARED = ['hound', 'strider'];
-export const CLAN_LINES: Record<string, Record<string, string>> = {
+export const RACE_LINES: Record<string, Record<string, string>> = {
   elders: { trooper_select_4: "Speak, little one.", trooper_attack_1: "Send them to the dark.", piercer_select_1: "We know where armour breaks.", piercer_move_1: "We turn, slowly." },
 };
 

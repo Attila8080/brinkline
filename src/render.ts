@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, CLAN_SKILL, DERRICK, SIDE_POWER } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, DERRICK, SIDE_POWER, RACE_SKILL, baseOf } from './data';
 import { Assets } from './assets';
 import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive, drawBroken, BREAK_STEPS } from './models';
 import { Vision } from './vision';
@@ -313,7 +313,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
-    else if (u.sh > 0 && u.sh < (UNITS[u.kind].shield || 0) && g.world.players[u.owner].clan === 'shards' && g.world.tick - u.shT > CLAN_SKILL.shards.delay) { shieldFill(ctx, p.x, p.y, u); ground(ctx); }
+    else if (u.sh > 0 && u.sh < (UNITS[u.kind].shield || 0) && g.world.players[u.owner].side === 'shards' && g.world.tick - u.shT > RACE_SKILL.shards.delay) { shieldFill(ctx, p.x, p.y, u); ground(ctx); }
     if (visOf(u).warp > 0) { warpLight(ctx, p.x, p.y, u, visOf(u).warp); ground(ctx); }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     clearZ(ctx);
@@ -536,7 +536,7 @@ function shade3d(ctx: CanvasRenderingContext2D, key: string, x: number, y: numbe
   ctx.translate(x, y); ctx.fill(p); ctx.translate(-x, -y);
 }
 // a building keeps the look of the side that put it up, also after somebody takes it (the paint is the new owner's)
-const modelOf = (b: Ent) => bldModel(b.kind, RW?.players[b.maker]?.side, b.maker);
+const modelOf = (b: Ent) => bldModel(b.kind, RW?.players[b.maker]?.side);
 const keyOf = (b: Ent) => modelOf(b).key;
 function shadowBld(ctx: CanvasRenderingContext2D, b: Ent) {
   if (!modelOf(b).ready) return;
@@ -810,7 +810,7 @@ function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   if (u.broken) return; // pieces lie flat
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
-  if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, skinOf(u.kind, u.owner), x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
+  if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, skinOf(u.kind), x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
   const ox = LIGHT.x * h, oy = LIGHT.y * h;
   ctx.save(); ctx.translate(x + ox, y + oy); ctx.rotate(ang);
   const c = UNITS[u.kind].cls;
@@ -1029,7 +1029,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
   const r = u.radius;
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.lineJoin = 'round';
   const turRel = v.tur - ang;
-  switch (u.kind) {
+  switch (baseOf(u.kind)) {
     case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': case 'raider': case 'tube': case 'rigger': case 'saboteur': case 'hound': case 'trooper': case 'piercer': case 'binder': case 'picket': case 'riveter': case 'mender': case 'cipher': {
       const step = Math.sin(v.track * 0.35);
       squad(u).forEach(([dx, dy], i) => {
@@ -1229,7 +1229,7 @@ function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, e
   }
   if (owner >= 0) { ctx.fillStyle = PCOL[owner]; ctx.fillRect(x0 - 1.5, y - 1.5, 2.5, h + 3); }
 }
-// the Drift's shields: a thin bar over the health bar, a glint round the unit when a hit lands on it, the Aegis's dome
+// the aliens' shields: a thin bar over the health bar, a glint round the unit when a hit lands on it, the Aegis's dome
 function shieldBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, f: number, owner: number) {
   const GLOW = glowOf(owner).rgb;
   const x0 = x - w / 2;
@@ -1623,10 +1623,10 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
 function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, H: number) {
   const cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), c = Math.cos(ang), s = Math.sin(ang);
-  if (cls === 'inf') { squad(u).forEach(([dx, dy], i) => { shade3d(ctx, skinOf(crewOf(u.kind, i), u.owner), x + dx * c - dy * s, y + dx * s + dy * c, ang); }); return; }
+  if (cls === 'inf') { squad(u).forEach(([dx, dy], i) => { shade3d(ctx, skinOf(crewOf(u.kind, i)), x + dx * c - dy * s, y + dx * s + dy * c, ang); }); return; }
   if (cls === 'air' && UNITS[u.kind].men) { for (const m of swarm(u, x + SUN.x * H, y + SUN.y * H, ang)) shade3d(ctx, u.kind, m.x, m.y, ang); return; }
   if (cls === 'air') { x += SUN.x * H; y += SUN.y * H; }
-  shade3d(ctx, skinOf(u.kind, u.owner), x, y, ang, visOf(u).tur);
+  shade3d(ctx, skinOf(u.kind), x, y, ang, visOf(u).tur);
 }
 
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
