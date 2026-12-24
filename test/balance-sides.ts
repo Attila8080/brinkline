@@ -5,17 +5,19 @@
 //   xstrat   full 1v1 matches: five plans of a against five plans of b, seats swapped every game
 //   xai      full 1v1 matches with the game's own computer player on both sides, per level
 // Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
+//           --clan elders, --clanb veil (the Drift's native skill for a and for b; left out: none)
 //           --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
 import { StratAI, STRATS, Strat } from './balance-sim';
 import { World, Cmd } from '../src/sim';
 import { mapFor, MapDef } from '../src/map';
 import { AI, AI_PROFILES, AiLevel } from '../src/ai';
-import { UNITS, RULES, sec, Side, SIDES, sideOf } from '../src/data';
+import { UNITS, RULES, sec, Side, SIDES, sideOf, clanOf, Clan } from '../src/data';
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const MODE = argv[0], N = +opt('n', '10'), ROW = opt('row', ''), CONTROL = opt('control', '') === '1';
 const A = sideOf(opt('a', 'china')), B = sideOf(opt('b', 'us')), NA = SIDES[A].short, NB = SIDES[B].short;
+const CA = clanOf(opt('clan', '')), CB = clanOf(opt('clanb', '')), clansAt = (seat: number): (Clan | undefined)[] => (seat ? [CB, CA] : [CA, CB]);
 const cost = (k: string) => UNITS[k].s + UNITS[k].p;
 type Army = Record<string, number>;
 const value = (a: Army) => Object.keys(a).reduce((s, k) => s + a[k] * cost(k), 0);
@@ -24,7 +26,7 @@ const FIELD: MapDef = { name: 'Field', w: 3200, h: 1600, starts: [{ x: 80, y: 80
 // share of its value side A keeps minus the share side B keeps; flip swaps the ends of the field
 function fight(cn: Army, us: Army, rep: number, flip: boolean) {
   const sides: Side[] = flip ? [B, A] : [A, B], C = flip ? 1 : 0;
-  const w = new World(FIELD, 2, 7 + rep, ['A', 'B'], [0, 1], sides);
+  const w = new World(FIELD, 2, 7 + rep, ['A', 'B'], [0, 1], sides, clansAt(C));
   w.sandbox = true;
   for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.ents.delete(e.id);
   const put = (a: Army, o: number) => {
@@ -41,8 +43,8 @@ function fight(cn: Army, us: Army, rep: number, flip: boolean) {
   return left(c, value(cn)) - left(u, value(us));
 }
 
-function match(ais: (w: World) => AI[], seed: number, i: number, sides: Side[], maxMin = 25) {
-  const w = new World(mapFor(2, 'ffa', ['fault-line', 'mesa-divide', 'overwatch'][i % 3]), 2, seed, ['A', 'B'], [0, 1], sides);
+function match(ais: (w: World) => AI[], seed: number, i: number, sides: Side[], clans: (Clan | undefined)[], maxMin = 25) {
+  const w = new World(mapFor(2, 'ffa', ['fault-line', 'mesa-divide', 'overwatch'][i % 3]), 2, seed, ['A', 'B'], [0, 1], sides, clans);
   const bots = ais(w), pending = new Map<number, Cmd[]>();
   for (let t = 0; t < sec(60) * maxMin && w.winTeam < 0; t++) {
     for (const a of bots) for (const c of a.update(w)) { const k = w.tick + RULES.inputDelay; (pending.get(k) || pending.set(k, []).get(k)!).push({ tick: k, player: a.me, c }); }
@@ -118,7 +120,7 @@ if (MODE === 'xstrat') {
       let won = 0;
       for (let i = 0; i < N; i++) {
         const seat = i % 2, seed = 3000 + i * 53, sides: Side[] = [B, B]; if (!CONTROL) sides[seat] = A;
-        const w = match(() => [0, 1].map(p => new StratAI(p, p === seat ? rows[c] : cols[u], seed + p)), seed, i, sides);
+        const w = match(() => [0, 1].map(p => new StratAI(p, p === seat ? rows[c] : cols[u], seed + p)), seed, i, sides, clansAt(seat));
         won += w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0; mins += w.tick / sec(60);
       }
       tot += won; g += N; line += ((won / N * 100).toFixed(0) + '%').padStart(9);
@@ -132,7 +134,7 @@ if (MODE === 'xai') {
     let won = 0, mins = 0; const made: Record<string, number>[] = [{}, {}];
     for (let i = 0; i < N; i++) {
       const seat = i % 2, seed = 5000 + i * 71, sides: Side[] = [B, B]; sides[seat] = A;
-      const w = match(x => { x.incomeMul = [AI_PROFILES[lv].income, AI_PROFILES[lv].income]; const sp = x.spawnUnit.bind(x); x.spawnUnit = (k, o, a, b) => { const m = made[o === seat ? 0 : 1]; m[k] = (m[k] || 0) + 1; return sp(k, o, a, b); }; return [0, 1].map(p => new AI(p, lv, seed + p)); }, seed, i, sides, 40);
+      const w = match(x => { x.incomeMul = [AI_PROFILES[lv].income, AI_PROFILES[lv].income]; const sp = x.spawnUnit.bind(x); x.spawnUnit = (k, o, a, b) => { const m = made[o === seat ? 0 : 1]; m[k] = (m[k] || 0) + 1; return sp(k, o, a, b); }; return [0, 1].map(p => new AI(p, lv, seed + p)); }, seed, i, sides, clansAt(seat), 40);
       won += w.winTeam < 0 ? 0.5 : w.winner === seat ? 1 : 0; mins += w.tick / sec(60);
     }
     console.log(`${lv.padEnd(8)} ${NA} wins ${won}/${N}, ${(mins / N).toFixed(1)} min a game; trained: ${made.map((m, i) => (i ? NB + ' ' : NA + ' ') + Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / N).toFixed(1)}`).join(', ')).join('; ')}`);

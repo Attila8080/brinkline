@@ -113,7 +113,7 @@ export interface Setup {
   win?: WinKey; // how the match is won (default Total destruction)
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
-  clans?: (Clan | undefined)[]; // the Drift's look and voice; left out = picked from the seed. Never part of the simulation
+  clans?: (Clan | undefined)[]; // the Drift's look, voice and native skill; left out = picked from the seed
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
@@ -207,7 +207,8 @@ export class Game {
     const ts = teamStarts(setup.teams);
     const map = mapFor(n, ts.mode, setup.map);
     const starts = map.starts.slice(); map.starts = ts.order.map(k => starts[k]);
-    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides);
+    const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i]));
+    this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides, clans);
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
@@ -228,7 +229,7 @@ export class Game {
     // start looking a little toward the middle of the map, whichever side the base is on
     const mm = this.world.map, dx = mm.w / 2 - hq.x, dy = mm.h / 2 - hq.y, d = Math.hypot(dx, dy) || 1;
     this.cam.x = hq.x + (dx / d) * 300; this.cam.y = hq.y + (dy / d) * 300;
-    const clans = clansFor(setup.seed, setup.players.map((_, i) => setup.clans?.[i])), drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
+    const drift = clans.map((c, i) => (this.world.players[i].side === 'drift' ? c : 'veil'));
     setPlayerClans(drift); for (const [i, c] of clans.entries()) if (this.world.players[i].side === 'drift') Assets.loadClan(c);
     setVoiceClan(clans[this.me]); preloadVoices(Object.values(SIDES[this.pl.side].trains).flat()); preloadSfx(); // only my own units speak
   }
@@ -287,7 +288,7 @@ export class Game {
     // fog: what happens inside the dust is not shown or heard (own things always are)
     ev = ev.filter(e => {
       if (e.t === 'shot') return this.seesPoint(e.x, e.y) || this.seesPoint(e.x2!, e.y2!);
-      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || e.t === 'dome' || e.t === 'shieldDown' || e.t === 'blink' || e.t === 'sweep' || e.t === 'jam' || e.t === 'broken' || e.t === 'rebuilt' || e.t === 'override' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
+      if (e.t === 'boom' || e.t === 'death' || e.t === 'heal' || e.t === 'ability' || e.t === 'crate' || e.t === 'sold' || e.t === 'dome' || e.t === 'shieldDown' || e.t === 'blink' || e.t === 'sweep' || e.t === 'jam' || e.t === 'drain' || e.t === 'broken' || e.t === 'rebuilt' || e.t === 'override' || (e.t === 'trap' && e.kind === 'sprung')) return e.owner === this.me || this.seesPoint(e.x, e.y);
       return true;
     });
     onEvents(this.world, ev, col); // visual effects only (vfx.ts never touches the simulation)

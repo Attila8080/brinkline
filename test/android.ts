@@ -80,6 +80,11 @@ const all = Object.values(SIDES.android.trains).flat();
   step(w2, 1, { t: 'attack', ids: [t2.id], target: c.id }); let first = true; for (let i = 0; i < sec(12) && w2.get(c.id); i++) { w2.step([]); if (s.hp < 1e5) first = false; } ok(!w2.get(c.id) && first, 'an order to finish them off is obeyed');
 }
 
+{ // an Elder gets no life out of them
+  const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['android', 'drift'], [undefined, 'elders']), p = calm(w.spawnUnit('picket', 0, 1000, 800)), t = calm(w.spawnUnit('trooper', 1, 1080, 800)); t.hp = 40; w.hurt(p, 50, t);
+  ok(t.hp === 40, 'the Elders cannot drain life from androids'); ok(!!SIDES.android.skill, 'their skill is named in the menu and the guide');
+}
+
 // ---------- the Relay ----------
 {
   const w = fresh(), r = calm(w.spawnUnit('relay', 0, 1000, 800)), p = calm(w.spawnUnit('picket', 0, 1100, 800)), far = calm(w.spawnUnit('picket', 0, 1000 + UNITS.relay.relay! + 60, 800));

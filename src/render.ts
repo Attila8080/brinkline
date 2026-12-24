@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, CLAN_SKILL } from './data';
 import { Assets } from './assets';
 import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive, drawBroken, BREAK_STEPS } from './models';
 import { Vision } from './vision';
@@ -312,6 +312,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
+    else if (u.sh > 0 && u.sh < (UNITS[u.kind].shield || 0) && g.world.players[u.owner].clan === 'shards' && g.world.tick - u.shT > CLAN_SKILL.shards.delay) { shieldFill(ctx, p.x, p.y, u); ground(ctx); }
     if (visOf(u).warp > 0) { warpLight(ctx, p.x, p.y, u, visOf(u).warp); ground(ctx); }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     clearZ(ctx);
@@ -1268,6 +1269,13 @@ function warpLight(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent, 
     for (const w of [R, R * 0.8, R * 0.6]) { ctx.beginPath(); ctx.ellipse(x, y, w, w * 0.5, 0, 0, Math.PI); ctx.lineTo(x - w, y - tall); ctx.lineTo(x + w, y - tall); ctx.closePath(); ctx.fill(); } // three widths, so its sides are soft
   }
   ctx.globalCompositeOperation = 'source-over';
+}
+// the Shards' shields coming back: a ring that closes as the shield fills
+function shieldFill(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
+  const R = u.radius * 1.25, f = u.sh / UNITS[u.kind].shield!;
+  upright(ctx, x, y, UNITS[u.kind].cls === 'air' ? unitH(u) : 0);
+  ctx.strokeStyle = `rgba(${glowOf(u.owner).rgb},0.75)`; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(x, y - (VIEW.iso ? R * 0.3 : 0), R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
 }
 function drawDome(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
   const GLOW = glowOf(u.owner).rgb;
