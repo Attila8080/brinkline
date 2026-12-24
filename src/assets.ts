@@ -30,7 +30,7 @@ export const Assets = {
   hasTeam: {} as Record<string, boolean>,
   sprite(key: string, url: string) {
     const img = new Image();
-    if (MODELS[key.split('_')[0]]) { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
+    if (MODELS[key.split('_')[0]] || key === 'props') { img.src = url; this.sprites[key] = img; return; } // model sheets: team colour painted per frame (models.ts)
     img.onload = () => { try { recolour(this, key, img); } catch { /* file:// pages can't read pixels; plain sprite still works */ } };
     img.src = url; this.sprites[key] = img;
   },
@@ -89,6 +89,6 @@ export function playMusic(key: string) {
 }
 
 declare const __ART__: string[];
-for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) Assets.sprite(f.replace(/\.png$/, ''), 'art/' + f);
+for (const f of (typeof __ART__ !== 'undefined' ? __ART__ : [])) Assets.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f);
 
 (window as any).Brinkline = { Assets }; // reachable from the console for quick asset tests

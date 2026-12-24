@@ -2,15 +2,16 @@
 
 Each `<unit>.js` builds a low-poly three.js model (from Attila's Leonardo turnaround sheets) and exports
 `build() -> { tank, turret }` (`turret` = the part that aims). Infantry modules also export `pose(name, t)`.
-Magenta (#FF00FF) parts are team colour, repainted per player in the game (src/models.ts).
+Parts in the team material (`C.MAG` in kit.js) come out pale grey, with a separate mask that says where the player's colour goes.
+`kit.js` holds the shared materials, wear and dirt shading, lights and helpers; `props.js` holds trees, bushes, stones and cactus.
 
 Re-render everything into `art/` and regenerate `src/models-data.ts`:
 
     cd tools/models && npm i --no-save three@0.170.0 playwright
-    node measure.cjs tank apc scout artillery warden gunship carrier rifle rocket engineer sniper hq barracks garage pad airpad turret outpost > measure.json
+    node measure.cjs tank apc scout artillery warden gunship carrier rifle rocket engineer sniper hq barracks garage pad airpad turret outpost gen bunker mast crate cratep cratev \
+      pine-0 pine-1 pine-2 pine-3 oak-0 oak-1 oak-2 oak-3 dead-0 dead-1 bush-0 bush-1 bush-2 dry-0 dry-1 dry-2 cactus-0 cactus-1 cactus-2 rockA-0 rockA-1 rockB-0 rockB-1 greyA-0 greyA-1 greyB-0 greyB-1 > measure.json
     python3 gen_jobs.py && node run-game.cjs jobs-game.json && python3 assemble.py
-    # then rewrite src/models-data.ts from meta-game.json (see the generator in the PR that added this folder)
+    # one model only: node run-game.cjs jobs-game.json mast && python3 assemble.py (needs the other frames in outg/ too)
 
 Camera: orthographic, 30 degrees down (matches VIEW.tilt 0.5), from azimuth 45; frame d = heading d * 11.25 deg.
-Sheets: `<key>.png` iso (8 x 4 grid of 32 directions; infantry 32 rows x 9 poses), `<key>_turret.png`,
-`<key>_top.png`, `<key>_top_turret.png` (top-down, turned in the game). Rendered without ground shadow: the game draws shadows.
+Rendered without ground shadow: the game draws shadows from each model's biggest solids, following the sun.

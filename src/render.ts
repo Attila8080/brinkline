@@ -3,19 +3,21 @@
 // Every shape here is drawn in code. Assets.teamSprite(key, owner) replaces any of them with art.
 // Visual-only state (turret aim, recoil, particles, craters) lives in vfx.ts.
 
-import { Game, VIEW, ISO_K, proj, liftOf, tickView, HL } from './game';
+import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World } from './sim';
 import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
 import { Assets } from './assets';
-import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop } from './models';
+import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
 import { terrainPattern } from './terrain';
 import { weatherMix, shake, glint, star as glintStar, drawWeather, WFX } from './weather';
 import { matPattern, MAT_SCALE, Mat } from './materials';
 import { dayNight, DayNight } from './daynight';
 import { drawBoom, drawBoomNight, shakeOffset, shakeCam, Proj } from './boomfx';
-import { PAL, LIGHT, groundFor, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, drawWrecks, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles, rockOutline, treeOutline, treeCrowns } from './vfx';
+import { drawChasms, barrierLook } from './barriers';
+import { drawLand, drawRock, drawWoodFloor, treesOf, rocksOf, behindRock, hiddenBy, clutterOf, drawWater, drawBeyond, sceneryTick, VOID, Space } from './scenery';
+import { PAL, LIGHT, groundFor, groundMarks, visOf, tickUnits, drawParticles, drawHigh, drawHighLights, hiveStep, Scr, glowImg, fallDust, killedIds, drawWrecks, lightParticles, drawFlashes, roundRect, Vis, biomeOf, obstacles } from './vfx';
 
 const NEUTRAL = '#d8d4c4';
 
@@ -75,11 +77,11 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const now = performance.now(); const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now; frame++; time += dt; frameDt = dt;
   const { w, h } = g.view; const z = g.cam.zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#3b2f20'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = VOID[g.world.map.biome || 'desert'] || VOID.desert; ctx.fillRect(0, 0, w, h);
   tickView(dt);
   shakeCam(g.cam.x, g.cam.y, Math.max(w, h) / z);
   const SH = shakeOffset(dt); // explosions jolt the battlefield (not the HUD)
-  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y, sx: SH.x, sy: SH.y }; CUR_W = g.world;
+  RS = { w, h, z, dpr, cx: g.cam.x, cy: g.cam.y, sx: SH.x, sy: SH.y }; CUR_W = g.world; SCTX = ctx;
   const ISO = VIEW.iso;
   ground(ctx);
   const m = g.world.map;
@@ -94,19 +96,17 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const gr = groundFor(m);
   ctx.imageSmoothingEnabled = true;
   const gp = gr.textured ? terrainPattern(ctx, m.biome || 'desert', 'ground') : null;
-  if (gp) { // painted terrain at full resolution every frame, only the part of the map on screen
+  { // painted terrain at full resolution every frame, only the part of the map on screen
     const cc = [g.s2w(0, 0), g.s2w(w, 0), g.s2w(0, h), g.s2w(w, h)];
+    SEEN = [Math.min(...cc.map(c => c.x)), Math.min(...cc.map(c => c.y)), Math.max(...cc.map(c => c.x)), Math.max(...cc.map(c => c.y))]; drawBeyond(ctx, m, gp, ...SEEN);
     const x0 = Math.max(0, Math.min(...cc.map(c => c.x)) - 4), y0 = Math.max(0, Math.min(...cc.map(c => c.y)) - 4);
     const x1 = Math.min(m.w, Math.max(...cc.map(c => c.x)) + 4), y1 = Math.min(m.h, Math.max(...cc.map(c => c.y)) + 4);
-    if (x1 > x0 && y1 > y0) { ctx.fillStyle = gp; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    if (gp && x1 > x0 && y1 > y0) { ctx.fillStyle = gp; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
   }
   ctx.drawImage(gr.cv, 0, 0, m.w, m.h);
+  drawWater(ctx, m, time, 0.35 + 0.65 * Math.min(1, DN.tint[1] / 255), ...SEEN);
   // map edge
-  ctx.strokeStyle = 'rgba(40,28,15,0.6)'; ctx.lineWidth = 10; ctx.strokeRect(-5, -5, m.w + 10, m.h + 10);
-  // Elevated maps: high ground, cliffs and ramps (iso only); everything standing on it is lifted with it (ZB)
-  HG = ISO && g.world.grid.hgt ? g.world.grid : null;
-  if (HG) { drawHeights(ctx, HG, m, g); ground(ctx); }
-
+  ctx.strokeStyle = 'rgba(30,22,12,0.35)'; ctx.lineWidth = 6; ctx.strokeRect(-3, -3, m.w + 6, m.h + 6);
   // fog: enemy units and crates only where my team sees now; enemy buildings as they were when last seen
   const V = visionOf(g); V.update();
   tickUnits(g.world, dt, frame, e => !V.canSee(e));
@@ -121,6 +121,19 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   const cs = [g.s2w(-80, -80), g.s2w(w + 80, -80), g.s2w(-80, h + 80), g.s2w(w + 80, h + 80)];
   const tl = { x: Math.min(...cs.map(c => c.x)), y: Math.min(...cs.map(c => c.y)) }, br = { x: Math.max(...cs.map(c => c.x)), y: Math.max(...cs.map(c => c.y)) };
   const vis = (e: Ent) => e.x + e.radius * 3 > tl.x && e.x - e.radius * 3 < br.x && e.y + e.radius * 3 > tl.y && e.y - e.radius * 3 < br.y;
+
+  const units = ents.filter(e => e.type === 'unit' && !e.gar && vis(e)); // units in a bunker are drawn as helmets in it
+  const blds = ents.filter(e => e.type === 'bld' && vis(e));
+  const pos = new Map<number, { x: number; y: number }>();
+  for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
+  noteFallen(g, units, pos); stepFallen(dt);
+  const WM = weatherMix(g.world);
+  if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
+
+  // Elevated maps: high ground, cliffs and ramps (iso only); everything standing on it is lifted with it (ZB).
+  // Whatever stands behind a cliff is drawn just before it, so the cliff really covers it.
+  HG = ISO && g.world.grid.hgt ? g.world.grid : null; hidden.clear();
+  if (ISO) { sceneryFrame(g); drawChasms(ctx, m, SP, SUN, SVIEW); if (HG) drawHigh3d(ctx, HG, m, ents, units, blds, pos, vis); ground(ctx); drawClutter(ctx, g, vis); ground(ctx); }
 
   for (const e of ents) {
     if (!vis(e) && e.type !== 'tower') continue;
@@ -148,23 +161,14 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   }
 
   drawParticles(ctx, dt, 'ground', HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx);
-  drawWrecks(ctx, dt, HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined); clearZ(ctx); // charred hulls, crash debris, blood marks // dust, rings: on the sand, under everything standing on it
-
-  const units = ents.filter(e => e.type === 'unit' && !e.gar && vis(e)); // units in a bunker are drawn as helmets in it
-  const blds = ents.filter(e => e.type === 'bld' && vis(e));
-  const pos = new Map<number, { x: number; y: number }>();
-  for (const u of units) pos.set(u.id, g.drawPos(u, alpha));
-  noteFallen(g, units, pos); stepFallen(dt);
-  const WM = weatherMix(g.world);
-  if (WM.storm > 0) for (const u of units) if (UNITS[u.kind].cls === 'veh') { const p = pos.get(u.id)!, s = shake(u.id, time, WM.storm); p.x += s.x; p.y += s.y; } // storm shudder, on screen only
+  drawWrecks(ctx, dt, HG ? (x, y) => { setZ(x, y); ground(ctx); } : undefined, drawHulk); clearZ(ctx); // charred hulls, crash debris, blood marks // dust, rings: on the sand, under everything standing on it
 
   // team discs: a soft patch of team colour on the ground under every unit, so you can tell sides apart at a glance
   for (const u of units) {
-    if (u.owner < 0 || !PCOL[u.owner]) continue;
+    if (u.owner < 0 || !PCOL[u.owner] || hidden.has(u.id)) continue;
     const p = pos.get(u.id)!, air = UNITS[u.kind].cls === 'air', R = u.radius * (air ? 0.8 : 1.05) + 3, oy = air && !ISO ? 22 : 0;
     setZ(p.x, p.y); ground(ctx);
-    ctx.fillStyle = hexA(PCOL[u.owner], air ? 0.18 : 0.3); ctx.beginPath(); ctx.ellipse(p.x, p.y + oy + 1, R, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = hexA(PCOL[u.owner], 0.75); ctx.lineWidth = 1.6; ctx.stroke();
+    teamDisc(ctx, u, p.x, p.y + oy + 1, R, air);
     clearZ(ctx);
   }
   // selection rings sit on the ground, under the unit
@@ -364,13 +368,15 @@ function drawTowerZone(ctx: CanvasRenderingContext2D, t: Ent) {
 }
 function shadowTower(ctx: CanvasRenderingContext2D, t: Ent) {
   const s = t.value > 1 ? 1.3 : 1;
+  if (hasModel('mast')) { shade3d(ctx, 'mast', t.x, t.y, 0, undefined, s); return; }
   ctx.beginPath(); ctx.arc(t.x + 3, t.y + 3, 16 * s, 0, Math.PI * 2); ctx.fill();
   ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(Math.atan2(LIGHT.y, LIGHT.x));
   ctx.beginPath(); ctx.moveTo(0, -6 * s); ctx.lineTo(62 * s, -2 * s); ctx.lineTo(62 * s, 2 * s); ctx.lineTo(0, 6 * s); ctx.fill(); ctx.restore(); // the mast's long shadow
 }
 function drawTower(ctx: CanvasRenderingContext2D, t: Ent) {
   const col = t.owner >= 0 ? PCOL[t.owner] : NEUTRAL;
-  if (!sprite(ctx, 'tower', t.owner, t.x, t.y, 70)) {
+  if (hasModel('mast')) drawModelTop(ctx, 'mast', t.owner, t.x, t.y, { ang: 0, scale: t.value > 1 ? 1.3 : 1 });
+  else {
     const s = t.value > 1 ? 1.3 : 1;
     ctx.fillStyle = PAL.concreteDark; ctx.beginPath(); ctx.arc(t.x, t.y, 17 * s, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = PAL.concrete; ctx.beginPath(); ctx.arc(t.x - 1, t.y - 1, 14 * s, 0, Math.PI * 2); ctx.fill();
@@ -433,7 +439,20 @@ function tinted(col: string) {
   return c;
 }
 
+const CRATE_ART: Record<string, string> = { power: 'cratep', vehicle: 'cratev' };
+// 3D crates with a pulsing glow on the ground; false until the art has loaded
+function drawCrateModel(ctx: CanvasRenderingContext2D, c: Ent) {
+  const key = CRATE_ART[c.kind] || 'crate'; if (!hasModel(key)) return false;
+  const scale = c.kind === 'drop' ? 1.5 : 1, glow = c.kind === 'power' ? '#ff4a3a' : c.kind === 'vehicle' ? '#3d9bff' : '#ffd34a', R = (c.kind === 'vehicle' ? 46 : 30) * scale;
+  const bob = Math.sin(time * 2.5 + c.id) * 0.5 + 0.5;
+  ground(ctx); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + bob * 0.3; ctx.drawImage(tinted(glow), c.x - R, c.y - R, R * 2, R * 2); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = PAL.shadow; shade3d(ctx, key, c.x, c.y, 0, undefined, scale);
+  if (VIEW.iso) { drawModelIso(ctx, key, -1, c.x, c.y, { ang: 0, scale }, (px, py, l) => upright(ctx, px, py, l)); ground(ctx); }
+  else drawModelTop(ctx, key, -1, c.x, c.y, { ang: 0, scale });
+  return true;
+}
 function drawCrate(ctx: CanvasRenderingContext2D, c: Ent) {
+  if (drawCrateModel(ctx, c)) return;
   if (c.kind === 'power' || c.kind === 'vehicle') { drawBonusCrate(ctx, c); return; }
   if (c.kind === 'drop') { ctx.save(); ctx.translate(c.x, c.y); ctx.scale(1.5, 1.5); ctx.translate(-c.x, -c.y); drawCrate1(ctx, c); ctx.restore(); return; }
   drawCrate1(ctx, c);
@@ -477,12 +496,27 @@ function drawBonusCrate(ctx: CanvasRenderingContext2D, c: Ent) {
 }
 
 // ---------- buildings ----------
+// the real shadow of a 3D model, on the ground plane, in the current fill colour
+function shade3d(ctx: CanvasRenderingContext2D, key: string, x: number, y: number, ang: number, tur?: number, scale = 1) {
+  const p = modelShadow(key, ang, SUN.x, SUN.y, tur, scale); if (!p) return;
+  ctx.translate(x, y); ctx.fill(p); ctx.translate(-x, -y);
+}
 function shadowBld(ctx: CanvasRenderingContext2D, b: Ent) {
+  if (b.built && hasModel(b.kind)) { shade3d(ctx, b.kind, b.x, b.y, 0, visOf(b).tur); return; }
   const r = b.radius, hgt = b.built ? (b.kind === 'hq' ? 2.2 : b.kind === 'pad' || b.kind === 'airpad' ? 0.7 : 1.4) : 0.4;
   const ox = LIGHT.x * hgt, oy = LIGHT.y * hgt;
   if (b.kind === 'hq' || b.kind === 'outpost') { poly(ctx, b.x + ox, b.y + oy, r, 6, Math.PI / 6); ctx.fill(); }
   else if (b.kind === 'turret') { ctx.beginPath(); ctx.arc(b.x + ox, b.y + oy, r, 0, Math.PI * 2); ctx.fill(); }
   else { roundRect(ctx, b.x - r + ox, b.y - r + oy, r * 2, r * 2, 4); ctx.fill(); }
+}
+
+// a burnt-out vehicle: its own model, charred, with the turret knocked askew
+function drawHulk(ctx: CanvasRenderingContext2D, kind: string, x: number, y: number, ang: number) {
+  if (!hasModel(kind)) return false;
+  ctx.fillStyle = PAL.shadow; shade3d(ctx, kind, x, y, ang, ang + 0.9);
+  const o = { ang, tur: MODELS[kind].tur ? ang + 0.9 : undefined, char: true };
+  const ok = VIEW.iso ? drawModelIso(ctx, kind, -1, x, y, o, (px, py, l) => upright(ctx, px, py, l - 2)) : drawModelTop(ctx, kind, -1, x, y, o);
+  ground(ctx); return ok;
 }
 
 function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
@@ -493,8 +527,8 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
     const r = b.radius, k = b.prog / (BLDS[b.kind].time * 20);
     ctx.fillStyle = PAL.concreteDark; roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.fill();
     ctx.save(); roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.clip();
-    ctx.globalAlpha = 0.35 + k * 0.5; bldBody(ctx, b, p, v); ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(232,196,64,0.7)'; ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.35 + k * 0.5; if (!hasModel(b.kind) || !drawModelTop(ctx, b.kind, b.owner, b.x, b.y, { ang: 0 })) bldBody(ctx, b, p, v); ctx.globalAlpha = 1;
+    ctx.strokeStyle = `rgba(232,196,64,${0.55 - k * 0.4})`; ctx.lineWidth = 3;
     for (let i = -r * 2; i < r * 2; i += 10) { ctx.beginPath(); ctx.moveTo(b.x + i, b.y - r); ctx.lineTo(b.x + i + r * 2, b.y + r); ctx.stroke(); }
     ctx.restore();
     ctx.strokeStyle = p.team; ctx.lineWidth = 2; roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.stroke();
@@ -505,19 +539,25 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
     bldBody(ctx, b, p, v);
     if (v.flash > 0) { ctx.globalAlpha = v.flash * 0.35; bldBody(ctx, b, WHITE, v); ctx.globalAlpha = 1; }
   }
-  if (b.kind === 'bunker' && CUR_W) for (const u of CUR_W.occupants(b)) { // helmets at the firing slots
-    const pu = palFor(u.owner);
-    ctx.fillStyle = '#2a2b26'; ctx.beginPath(); ctx.arc(u.x + 0.8, u.y + 0.8, 4.6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = pu.team; ctx.beginPath(); ctx.arc(u.x, u.y, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(u.x - 1.2, u.y - 1.2, 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#1b1b18'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + u.fx * 9, u.y + u.fy * 9); ctx.stroke(); // rifle out of the slit
-  }
+  helmets(ctx, b);
   if (b.sellT > 0) { // being dismantled: red hatching that fills as the refund comes in
     const r = b.radius, k = 1 - b.sellT / RULES.sellTime;
     ctx.save(); roundRect(ctx, b.x - r, b.y - r, r * 2, r * 2, 4); ctx.clip();
     ctx.strokeStyle = `rgba(230,80,60,${0.35 + k * 0.4})`; ctx.lineWidth = 3;
     for (let i = -r * 2; i < r * 2; i += 9) { ctx.beginPath(); ctx.moveTo(b.x + i, b.y + r); ctx.lineTo(b.x + i + r * 2, b.y - r); ctx.stroke(); }
     ctx.restore();
+  }
+}
+
+// whoever is inside a bunker: helmets and rifles at the firing slots
+function helmets(ctx: CanvasRenderingContext2D, b: Ent) {
+  if (b.kind !== 'bunker' || !CUR_W) return;
+  for (const u of CUR_W.occupants(b)) {
+    const pu = palFor(u.owner);
+    ctx.fillStyle = '#2a2b26'; ctx.beginPath(); ctx.arc(u.x + 0.8, u.y + 0.8, 4.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pu.team; ctx.beginPath(); ctx.arc(u.x, u.y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(u.x - 1.2, u.y - 1.2, 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1b1b18'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + u.fx * 9, u.y + u.fy * 9); ctx.stroke(); // rifle out of the slit
   }
 }
 
@@ -723,6 +763,7 @@ function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 
 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
+  if (hasModel(u.kind) && UNITS[u.kind].cls !== 'inf') { shade3d(ctx, u.kind, x + (UNITS[u.kind].cls === 'air' ? LIGHT.x * h : 0), y + (UNITS[u.kind].cls === 'air' ? LIGHT.y * h : 0), ang, visOf(u).tur); return; }
   const ox = LIGHT.x * h, oy = LIGHT.y * h;
   ctx.save(); ctx.translate(x + ox, y + oy); ctx.rotate(ang);
   const c = UNITS[u.kind].cls;
@@ -1020,6 +1061,10 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
 }
 
 // ---------- overlays ----------
+function teamDisc(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, R: number, air: boolean) {
+  ctx.fillStyle = hexA(PCOL[u.owner], air ? 0.18 : 0.3); ctx.beginPath(); ctx.ellipse(x, y, R, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = hexA(PCOL[u.owner], 0.75); ctx.lineWidth = 1.6; ctx.stroke();
+}
 function selRing(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col: string) {
   const R = r + 6;
   ctx.fillStyle = hexA(col, 0.12); ctx.beginPath(); ctx.ellipse(x, y + 2, R, R * 0.8, 0, 0, Math.PI * 2); ctx.fill();
@@ -1081,8 +1126,7 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
   const B = biomeOf(m);
   ctx.fillStyle = B.mini; ctx.fillRect(0, 0, W, H);
   for (const k of ['water', 'rock', 'trees']) {
-    ctx.fillStyle = k === 'water' ? B.water : k === 'trees' ? B.canopy : B.miniRock;
-    for (const o of obstacles(m, k)) { ctx.beginPath(); if (o.rect) ctx.rect(o.rect.x * s, o.rect.y * s, o.rect.w * s, o.rect.h * s); else if (o.circ) ctx.arc(o.circ.x * s, o.circ.y * s, o.circ.r * s, 0, Math.PI * 2); ctx.fill(); }
+    for (const o of obstacles(m, k)) { const look = k === 'rock' ? barrierLook(m, o) : ''; ctx.fillStyle = k === 'water' ? B.water : k === 'trees' ? B.canopy : look === 'chasm' ? '#1a100a' : look === 'peak' ? '#c9cfd8' : B.miniRock; ctx.beginPath(); if (o.rect) ctx.rect(o.rect.x * s, o.rect.y * s, o.rect.w * s, o.rect.h * s); else if (o.circ) ctx.arc(o.circ.x * s, o.circ.y * s, o.circ.r * s, 0, Math.PI * 2); ctx.fill(); }
   }
   if (g.world.grid.hgt) { // Elevated: lighter the higher it is, cliffs as dark lines
     const hc = heightCache(g.world.grid);
@@ -1126,6 +1170,7 @@ function terrainZ(x: number, y: number) { return HG ? HG.liftAt(x, y) * HL / LEV
 function zAt(x: number, y: number) { return ZSET ? ZB : terrainZ(x, y); }
 function setZ(x: number, y: number) { if (!HG) return; ZB = terrainZ(x, y); ZSET = true; }
 function clearZ(ctx: CanvasRenderingContext2D) { if (!ZSET) return; ZB = 0; ZSET = false; ground(ctx); }
+let SCTX: CanvasRenderingContext2D | null = null;
 let CUR_W: World | null = null; // the world being drawn (bunker helmets)
 // world drawing on the ground plane, or lifted `lift` px straight up (top-down view: lift ignored)
 function ground(ctx: CanvasRenderingContext2D, lift = 0) {
@@ -1263,117 +1308,115 @@ function heightCache(G: Grid): HCache {
   }
   return HC = { grid: G, tops: [...byH.entries()].sort((a, b) => a[0] - b[0]).map(([h, path]) => ({ h, path })), walls };
 }
-function drawHeights(ctx: CanvasRenderingContext2D, G: Grid, m: MapDef, g: Game) {
-  const hc = heightCache(G), B = biomeOf(m), biome = m.biome || 'desert';
-  const k = HL / LEVEL;
-  // what is on screen, in world px (with room for the lift)
-  const cs = [g.s2w(-200, -200), g.s2w(RS.w + 200, -200), g.s2w(-200, RS.h + 400), g.s2w(RS.w + 200, RS.h + 400)];
-  const X0 = Math.min(...cs.map(c => c.x)), Y0 = Math.min(...cs.map(c => c.y)), X1 = Math.max(...cs.map(c => c.x)), Y1 = Math.max(...cs.map(c => c.y));
-  const walls = hc.walls.filter(w => Math.max(w.x0, w.x1) >= X0 && Math.min(w.x0, w.x1) <= X1 && Math.max(w.y0, w.y1) >= Y0 && Math.min(w.y0, w.y1) <= Y1 && proj(w.nx, w.ny).y > 0)
-    .sort((a, b) => depth((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2) - depth((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
-  const pat = terrainPattern(ctx, biome, 'ground'), rockPat = biome === 'grassland' ? null : terrainPattern(ctx, biome, 'rocktop');
-  // cliff shadows on the ground below, thrown away from the sun (every wall, not only the ones facing the camera)
-  ctx.fillStyle = PAL.shadow;
-  for (const w of hc.walls) {
-    if (w.h1 - w.h0 < LEVEL / 2 || w.nx * SUN.x + w.ny * SUN.y <= 0) continue;
-    if (Math.max(w.x0, w.x1) < X0 - 100 || Math.min(w.x0, w.x1) > X1 + 100 || Math.max(w.y0, w.y1) < Y0 - 100 || Math.min(w.y0, w.y1) > Y1 + 100) continue;
-    const L = (w.h1 - w.h0) * k * 1.6, sx = SUN.x * L, sy = SUN.y * L;
-    ground(ctx, w.h0 * k);
-    ctx.beginPath(); ctx.moveTo(w.x0, w.y0); ctx.lineTo(w.x1, w.y1); ctx.lineTo(w.x1 + sx, w.y1 + sy); ctx.lineTo(w.x0 + sx, w.y0 + sy); ctx.closePath(); ctx.fill();
+// ---- scenery that stands up (scenery.ts): cliffs, rocks, trees, clutter
+// ids of things that a cliff, rock covers this frame: already drawn behind it, and shown as a faint ghost on top
+const hidden = new Map<number, 'land' | 'rock'>();
+let SEEN: [number, number, number, number] = [0, 0, 0, 0]; // world box round the screen
+let SP: Space = { flat: () => {}, iso: () => {}, on: () => true, k: 1 };
+let SVIEW = { x: 0, y: 0, w: 1, h: 1 }; // the screen in sheet space (proj of world)
+function sceneryFrame(g: Game) {
+  sceneryTick();
+  const ctx = SCTX!, cs = [g.s2w(-60, -60), g.s2w(RS.w + 60, -60), g.s2w(-60, RS.h + 60 + 110 * RS.z), g.s2w(RS.w + 60, RS.h + 60 + 110 * RS.z)];
+  const X0 = Math.min(...cs.map(c => c.x)), Y0 = Math.min(...cs.map(c => c.y)), X1 = Math.max(...cs.map(c => c.x)), Y1 = Math.max(...cs.map(c => c.y)), o = proj(-RS.cx, -RS.cy);
+  SVIEW = { x: -o.x - (RS.w / 2 + 12) / RS.z, y: -o.y - (RS.h / 2 + 12) / RS.z, w: (RS.w + 24) / RS.z, h: (RS.h + 24) / RS.z };
+  const hw = RS.w / 2 / RS.z + 60, hh = RS.h / 2 / RS.z;
+  SP = { k: RS.dpr * RS.z, flat: l => { const z = ZB; ZB = 0; ground(ctx, l); ZB = z; }, iso: () => { screenT(ctx); ctx.translate(o.x, o.y); },
+    on: (x0, y0, x1, y1) => { if (x1 < X0 || x0 > X1 || y1 < Y0 || y0 > Y1) return false; const p = proj((x0 + x1) / 2 - RS.cx, (y0 + y1) / 2 - RS.cy), r = (Math.abs(x1 - x0) + Math.abs(y1 - y0)) / 2 * ISO_K; return p.x > -hw - r && p.x < hw + r && p.y > -hh - r - 40 && p.y < hh + r + 120; } };
+}
+// one thing standing on the ground, drawn in full with its own shadow (used for things hidden behind a cliff)
+function drawStanding(ctx: CanvasRenderingContext2D, e: Ent, x: number, y: number) {
+  setZ(x, y); ground(ctx); ctx.fillStyle = PAL.shadow;
+  if (e.type === 'unit') { if (e.owner >= 0) teamDisc(ctx, e, x, y + 1, e.radius * 1.05 + 3, false); ctx.fillStyle = PAL.shadow; if (hasModel(e.kind)) unitShade(ctx, e, x, y, unitH(e)); drawUnitIso(ctx, e, x, y); }
+  else if (e.type === 'bld') { if (e.built && hasModel(e.kind)) shade3d(ctx, e.kind, x, y, 0, visOf(e).tur); drawBldIso(ctx, e); }
+  else if (e.type === 'tower') { if (hasModel('mast')) shade3d(ctx, 'mast', x, y, 0, undefined, e.value > 1 ? 1.3 : 1); drawTowerIso(ctx, e); }
+  else drawCrateIso(ctx, e);
+  clearZ(ctx);
+}
+// the painted marks (patches, tracks, craters) as a pattern, so they carry on over slopes and plateau tops; refreshed once a second for new craters
+let gpat: { cv: HTMLCanvasElement; p: CanvasPattern | null; t: number } | null = null;
+function groundPattern(ctx: CanvasRenderingContext2D, m: MapDef) {
+  const cv = groundFor(m).cv, now = performance.now();
+  if (!gpat || gpat.cv !== cv || now - gpat.t > 1000) { const p = ctx.createPattern(cv, 'no-repeat'); p?.setTransform(new DOMMatrix([m.w / cv.width, 0, 0, m.h / cv.height, 0, 0])); gpat = { cv, p, t: now }; }
+  return gpat.p;
+}
+function drawHigh3d(ctx: CanvasRenderingContext2D, G: Grid, m: MapDef, ents: Ent[], units: Ent[], blds: Ent[], pos: Map<number, { x: number; y: number }>, vis: (e: Ent) => boolean) {
+  const beh: { e: Ent; x: number; y: number; L: number }[] = [];
+  const test = (e: Ent, x: number, y: number) => { const L = hiddenBy(G, x, y); if (L) { beh.push({ e, x, y, L }); hidden.set(e.id, 'land'); } };
+  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; test(u, p.x, p.y); }
+  for (const b of blds) test(b, b.x, b.y);
+  for (const e of ents) if ((e.type === 'tower' || e.type === 'crate') && vis(e)) test(e, e.x, e.y);
+  beh.sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
+  drawLand(ctx, G, m, SP, SUN, PAL.shadow, groundPattern(ctx, m), SVIEW, groundMarks(), L => { for (const b of beh) if (b.L === L) drawStanding(ctx, b.e, b.x, b.y); });
+}
+function drawClutter(ctx: CanvasRenderingContext2D, g: Game, vis: (e: Ent) => boolean) {
+  const m = g.world.map; void vis;
+  for (const b of clutterOf(m, g.world.grid)) {
+    if (!SP.on(b.x, b.y, b.x, b.y) || (HG && hiddenBy(HG, b.x, b.y))) continue;
+    setZ(b.x, b.y); ground(ctx); const r = b.p.r * b.p.S * b.k * 0.6, h = b.p.h * b.p.S * b.k * 0.5;
+    ctx.fillStyle = PAL.shadow; ctx.beginPath(); ctx.ellipse(b.x + SUN.x * h * 0.6, b.y + SUN.y * h * 0.6, r + Math.abs(SUN.x) * h * 0.5, r + Math.abs(SUN.y) * h * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    upright(ctx, b.x, b.y, 0); drawProp(ctx, b.p, b.x, b.y, b.k, true, b.flip); clearZ(ctx);
   }
-  const bands = Math.max(1, Math.ceil(hc.tops[hc.tops.length - 1]?.h / LEVEL || 1));
-  for (let L = 1; L <= bands; L++) {
-    const lo = (L - 1) * LEVEL, hi = L * LEVEL;
-    screenT(ctx);
-    for (const w of walls) {
-      if (w.h1 <= lo || w.h1 > hi) continue;
-      const A = scr(w.x0, w.y0, w.h0 * k), Bp = scr(w.x1, w.y1, w.h0 * k), At = scr(w.x0, w.y0, w.h1 * k), Bt = scr(w.x1, w.y1, w.h1 * k);
-      const lum = (w.nx * -SUN.x + w.ny * -SUN.y) / Math.hypot(SUN.x, SUN.y);
-      const step = w.h1 - w.h0 < LEVEL / 2; // a ramp step: same ground as the slope
-      ctx.fillStyle = step ? (lum > -0.5 ? mixHex(B.cliffLit, '#ffffff', 0.18) : B.cliffLit) : lum > 0.3 ? B.cliffLit : lum > -0.3 ? mixHex(B.cliffLit, B.cliffDark, 0.5) : B.cliffDark;
-      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(Bp.x, Bp.y); ctx.lineTo(Bt.x, Bt.y); ctx.lineTo(At.x, At.y); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.stroke();
-      if (!step) { // rock strata across the face and a dark foot, so cliffs read as rock, not paper
-        ctx.strokeStyle = 'rgba(0,0,0,0.10)'; ctx.lineWidth = 1;
-        for (const f of [0.38, 0.71]) { const yA = A.y + (At.y - A.y) * f, yB = Bp.y + (Bt.y - Bp.y) * f; ctx.beginPath(); ctx.moveTo(A.x, yA); ctx.lineTo(Bp.x, yB); ctx.stroke(); }
-        ctx.strokeStyle = 'rgba(25,18,10,0.55)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(Bp.x, Bp.y); ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,248,225,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(At.x, At.y); ctx.lineTo(Bt.x, Bt.y); ctx.stroke();
-      }
-    }
-    for (const t of hc.tops) {
-      if (t.h <= lo || t.h > hi) continue;
-      ground(ctx, t.h * k);
-      const ramp = t.h % LEVEL !== 0;
-      ctx.fillStyle = pat || B.base; ctx.fill(t.path);
-      if (!ramp && rockPat) { ctx.globalAlpha = 0.55; ctx.fillStyle = rockPat; ctx.fill(t.path); ctx.globalAlpha = 1; } // mesa and ledge tops: weathered rock over the sand / gravel
-      ctx.fillStyle = ramp ? 'rgba(80,58,32,0.16)' : `rgba(255,246,222,${0.08 + 0.05 * (t.h / LEVEL)})`; ctx.fill(t.path);
-    }
-  }
-  ground(ctx);
+}
+function drawCrateIso(ctx: CanvasRenderingContext2D, c: Ent) {
+  if (drawCrateModel(ctx, c)) return;
+  const h = c.kind === 'vehicle' ? 17 : 11, H = c.kind === 'vehicle' ? 14 : 9;
+  const [lit, dark] = c.kind === 'power' ? ['#b52a1f', '#7a1a12'] : c.kind === 'vehicle' ? ['#2a6cc4', '#17427e'] : ['#7a6a3a', '#5a4c28'];
+  walls(ctx, rectPts(c.x - h, c.y - h, h * 2, h * 2), H, lit, dark); ground(ctx, H); drawCrate(ctx, c);
 }
 function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units: Ent[], blds: Ent[], pos: Map<number, { x: number; y: number }>, vis: (e: Ent) => boolean, dt: number) {
   const m = g.world.map;
   const towers = ents.filter(e => e.type === 'tower' && vis(e)), crates = ents.filter(e => e.type === 'crate' && vis(e));
   // ---- shadows, all on the ground, unioned per object so they never stack darker
+  const rocks = rocksOf(m).filter(r => SP.on(r.bb.x0, r.bb.y0, r.bb.x1, r.bb.y1)), trees = treesOf(m).filter(t => SP.on(t.x, t.y, t.x, t.y));
+  drawWoodFloor(ctx, m, SP, PAL.shadow, SUN);
   ground(ctx); ctx.fillStyle = PAL.shadow;
-  const B = biomeOf(m);
-  const rocks = obstacles(m, 'rock').map(rockOutline), treeShapes = obstacles(m, 'trees'), trees = treeShapes.map(treeOutline);
-  for (const p of rocks) castShadow(ctx, p, ROCK_H);
-  for (const p of trees) castShadow(ctx, p, TREE_H);
+  for (const r of rocks) { if (!r.peak) castShadow(ctx, r.tiers[0].top, r.tiers[0].h1); }
+  { const one = new Path2D(); for (const r of rocks) for (const q of r.peak?.shade || []) { const T = { x: q.o.reduce((a, p) => a + p.x, 0) / 6 + SUN.x * q.h, y: q.o.reduce((a, p) => a + p.y, 0) / 6 + SUN.y * q.h }; hull(q.o.concat(T)).forEach((p, i) => (i ? one.lineTo(p.x, p.y) : one.moveTo(p.x, p.y))); one.closePath(); } ctx.fill(one); } // each summit's own pointed shadow
   const zOn = (x: number, y: number) => { if (HG) { setZ(x, y); ground(ctx); ctx.fillStyle = PAL.shadow; } };
-  for (const b of blds) { zOn(b.x, b.y); castShadow(ctx, fpPoints(b), bldH(b)); if (b.built && !hasModel(b.kind)) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
+  for (const b of blds) { if (hidden.has(b.id)) continue; zOn(b.x, b.y); if (b.built && hasModel(b.kind)) { shade3d(ctx, b.kind, b.x, b.y, 0, visOf(b).tur); continue; } castShadow(ctx, fpPoints(b), b.built ? bldH(b) : 4); if (b.built) for (const q of bldParts(b, palFor(b.owner))) castShadow(ctx, q.pts, q.z0 + q.h); }
   for (const t of towers) {
+    if (hidden.has(t.id)) continue;
     zOn(t.x, t.y);
+    if (hasModel('mast')) { shade3d(ctx, 'mast', t.x, t.y, 0, undefined, t.value > 1 ? 1.3 : 1); continue; }
     const L = MAST_H * (t.value > 1 ? 1.3 : 1);
     ctx.beginPath(); ctx.arc(t.x, t.y, 17, 0, Math.PI * 2); ctx.fill();
     ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(Math.atan2(SUN.y, SUN.x)); ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(L * Math.hypot(SUN.x, SUN.y), -3); ctx.lineTo(L * Math.hypot(SUN.x, SUN.y), 3); ctx.lineTo(0, 6); ctx.fill(); ctx.restore();
   }
-  for (const u of units) { const p = pos.get(u.id)!; const H = unitH(u); zOn(p.x, p.y); unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
+  for (const u of units) { if (hidden.has(u.id)) continue; const p = pos.get(u.id)!; const H = unitH(u); zOn(p.x, p.y); if (hasModel(u.kind)) { unitShade(ctx, u, p.x, p.y, H); continue; } unitSil(ctx, u, p.x + SUN.x * H, p.y + SUN.y * H, UNITS[u.kind].cls === 'air' ? 0.9 : 1.05); }
   clearZ(ctx);
 
-  // ---- rock plateaus: extruded cliffs, lit top (drawn first: they are low and mostly behind things)
-  for (const p of rocks) {
-    walls(ctx, p, ROCK_H, B.cliffLit, B.cliffDark, 'rgba(30,24,15,0.6)');
-    ground(ctx, ROCK_H);
-    const xs = p.map(q => q.x), ys = p.map(q => q.y), x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
-    const gr = ctx.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, B.rockTop); gr.addColorStop(1, B.rock);
-    ctx.fillStyle = gr; polyPts(ctx, p); ctx.fill();
-    const top = terrainPattern(ctx, m.biome || 'desert', 'rocktop');
-    if (top) { ctx.globalAlpha = 0.85; ctx.fillStyle = top; ctx.fill(); ctx.globalAlpha = 1; } // painted rock top over the sun gradient
-    ctx.strokeStyle = 'rgba(40,36,30,0.7)'; ctx.lineWidth = 2.5; ctx.stroke();
-    ground(ctx);
-  }
-  // tree clumps: a short canopy block, darker sides
-  treeShapes.forEach((s, i) => {
-    const p = trees[i];
-    walls(ctx, p, TREE_H, B.canopy, B.canopyDark, 'rgba(10,15,8,0.5)');
-    ground(ctx, TREE_H); ctx.fillStyle = B.canopy; polyPts(ctx, p); ctx.fill();
-    for (const t of treeCrowns(s)) { // crowns on top give the wood a lumpy, leafy roof
-      ctx.fillStyle = B.canopyDark; ctx.beginPath(); ctx.arc(t.x + 2, t.y + 2, t.r * 0.9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = B.canopyLight; ctx.beginPath(); ctx.arc(t.x - t.r * 0.2, t.y - t.r * 0.2, t.r * 0.7, 0, Math.PI * 2); ctx.fill();
-    }
-    ground(ctx);
-  });
-
   // ---- everything standing on the ground, back to front
-  type Item = { d: number; f: () => void; z?: { x: number; y: number } }; // z: the point whose ground lifts it (high ground)
-  const items: Item[] = [];
-  for (const t of towers) items.push({ d: depth(t.x, t.y), z: t, f: () => drawTowerIso(ctx, t) });
-  for (const c of crates) items.push({ d: depth(c.x, c.y), z: c, f: () => {
-    const h = c.kind === 'vehicle' ? 17 : 11, H = c.kind === 'vehicle' ? 14 : 9;
-    const [lit, dark] = c.kind === 'power' ? ['#b52a1f', '#7a1a12'] : c.kind === 'vehicle' ? ['#2a6cc4', '#17427e'] : ['#7a6a3a', '#5a4c28'];
-    walls(ctx, rectPts(c.x - h, c.y - h, h * 2, h * 2), H, lit, dark); ground(ctx, H); drawCrate(ctx, c);
-  } });
-  for (const b of blds) items.push({ d: depth(b.x, b.y), z: b, f: () => drawBldIso(ctx, b) });
-  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; items.push({ d: depth(p.x, p.y), z: p, f: () => drawUnitIso(ctx, u, p.x, p.y) }); }
-  for (const f of fallen) items.push({ d: depth(f.x, f.y) - 1, z: f, f: () => { drawFallenIso(ctx, f.kind, f.owner, f.x, f.y, f.ang, fallK(f), f.side, fallA(f), (px, py, l) => upright(ctx, px, py, l)); ground(ctx); } });
+  type Item = { d: number; x: number; y: number; f: () => void; id?: number }; // x, y: the point whose ground lifts it (high ground)
+  const items: Item[] = [], put = (x: number, y: number, f: () => void, id?: number, bias = 0) => { if (id === undefined || !hidden.has(id)) items.push({ d: depth(x, y) + bias, x, y, f, id }); };
+  for (const t of towers) put(t.x, t.y, () => drawTowerIso(ctx, t), t.id);
+  for (const c of crates) put(c.x, c.y, () => drawCrateIso(ctx, c), c.id);
+  for (const b of blds) put(b.x, b.y, () => drawBldIso(ctx, b), b.id);
+  for (const u of units) if (UNITS[u.kind].cls !== 'air') { const p = pos.get(u.id)!; put(p.x, p.y, () => drawUnitIso(ctx, u, p.x, p.y), u.id); }
+  for (const f of fallen) put(f.x, f.y, () => { drawFallenIso(ctx, f.kind, f.owner, f.x, f.y, f.ang, fallK(f), f.side, fallA(f), (px, py, l) => upright(ctx, px, py, l)); ground(ctx); }, undefined, -1);
+  for (const t of trees) put(t.x, t.y, () => { upright(ctx, t.x, t.y, 0); drawProp(ctx, t.p, t.x, t.y, t.k, true, t.flip); });
   items.sort((a, b) => a.d - b.d);
-  for (const it of items) { if (HG && it.z) { setZ(it.z.x, it.z.y); ground(ctx); } it.f(); clearZ(ctx); }
+  // rocks are long shapes, so sorting by their middle is not enough: whatever a rock hides is drawn before it, the rest after
+  let left = items; const run = (l: Item[]) => { for (const it of l) { if (HG) { setZ(it.x, it.y); ground(ctx); } it.f(); clearZ(ctx); } };
+  for (const r of rocks.sort((a, b) => depth(a.mid.x, a.mid.y) - depth(b.mid.x, b.mid.y))) {
+    const back: Item[] = [], rest: Item[] = [];
+    for (const it of left) { if (behindRock(r, it.x, it.y)) { back.push(it); if (it.id !== undefined) hidden.set(it.id, 'rock'); } else rest.push(it); }
+    run(back); left = rest; drawRock(ctx, r, m, SP, SUN, SVIEW); ground(ctx);
+  }
+  run(left);
+  // covered units still show faintly through the rock, so nothing you can see is ever lost
+  for (const u of units) if (hidden.has(u.id)) { const p = pos.get(u.id)!; setZ(p.x, p.y); ground(ctx); ctx.globalAlpha = 0.34; drawUnitIso(ctx, u, p.x, p.y); ctx.globalAlpha = 1; clearZ(ctx); }
 
   ground(ctx, 9); drawParticles(ctx, dt, 'air', HG ? (x, y) => { setZ(x, y); ground(ctx, 9); } : undefined); clearZ(ctx); // tracers, flashes, fire, smoke at gun height
   for (const u of units) if (UNITS[u.kind].cls === 'air') { const p = pos.get(u.id)!; ground(ctx, unitH(u)); drawUnit(ctx, u, p.x, p.y); }
   ctx.setTransform(RS.dpr, 0, 0, RS.dpr, 0, 0); drawHigh(ctx, dt, SCR, RS.z); drawBoom(ctx, dt, BSCR, RS.z); // missiles, laser beams, drone bolts, fireballs, at their real height
   ground(ctx);
+}
+
+function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, H: number) {
+  const cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), c = Math.cos(ang), s = Math.sin(ang);
+  if (cls === 'inf') { for (const [dx, dy] of squad(u)) shade3d(ctx, u.kind, x + dx * c - dy * s, y + dx * s + dy * c, ang); return; }
+  if (cls === 'air') { x += SUN.x * H; y += SUN.y * H; }
+  shade3d(ctx, u.kind, x, y, ang, visOf(u).tur);
 }
 
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
@@ -1382,7 +1425,12 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   if (built && hasModel(b.kind)) { // 3D model art, rendered at this camera angle
     const v = visOf(b);
     drawModelIso(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, tur: MODELS[b.kind].tur ? v.tur : undefined, flash: v.flash }, (px, py, l) => upright(ctx, px, py, l));
-    ground(ctx);
+    if (b.kind === 'gen') { // the core throbs through its roof grille
+      const S = MODELS.gen.S, k = 0.55 + 0.45 * Math.sin(time * 4 + b.id), gx = b.x - 0.7 * S, gy = b.y + 0.8 * S;
+      upright(ctx, gx, gy, 5.6 * S * 0.866); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + 0.4 * k;
+      ctx.drawImage(tinted('#ffd34a'), gx - 20, gy - 16, 40, 32); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
+    ground(ctx, 12); helmets(ctx, b); ground(ctx);
     if (b.sellT > 0) { // being dismantled: red hatching on the ground around it
       const k = 1 - b.sellT / RULES.sellTime;
       ctx.strokeStyle = `rgba(230,80,60,${0.35 + k * 0.4})`; ctx.lineWidth = 4; ctx.setLineDash([10, 8]);
@@ -1390,6 +1438,7 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
     }
     return;
   }
+  if (!built && hasModel(b.kind)) { drawSiteIso(ctx, b); return; }
   // concrete walls; the garage is clad in corrugated metal, the bunker is bare logs
   const metalWall = built && b.kind === 'garage', wood = built && b.kind === 'bunker';
   const lit = built ? (wood ? '#9c6d3f' : metalWall ? p.light : '#a8a190') : '#8a8472';
@@ -1414,6 +1463,35 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
     ctx.strokeStyle = 'rgba(255,250,235,0.3)'; ctx.lineWidth = 1; ctx.stroke();
     q.deco?.(ctx);
   }
+  ground(ctx);
+}
+// going up: a fresh foundation, the real building rising out of it, and yellow scaffolding round the part being built
+function drawSiteIso(ctx: CanvasRenderingContext2D, b: Ent) {
+  const r = b.radius * 1.04, k = Math.min(1, b.prog / (BLDS[b.kind].time * 20)), H = Math.max(16, (BLD_H[b.kind] ?? 20) + 8), p = palFor(b.owner);
+  const sq = rectPts(b.x - r, b.y - r, r * 2, r * 2);
+  walls(ctx, sq, 4, '#a29a86', '#6f6959', 'rgba(0,0,0,0.35)', 'concrete', p);
+  ground(ctx, 4); ctx.fillStyle = '#8f8875'; polyPts(ctx, sq); ctx.fill(); mat(ctx, 'concrete', p);
+  ctx.strokeStyle = p.team; ctx.lineWidth = 2; ctx.stroke();
+  // scaffolding: posts at the corners and mid-sides, ledgers every 11 px, one brace per bay; back faces before the building, front after
+  const n = proj(0, 0), top = Math.max(12, H * Math.min(1, k + 0.25));
+  const face = (front: boolean) => {
+    screenT(ctx); ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const a = sq[i], c = sq[(i + 1) % 4], out = proj((a.x + c.x) / 2 - b.x, (a.y + c.y) / 2 - b.y); if ((out.y > n.y) !== front) continue;
+      ctx.beginPath();
+      for (let j = 0; j <= 3; j++) { const x = a.x + ((c.x - a.x) * j) / 3, y = a.y + ((c.y - a.y) * j) / 3, A = scr(x, y, 4), B = scr(x, y, 4 + top); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); }
+      for (let l = 11; l <= top; l += 11) { const A = scr(a.x, a.y, 4 + l), B = scr(c.x, c.y, 4 + l); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); }
+      { const A = scr(a.x, a.y, 4), B = scr(a.x + (c.x - a.x) / 3, a.y + (c.y - a.y) / 3, 4 + top); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); }
+      ctx.strokeStyle = 'rgba(45,34,12,0.55)'; ctx.lineWidth = 2.4; ctx.stroke(); ctx.strokeStyle = front ? '#e3b93c' : '#a5852c'; ctx.lineWidth = 1.3; ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  };
+  face(false);
+  drawModelIso(ctx, b.kind, b.owner, b.x, b.y, { ang: 0, rise: k }, (px, py, l) => upright(ctx, px, py, l + 2));
+  face(true);
+  // welders at work
+  const f = Math.floor(time * 9 + b.id), i = f % 4, t = hash01(f), a = sq[i], c = sq[(i + 1) % 4], wx = b.x + (a.x + (c.x - a.x) * t - b.x) * 0.8, wy = b.y + (a.y + (c.y - a.y) * t - b.y) * 0.8;
+  upright(ctx, wx, wy, 4 + top * 0.7); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(tinted('#bfe4ff'), wx - 7, wy - 7, 14, 14); ctx.globalCompositeOperation = 'source-over';
   ground(ctx);
 }
 type Part = { pts: Pt[]; z0: number; h: number; lit: string; dark: string; top: string; mat?: Mat; deco?: (c: CanvasRenderingContext2D) => void; custom?: () => void };
@@ -1529,6 +1607,7 @@ function unitSil(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, k 
 function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
   const col = t.owner >= 0 ? PCOL[t.owner] : NEUTRAL;
   const s = t.value > 1 ? 1.3 : 1, H = MAST_H * s, q = 6 * s;
+  if (!hasModel('mast') || !drawModelIso(ctx, 'mast', t.owner, t.x, t.y, { ang: 0, scale: s }, (px, py, l) => upright(ctx, px, py, l))) {
   ground(ctx);
   ctx.fillStyle = PAL.concreteDark; ctx.beginPath(); ctx.arc(t.x, t.y, 17 * s, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = PAL.concrete; ctx.beginPath(); ctx.arc(t.x - 1, t.y - 1, 14 * s, 0, Math.PI * 2); ctx.fill();
@@ -1546,6 +1625,7 @@ function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
   ground(ctx, H);
   ctx.strokeStyle = '#2a2c2a'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(t.x - 12 * s, t.y); ctx.lineTo(t.x + 12 * s, t.y); ctx.moveTo(t.x, t.y - 12 * s); ctx.lineTo(t.x, t.y + 12 * s); ctx.stroke();
+  }
   const pulse = 0.6 + 0.4 * Math.sin(time * 3 + t.id);
   upright(ctx, t.x, t.y, H);
   ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = t.owner >= 0 ? 0.6 * pulse : 0.25;

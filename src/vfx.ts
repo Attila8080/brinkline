@@ -3,9 +3,11 @@
 // time are fine (lockstep only covers sim.ts). Each client may draw a slightly different puff of
 // smoke; every client still runs the identical game.
 
-import { MapDef } from './map';
+import { MapDef, BarrierLook } from './map';
 import { SimEvent, World, Ent } from './sim';
 import { UNITS, CARRIER } from './data';
+import { waterOf } from './scenery';
+import { barrierLook, paintChasmsFlat, paintPeaksFlat } from './barriers';
 import { terrainReady, terrainKey, terrainPattern } from './terrain';
 import { blast, hit, muzzle, flame, puff, boomLights, resetBoom } from './boomfx';
 
@@ -20,7 +22,7 @@ export const PAL = {
 export const LIGHT = { x: 6, y: 7 }; // shadow offset per unit of height (sun high, top-left)
 
 // ---------- per-entity visual state ----------
-export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; hive?: Hive }
+export interface Vis { tur: number; aimT: number; recoil: number; flash: number; hpShown: number; lastHp: number; track: number; lx: number; ly: number; dustT: number; seen: number; still: number; face?: number; hive?: Hive }
 const vis = new Map<number, Vis>();
 let frameNo = 0;
 export function visOf(e: Ent): Vis {
@@ -47,15 +49,15 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const BKEY = 'brinkline.blood';
 export const GORE = { blood: (() => { try { return localStorage.getItem(BKEY) !== 'off'; } catch { return true; } })() };
 export function setBlood(on: boolean) { GORE.blood = on; try { localStorage.setItem(BKEY, on ? 'on' : 'off'); } catch { /* private mode */ } if (!on) bloods = []; }
-interface Wreck { x: number; y: number; ang: number; r: number; air: boolean; t: number; life: number; fire: number; nf: number; ns: number; bits: { dx: number; dy: number; a: number; s: number }[] }
+interface Wreck { kind: string; x: number; y: number; ang: number; r: number; air: boolean; t: number; life: number; fire: number; nf: number; ns: number; bits: { dx: number; dy: number; a: number; s: number }[] }
 interface Blood { x: number; y: number; t: number; life: number; r: number; dots: { dx: number; dy: number; s: number }[] }
 let wrecks: Wreck[] = [], bloods: Blood[] = [];
-function addWreck(kind: string, x: number, y: number, air: boolean) {
+function addWreck(kind: string, x: number, y: number, air: boolean, ang = rnd(0, Math.PI * 2)) {
   const big = kind === 'warden' || kind === 'carrier';
   const r = Math.max(10, (UNITS[kind]?.radius || 16) * 1.4);
   const n = air ? (big ? 9 : 5) : 0;
   const bits = Array.from({ length: n }, () => ({ dx: rnd(-1.4, 1.4) * r, dy: rnd(-1.4, 1.4) * r, a: rnd(0, Math.PI), s: rnd(0.25, 0.5) * r }));
-  wrecks.push({ x, y, ang: rnd(0, Math.PI * 2), r, air, t: 0, life: big ? 30 : 20, fire: big ? 16 : rnd(8, 12), nf: 0, ns: 0, bits });
+  wrecks.push({ kind, x, y, ang, r, air, t: 0, life: big ? 30 : 20, fire: big ? 16 : rnd(8, 12), nf: 0, ns: 0, bits });
   if (wrecks.length > 40) wrecks.shift();
   if (air) { // crash: a second, bigger fireball on the ground and debris thrown out
     explodeAt(x, y, r * (big ? 2.2 : 1.6), -0.25);
@@ -70,7 +72,7 @@ function addBlood(x: number, y: number) {
   for (let i = 0; i < 5; i++) add({ k: 'spark', x, y: y - 4, vx: rnd(-35, 35), vy: rnd(-45, 5), life: rnd(0.2, 0.35), size: 1.6, col: '#8a1410' });
 }
 /** ground layer: charred hulls, debris and blood marks; also keeps the wreck fires and smoke going */
-export function drawWrecks(c: CanvasRenderingContext2D, dt: number, place?: (x: number, y: number) => void) {
+export function drawWrecks(c: CanvasRenderingContext2D, dt: number, place?: (x: number, y: number) => void, hulk?: (c: CanvasRenderingContext2D, kind: string, x: number, y: number, ang: number) => boolean) {
   for (const b of bloods) b.t += dt;
   bloods = bloods.filter(b => b.t < b.life);
   for (const b of bloods) {
@@ -93,12 +95,13 @@ export function drawWrecks(c: CanvasRenderingContext2D, dt: number, place?: (x: 
   for (const w of wrecks) {
     if (place) place(w.x, w.y);
     const a = Math.min(1, (w.life - w.t) / 4);
-    c.globalAlpha = 0.45 * a; c.fillStyle = '#1a1612';
-    c.beginPath(); c.ellipse(w.x, w.y, w.r * 1.5, w.r * 1.2, w.ang, 0, Math.PI * 2); c.fill(); // scorch
+    c.globalAlpha = 0.7 * a;
+    { const R = w.r * 1.7, g = c.createRadialGradient(w.x, w.y, w.r * 0.3, w.x, w.y, R); g.addColorStop(0, 'rgba(20,16,12,1)'); g.addColorStop(0.5, 'rgba(24,19,14,0.7)'); g.addColorStop(1, 'rgba(26,20,14,0)'); c.fillStyle = g; c.beginPath(); c.arc(w.x, w.y, R, 0, Math.PI * 2); c.fill(); } // scorch
     c.globalAlpha = 0.9 * a;
     if (w.air) { c.fillStyle = '#26221e'; for (const b of w.bits) { c.save(); c.translate(w.x + b.dx, w.y + b.dy); c.rotate(b.a); c.fillRect(-b.s, -b.s * 0.4, b.s * 2, b.s * 0.8); c.restore(); } }
+    else if ((c.globalAlpha = a, hulk && hulk(c, w.kind, w.x, w.y, w.ang))) { /* the vehicle's own model, burnt black */ }
     else {
-      c.save(); c.translate(w.x, w.y); c.rotate(w.ang);
+      c.globalAlpha = 0.9 * a; c.save(); c.translate(w.x, w.y); c.rotate(w.ang);
       c.fillStyle = '#2a2622'; c.fillRect(-w.r * 0.95, -w.r * 0.6, w.r * 1.9, w.r * 1.2); // hull
       c.fillStyle = '#1b1815'; c.fillRect(-w.r * 0.95, -w.r * 0.72, w.r * 1.9, w.r * 0.2); c.fillRect(-w.r * 0.95, w.r * 0.52, w.r * 1.9, w.r * 0.2); // tracks
       c.fillStyle = '#35302a'; c.beginPath(); c.arc(-w.r * 0.1, 0, w.r * 0.42, 0, Math.PI * 2); c.fill(); // turret
@@ -129,7 +132,7 @@ export function groundFor(map: MapDef) {
   return ground;
 }
 
-function seeded(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+export function seeded(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // per-biome ground colours (grassland and rocky from Attila's Leonardo mood images, 10 Dec)
 export interface BiomePal {
@@ -248,27 +251,11 @@ function paintMarks(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal, R: () =
   }
   // old craters
   for (let i = 0; i < 10; i++) crater(c, R() * m.w, R() * m.h, 14 + R() * 18, R);
-  // map decoration: dry riverbeds on the two original desert maps
-  c.lineCap = 'round';
-  const bed = (pts: number[][]) => {
-    for (const [w, col] of [[44, 'rgba(120,88,52,0.35)'], [26, 'rgba(95,68,40,0.35)'], [8, 'rgba(70,50,30,0.30)']] as [number, string][]) {
-      c.lineWidth = w; c.strokeStyle = col; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
-    }
-  };
-  if (m.name === 'Fault Line') {
-    bed([[m.w / 2 - 300, 0], [m.w / 2 - 190, m.h / 4 - 120], [m.w / 2 - 80, m.h / 2 - 300]]);
-    bed([[m.w / 2 + 80, m.h / 2 + 300], [m.w / 2 + 190, m.h * 0.75 + 120], [m.w / 2 + 300, m.h]]);
-  } else if (m.name === 'Crossroads') {
-    bed([[m.w / 2, 420], [m.w / 2 + 30, m.h / 4], [m.w / 2, m.h / 2 - 160]]);
-    bed([[m.w / 2, m.h / 2 + 160], [m.w / 2 - 30, m.h * 0.75], [m.w / 2, m.h - 420]]);
-    bed([[420, m.h / 2], [m.w / 4, m.h / 2 + 30], [m.w / 2 - 160, m.h / 2]]);
-    bed([[m.w / 2 + 160, m.h / 2], [m.w * 0.75, m.h / 2 - 30], [m.w - 420, m.h / 2]]);
-  }
   paintObstacles(c, m, B);
   if (m.arena) paintArenaEdge(c, m, B);
 }
 
-type Shape = { rect?: { x: number; y: number; w: number; h: number }; circ?: { x: number; y: number; r: number } };
+export type Shape = { rect?: { x: number; y: number; w: number; h: number; look?: BarrierLook }; circ?: { x: number; y: number; r: number; look?: BarrierLook } };
 // every obstacle as a shape, grouped by kind
 export function obstacles(m: MapDef, kind: string): Shape[] {
   const out: Shape[] = [];
@@ -353,7 +340,7 @@ export function treeCrowns(s: Shape): { x: number; y: number; r: number; l: numb
   crownCache.set(key, out);
   return out;
 }
-function inPoly(p: { x: number; y: number }[], x: number, y: number, margin = 0): boolean {
+export function inPoly(p: { x: number; y: number }[], x: number, y: number, margin = 0): boolean {
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
     const a = p[i], b = p[j];
@@ -368,18 +355,11 @@ function polyPath(c: CanvasRenderingContext2D, p: { x: number; y: number }[], dx
   c.beginPath(); p.forEach((q, i) => { const x = cx + (q.x - cx) * k + dx, y = cy + (q.y - cy) * k + dy; i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath();
 }
 function paintObstacles(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
-  // water: banks first, then the water, so touching pieces of one river join up
-  const water = obstacles(m, 'water');
-  for (const s of water) { c.fillStyle = B.bank; shapePath(c, s, 14, 0, 0, 10); c.fill(); }
-  for (const s of water) { c.fillStyle = B.water; shapePath(c, s, 0, 0, 0, 8); c.fill(); }
-  for (const s of water) { c.fillStyle = B.waterDeep; shapePath(c, s, -18, 0, 0, 6); c.fill(); }
-  const RW = seeded(m.w + 5); c.strokeStyle = 'rgba(230,240,235,0.18)'; c.lineWidth = 3;
-  for (const s of water) for (let k = 0; k < 4; k++) {
-    const b = s.rect ? { x: s.rect.x + 15 + RW() * Math.max(1, s.rect.w - 50), y: s.rect.y + 15 + RW() * Math.max(1, s.rect.h - 30) } : { x: s.circ!.x + (RW() - 0.5) * s.circ!.r, y: s.circ!.y + (RW() - 0.5) * s.circ!.r };
-    c.beginPath(); c.moveTo(b.x, b.y); c.quadraticCurveTo(b.x + 10, b.y - 4, b.x + 22, b.y); c.stroke();
-  }
+  const wt = waterOf(m); if (wt) { c.imageSmoothingEnabled = true; c.drawImage(wt.cv, wt.x, wt.y, wt.w, wt.h); } // the moving ripples are drawn live (scenery.ts)
   // rock plateaus: long shadow, cliff face, lit top, on a natural outline, with fallen boulders at the foot
+  paintChasmsFlat(c, m);
   for (const s of obstacles(m, 'rock')) {
+    const look = barrierLook(m, s); if (look === 'chasm') continue; if (look === 'peak') { paintPeaksFlat(c, s); continue; }
     const o = rockOutline(s);
     const bb = s.rect || { x: s.circ!.x - s.circ!.r, y: s.circ!.y - s.circ!.r, w: s.circ!.r * 2, h: s.circ!.r * 2 };
     const sz = Math.min(bb.w, bb.h), shrink = Math.max(0.7, 1 - 16 / sz);
@@ -450,17 +430,17 @@ function paintArenaEdge(c: CanvasRenderingContext2D, m: MapDef, B: BiomePal) {
   c.lineWidth = 4; c.strokeStyle = B.edgeLight; c.beginPath(); c.arc(a.cx, a.cy, a.r + 14, 0, Math.PI * 2); c.stroke();
 }
 
+// an old shell hole: thrown-up rim, a bowl lit from one side, dark earth in the bottom
 function crater(c: CanvasRenderingContext2D, x: number, y: number, r: number, R: () => number = Math.random) {
-  let g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.35);
-  g.addColorStop(0, 'rgba(228,198,145,0.6)'); g.addColorStop(1, 'rgba(228,198,145,0)');
-  c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 1.35, 0, Math.PI * 2); c.fill(); // thrown-out sand rim
-  // bowl: shaded on the sun side (top-left wall is in shadow), lit on the far wall
-  c.fillStyle = 'rgba(120,86,50,0.75)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
-  g = c.createLinearGradient(x - r, y - r, x + r, y + r);
-  g.addColorStop(0, 'rgba(60,40,20,0.65)'); g.addColorStop(0.55, 'rgba(95,66,38,0.2)'); g.addColorStop(1, 'rgba(215,180,125,0.55)');
-  c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 0.88, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(80,55,30,0.5)';
-  for (let i = 0; i < 6; i++) { const a = R() * Math.PI * 2, d = r * (1.1 + R() * 0.6); c.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 3, 3); }
+  const ph = R() * 6, ring = (k: number, dx = 0, dy = 0) => { c.beginPath(); for (let i = 0; i <= 22; i++) { const a = (i / 22) * Math.PI * 2, q = r * k * (1 + 0.07 * Math.sin(a * 3 + ph) + 0.05 * Math.sin(a * 5 + ph * 2)); c.lineTo(x + dx + Math.cos(a) * q, y + dy + Math.sin(a) * q); } c.closePath(); };
+  let g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.9);
+  g.addColorStop(0, 'rgba(60,42,24,0.26)'); g.addColorStop(1, 'rgba(60,42,24,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 1.9, 0, Math.PI * 2); c.fill(); // scattered earth
+  for (let i = 0; i < 9; i++) { const a = R() * 6.28, l = r * (1.5 + R() * 0.8); c.strokeStyle = 'rgba(60,42,24,0.16)'; c.lineWidth = 2 + R() * 3; c.beginPath(); c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
+  g = c.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, 'rgba(255,236,200,0.34)'); g.addColorStop(0.5, 'rgba(120,90,58,0.2)'); g.addColorStop(1, 'rgba(38,24,12,0.42)');
+  c.fillStyle = g; ring(1.14); c.fill(); // rim: bright toward the sun, dark behind
+  g = c.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, 'rgba(28,18,10,0.66)'); g.addColorStop(0.55, 'rgba(48,32,18,0.42)'); g.addColorStop(1, 'rgba(255,230,190,0.16)');
+  c.fillStyle = g; ring(0.88); c.fill(); // bowl: the near wall in shade, the far wall lit
+  c.fillStyle = 'rgba(26,17,10,0.34)'; ring(0.46, r * 0.04, r * 0.04); c.fill();
 }
 function scorch(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
   const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -471,6 +451,8 @@ export function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: 
   r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
 }
 let stamps = 0;
+/** how many marks the battle has left on the ground so far */
+export const groundMarks = () => stamps;
 function stamp(fn: (c: CanvasRenderingContext2D) => void) { if (ground && stamps < 4000) { stamps++; fn(ground.ctx); } }
 
 // ---------- sim events -> effects ----------
@@ -581,7 +563,7 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       } else if (e.cls === 'air') blast(e.x, e.y, 24, { l: e.kind === 'carrier' ? 80 : 56, chunks: true }); // blown up in the air; the wreck crashes below
       else explode(e.x, e.y, e.kind === 'warden' ? 44 : 28, true);
       if (e.cls === 'air') stamp(c => scorch(c, e.x + 10, e.y + 22, 30));
-      if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(e.kind, e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air');
+      if ((e.cls === 'veh' || e.cls === 'air') && e.kind) addWreck(e.kind, e.x, e.y + (e.cls === 'air' ? 22 : 0), e.cls === 'air', e.id !== undefined ? vis.get(e.id)?.face : undefined);
       if (e.cls === 'inf') addBlood(e.x, e.y);
     } else if (e.t === 'heal') {
       add({ k: 'ring', x: e.x, y: e.y, life: 0.5, size: 10, grow: 60, col: '#7dffb0' });
@@ -661,7 +643,7 @@ export function tickUnits(w: World, dt: number, frame: number, hidden?: (e: Ent)
     if (e.type === 'unit') {
       const d = UNITS[e.kind];
       const dx = e.x - v.lx, dy = e.y - v.ly, moved = Math.sqrt(dx * dx + dy * dy);
-      v.lx = e.x; v.ly = e.y;
+      v.lx = e.x; v.ly = e.y; v.face = Math.atan2(e.fy, e.fx);
       v.still = moved > 0.05 ? 0 : v.still + dt; // infantry walk frames
       if (moved > 0 && moved < 60 && !(hidden && hidden(e))) { // no dust or tracks from units in the fog
         v.track += moved;

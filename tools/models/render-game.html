@@ -1,33 +1,92 @@
 <!doctype html><html><body style="margin:0;background:transparent"><canvas id=c></canvas>
 <script type=importmap>{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
 <script type=module>
+// Renders one model to transparent frames for the game. Light: a warm sun from the upper left, soft sky light from
+// eight shadow-casting directions (so corners, wheel wells and door recesses go darker), a studio reflection for metal,
+// light surface grime and worn edges. Team parts (#FF00FF) are drawn pale grey; o.mask renders the matching team mask.
 import * as THREE from 'three';
-const kind = new URLSearchParams(location.search).get('u') || 'tank';
+import { RoomEnvironment } from './node_modules/three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search), kind = q.get('u') || 'tank';
 const mod = await import('./' + kind + '.js');
 const cv = document.getElementById('c');
 const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xdfe6ef, 0x6b5a40, 1.1));
-const sun = new THREE.DirectionalLight(0xfff1d8, 2.6); sun.position.set(-6, 9, -7); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 0.5, far: 60 }); sun.shadow.bias = -0.0005; scene.add(sun);
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.38 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-const { tank, turret } = mod.build(); scene.add(tank);
+scene.environment = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.22;
+scene.add(new THREE.HemisphereLight(0xe6ecf5, 0x8a7350, 0.55));
+const { tank, turret } = mod.build(); scene.add(tank); tank.updateMatrixWorld(true);
+const bb0 = new THREE.Box3().setFromObject(tank), RAD = Math.max(1.5, Math.hypot(Math.max(-bb0.min.x, bb0.max.x), Math.max(-bb0.min.z, bb0.max.z), bb0.max.y * 0.6));
+const lamp = (col, k, x, y, z, map) => { const l = new THREE.DirectionalLight(col, k); l.position.set(x, y, z).normalize().multiplyScalar(RAD * 2.5); l.castShadow = true; l.shadow.mapSize.set(map, map);
+  Object.assign(l.shadow.camera, { left: -RAD, right: RAD, top: RAD * 1.1, bottom: -RAD * 1.1, near: 0.1, far: RAD * 5 }); l.shadow.bias = -0.0006; l.shadow.normalBias = RAD * 0.0035; scene.add(l); return l; };
+lamp(0xffefd2, 2.5, -6, 9, -7, 2048); // the camera looks from +x +z, so this is up and to the left behind the model
+for (let i = 0; i < 7; i++) { const a = i * 2.4 + 0.5, y = 0.45 + (i % 3) * 0.55; lamp(i % 2 ? 0xdfe8f5 : 0xf3ece0, 0.27, Math.cos(a), y, Math.sin(a), 512); }
+const GLSL = `
+float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+`;
+const small = RAD < 3, FREQ = small ? 3.2 : 1.1, mats = new Map(), VEH = ['tank', 'apc', 'scout', 'artillery', 'warden'].includes(kind);
+const isTeam = c => c.g < 0.02 && c.r > 0.05 && Math.abs(c.r - c.b) < 0.02;
+const inTurret = o => { for (let p = o; p; p = p.parent) if (p === turret) return true; return false; };
+const meshes = []; tank.traverse(o => { if (o.isMesh) meshes.push(o); });
+for (const o of meshes) {
+  const g = o.geometry = o.geometry.clone(), p = g.attributes.position, a = new Float32Array(p.count * 3), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); a.set([v.x, v.y, v.z], i * 3); }
+  g.setAttribute('aT', new THREE.BufferAttribute(a, 3));
+  if (!mats.has(o.material)) {
+    const m = o.material.clone(), team = isTeam(o.material.color) && o.name !== 'flash';
+    if (team) { const k = Math.sqrt(o.material.color.r); m.color.setScalar(0.62 * k); m.metalness = 0; m.roughness = 0.62; }
+    m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1;
+    m.onBeforeCompile = s => {
+      s.vertexShader = 'attribute vec3 aT; varying vec3 vT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vT = aT;');
+      s.fragmentShader = 'varying vec3 vT;' + GLSL + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float g1 = n3(vT*${FREQ.toFixed(2)})*.6 + n3(vT*${(FREQ * 2.7).toFixed(2)})*.4, g2 = n3(vT*${(FREQ * 9).toFixed(2)});
+        diffuseColor.rgb *= ${team ? '.90 + .17*g1 + .05*g2' : '.74 + .40*g1 + .14*g2'};
+        ${VEH ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42,.31,.18), ${team ? '.12' : '.42'} * smoothstep(1.5, .1, vT.y) * (.5+.7*g1));` : ''}`);
+    };
+    const flat = new THREE.MeshBasicMaterial({ color: team ? 0xffffff : 0x000000 });
+    mats.set(o.material, { m, flat });
+  }
+  const r = mats.get(o.material); o.userData.m = r.m; o.userData.flat = r.flat; o.material = r.m;
+  // worn edges: thin pale lines on the sharp edges of the bigger parts
+  g.computeBoundingSphere(); const ws = new THREE.Vector3(); o.getWorldScale(ws);
+  if (g.boundingSphere.radius * ws.x > RAD * 0.09 && o.name !== 'flash' && kind !== 'props') { const L = new THREE.LineSegments(new THREE.EdgesGeometry(g, 34), new THREE.LineBasicMaterial({ color: 0xfff3da, transparent: true, opacity: small ? 0.1 : 0.2 })); L.userData.edge = true; o.add(L); }
+}
+const edges = []; tank.traverse(o => { if (o.userData.edge) edges.push(o); });
 const tpos = turret.position.clone();
-window.measure = () => { tank.rotation.y = 0; tank.position.y = 0; turret.rotation.y = 0; if (mod.pose) mod.pose('idle', 0); tank.updateMatrixWorld(true);
-  const bb = new THREE.Box3().setFromObject(tank); let tc = 0; turret.traverse(o => { if (o.isMesh) tc++; });
-  return { min: bb.min.toArray(), max: bb.max.toArray(), pivot: [tpos.x, tpos.y, tpos.z], turretMeshes: tc }; };
-const setPart = (p) => { for (const c of tank.children) if (c !== turret) c.visible = p !== 'turret'; turret.visible = p !== 'hull';
-  if (p === 'turret') turret.position.set(0, tpos.y, 0); else turret.position.copy(tpos); };
-window.shot = (o) => { // o: {w,h,yaw,turretYaw,elev(deg),az(deg),span,bg}
-  R.setSize(o.w, o.h, false); R.setPixelRatio(1);
-  scene.background = o.bg ? new THREE.Color(o.bg) : null; ground.visible = !o.noShadow; tank.position.y = o.lift || 0;
-  if (mod.pose) mod.pose(o.pose || 'idle', o.t || 0); setPart(o.part || 'all'); tank.rotation.y = o.yaw * Math.PI / 180; turret.rotation.y = (o.turretYaw || 0) * Math.PI / 180;
-  const a = o.span / 2, asp = o.w / o.h; const cam = new THREE.OrthographicCamera(-a * asp, a * asp, a, -a, 0.1, 100);
-  const el = o.elev * Math.PI / 180, az = o.az * Math.PI / 180, d = 30;
-  cam.position.set(Math.cos(el) * Math.cos(az) * d, Math.sin(el) * d + 1, Math.cos(el) * Math.sin(az) * d);
+const reset = () => { tank.rotation.y = 0; tank.position.y = 0; turret.rotation.y = 0; turret.position.copy(tpos); if (mod.pose) mod.pose('idle', 0); tank.updateMatrixWorld(true); };
+window.measure = () => { reset(); const bb = new THREE.Box3().setFromObject(tank); let tc = 0, tr = 0, ty0 = 1e9, ty1 = -1e9; const v = new THREE.Vector3();
+  for (const o of meshes) if (inTurret(o)) { tc++; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); tr = Math.max(tr, Math.hypot(v.x - tpos.x, v.z - tpos.z)); ty0 = Math.min(ty0, v.y); ty1 = Math.max(ty1, v.y); } }
+  return { min: bb.min.toArray(), max: bb.max.toArray(), pivot: [tpos.x, tpos.y, tpos.z], turretMeshes: tc, tr, ty0, ty1, shadow: [solids(false), solids(true)] }; };
+// ground shadow data: the few biggest solids of the model as points [forward, height, right]; the game throws them along the sun
+function solids(tur) {
+  const out = [], v = new THREE.Vector3(), minS = RAD * 0.1;
+  for (const o of meshes) { if (inTurret(o) !== tur || !o.visible || o.name === 'flash') continue;
+    const p = o.geometry.attributes.position, pts = []; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (tur) { v.x -= tpos.x; v.z -= tpos.z; } pts.push([v.x, Math.max(0, v.y), v.z]); }
+    const keep = new Set();
+    for (const el of [0.25, 1.2, 3]) for (let s = 0; s < 8; s++) { const sx = Math.cos(s * Math.PI / 4) * el, sz = Math.sin(s * Math.PI / 4) * el; for (let d = 0; d < 8; d++) { const cx = Math.cos(d * Math.PI / 4 + 0.2), cz = Math.sin(d * Math.PI / 4 + 0.2); let b = -1e9, bi = 0; pts.forEach((q, i) => { const k = (q[0] + sx * q[1]) * cx + (q[2] + sz * q[1]) * cz; if (k > b + 1e-6) { b = k; bi = i; } }); keep.add(bi); } }
+    const K = [...keep].map(i => pts[i]), uniq = [...new Map(K.map(q => [q.map(n => n.toFixed(1)).join(), q])).values()];
+    const box = [0, 1, 2].map(a => [Math.min(...pts.map(q => q[a])), Math.max(...pts.map(q => q[a]))]), sz = box.map(b => b[1] - b[0]);
+    const area = sz[0] * sz[2] + (sz[0] + sz[2]) * sz[1]; if (Math.max(...sz) < minS) continue;
+    out.push({ box, area, pts: uniq }); }
+  out.sort((a, b) => b.area - a.area); const kept = [];
+  for (const s of out) { if (kept.some(k => k.box.every((b, a) => a === 1 ? b[1] >= s.box[a][1] - 0.02 : b[0] <= s.box[a][0] + 0.02 && b[1] >= s.box[a][1] - 0.02))) continue; kept.push(s); if (kept.length >= 9) break; }
+  return kept.map(k => k.pts.flatMap(q => q.map(n => +n.toFixed(1))));
+}
+const setPart = p => { for (const c of tank.children) if (c !== turret) c.visible = p !== 'turret'; turret.visible = p !== 'hull'; if (p === 'turret') turret.position.set(0, tpos.y, 0); else turret.position.copy(tpos); };
+const BLACK = new THREE.Color(0);
+window.shot = o => { // {w,h,yaw,elev(deg),az(deg),span,cy,part,pose,t,mask}
+  R.setPixelRatio(1); R.setSize(o.w, o.h, false);
+  if (mod.pose) mod.pose(o.pose || 'idle', o.t || 0); setPart(o.part || 'all'); tank.rotation.y = o.yaw * Math.PI / 180;
+  const a = o.span / 2, cy = o.cy ?? 1, cam = new THREE.OrthographicCamera(-a, a, a, -a, 0.1, 200);
+  const el = o.elev * Math.PI / 180, az = o.az * Math.PI / 180, d = 60;
+  cam.position.set(Math.cos(el) * Math.cos(az) * d, Math.sin(el) * d + cy, Math.cos(el) * Math.sin(az) * d);
   if (o.elev >= 89.9) cam.up.set(0, 0, -1);
-  cam.lookAt(0, 1, 0); R.render(scene, cam); return cv.toDataURL('image/png');
+  cam.lookAt(0, cy, 0);
+  R.shadowMap.autoUpdate = true; R.render(scene, cam); const art = cv.toDataURL('image/png');
+  if (!o.mask) return [art];
+  for (const m of meshes) m.material = m.userData.flat; for (const e of edges) e.visible = false; R.shadowMap.autoUpdate = false; scene.background = BLACK; R.render(scene, cam); const mask = cv.toDataURL('image/png');
+  scene.background = null; for (const m of meshes) m.material = m.userData.m; for (const e of edges) e.visible = true;
+  return [art, mask];
 };
 window.ready = true;
 </script></body></html>
