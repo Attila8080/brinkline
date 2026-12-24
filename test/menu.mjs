@@ -17,7 +17,7 @@ for (const vp of [{ width: 1280, height: 720, n: 'pc' }, { width: 844, height: 3
   const st = () => page.evaluate(() => {
     const vis = id => { const e = document.getElementById(id); return !!e && !!e.offsetParent || (e && e.classList.contains('show')); };
     const f = document.querySelector('.overlay.show .mb.focus');
-    return { start: vis('start'), pause: vis('pause'), online: vis('online'), mode: document.querySelector('[data-dd=mode] .v')?.textContent, diff: document.querySelector('[data-dd=diff] .v')?.textContent, speed: document.querySelector('[data-dd=speed] .v')?.textContent, go: document.getElementById('b-go')?.textContent.trim().replace(/\s+/g, ' '), diffRow: vis('row-diff'), speedRow: vis('row-speed'), open: document.querySelector('.dd.open')?.dataset.dd || false, focus: f ? (f.id || f.closest('.dd')?.dataset.dd || f.textContent.trim().slice(0, 20)) : null, gameMode: window.__game ? (() => { try { return window.__game().mode; } catch { return 'x'; } })() : 'none' };
+    return { start: vis('start'), pause: vis('pause'), online: vis('online'), mode: document.querySelector('.segb.on')?.textContent, diff: document.querySelector('[data-dd=diff] .v')?.textContent, speed: document.querySelector('[data-dd=speed] .v')?.textContent, go: document.getElementById('b-go')?.textContent.trim().replace(/\s+/g, ' '), diffRow: vis('row-diff'), speedRow: vis('row-speed'), open: document.querySelector('.dd.open')?.dataset.dd || false, focus: f ? (f.id || f.closest('.dd')?.dataset.dd || f.textContent.trim().slice(0, 20)) : null, gameMode: window.__game ? (() => { try { return window.__game().mode; } catch { return 'x'; } })() : 'none' };
   });
   await page.goto('file:///home/user/brinkline/dist/index.html');
   await page.waitForTimeout(400);
@@ -32,11 +32,9 @@ for (const vp of [{ width: 1280, height: 720, n: 'pc' }, { width: 844, height: 3
   await press(13); await press(0); log(vp.n, 'down+A pick', await st());
   await press(0); await press(1); log(vp.n, 'open+B close', await st());
   // mouse: open mode dropdown and pick Sandbox, then Online, then back to Vs AI
-  await page.click('[data-dd=mode] button'); log(vp.n, 'click mode', await st());
-  await page.screenshot({ path: `/tmp/menu-${vp.n}-dd.png` });
-  await page.locator('[data-dd=mode] li', { hasText: 'Online' }).click(); await page.waitForTimeout(150);
+  await page.click('[data-mode=online]'); await page.waitForTimeout(150);
   log(vp.n, 'online picked', await st());
-  await page.click('[data-dd=mode] button'); await page.locator('[data-dd=mode] li', { hasText: 'Vs AI' }).click(); await page.waitForTimeout(150);
+  await page.click('[data-mode=ai]'); await page.waitForTimeout(150);
   log(vp.n, 'ai picked', await st());
   // start via keyboard Enter on START
   await page.click('#b-go'); await page.waitForTimeout(600);
