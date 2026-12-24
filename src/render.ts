@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, glowOf } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, CLAN_SKILL, glowOf } from './data';
 import { Assets } from './assets';
 import { hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
@@ -293,6 +293,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     }
     if (UNITS[u.kind].dome && u.sh > 0) { drawDome(ctx, p.x, p.y, u); ground(ctx); }
     else if (u.sh > 0 && visOf(u).flash > 0.1) { shieldHit(ctx, p.x, p.y, u); ground(ctx); }
+    else if (u.sh > 0 && u.sh < (UNITS[u.kind].shield || 0) && g.world.players[u.owner].clan === 'shards' && g.world.tick - u.shT > CLAN_SKILL.shards.delay) { shieldFill(ctx, p.x, p.y, u); ground(ctx); }
     if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     clearZ(ctx);
   }
@@ -1191,6 +1192,13 @@ function shieldHit(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) 
   upright(ctx, x, y, UNITS[u.kind].cls === 'air' ? unitH(u) : 0);
   ctx.fillStyle = `rgba(${GLOW},${(a * 0.22).toFixed(3)})`; ctx.strokeStyle = `rgba(${GLOW},${a.toFixed(3)})`; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.arc(x, y - top, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+// the Shards' shields coming back: a ring that closes as the shield fills
+function shieldFill(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
+  const R = u.radius * 1.25, f = u.sh / UNITS[u.kind].shield!;
+  upright(ctx, x, y, UNITS[u.kind].cls === 'air' ? unitH(u) : 0);
+  ctx.strokeStyle = `rgba(${glowOf(u.owner).rgb},0.75)`; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(x, y - (VIEW.iso ? R * 0.3 : 0), R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
 }
 function drawDome(ctx: CanvasRenderingContext2D, x: number, y: number, u: Ent) {
   const GLOW = glowOf(u.owner).rgb;
