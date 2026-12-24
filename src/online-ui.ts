@@ -1,9 +1,9 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
-import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
+import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { FriendsUi } from './friends-ui';
@@ -16,6 +16,7 @@ export interface UiHost {
   setGame(g: Game | null, m: OnlineMatch | null): void;
   refocus(): void;
   prevMode(): Game['mode'];
+  mySide(): Side;             // the side picked on this device
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -208,13 +209,15 @@ export class OnlineUi {
       case 'welcome':
         this.welcomed = true;
         if (c.quick) {
+          c.send({ k: 'side', s: this.host.mySide() });
           this.qNames = [c.peers.get(c.you) || 'You']; this.qDue = 0; this.qSince = performance.now();
           $<HTMLButtonElement>('#b-qm-ai').hidden = true; $<HTMLButtonElement>('#b-qm-ai').disabled = false;
           this.host.show('#quick'); this.renderQuick();
           this.stopQuickTimer(); this.qTimer = setInterval(() => { if (this.client === c && !this.match) this.renderQuick(); else this.stopQuickTimer(); }, 250);
           break;
         }
-        if (c.isHost) { this.lobby = emptyLobby({ id: c.you, name: c.peers.get(c.you) || 'Host' }); this.pushLobby(); }
+        if (c.isHost) { this.lobby = emptyLobby({ id: c.you, name: c.peers.get(c.you) || 'Host' }); this.setSide(0, this.host.mySide()); }
+        else c.send({ k: 'side', s: this.host.mySide() });
         this.host.show('#lobby'); this.renderLobby();
         break;
       case 'peer':
@@ -236,6 +239,7 @@ export class OnlineUi {
         if (c.quick) { if (e.d && e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg); break; }
         // a player picked their colour: the host checks it is their own seat and updates the lobby
         if (this.isHost && this.lobby && e.d && e.d.k === 'col') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setColor(i, e.d.c); break; }
+        if (this.isHost && this.lobby && e.d && e.d.k === 'side') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setSide(i, e.d.s); break; }
         if (e.from !== c.host) break; // only the host speaks for the lobby
         if (e.d.k === 'lobby' && e.d.l && Array.isArray(e.d.l.slots)) { this.lobby = e.d.l; this.renderLobby(); }
         if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg);
@@ -288,6 +292,19 @@ export class OnlineUi {
     else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'col', c: next });
   }
 
+  setSide(i: number, s: unknown) {
+    const l = this.lobby; if (!l) return;
+    l.sides = slotSides(l); l.sides[i] = sideOf(s);
+    this.pushLobby();
+  }
+  // side button (US, China): the host can change any seat's; everyone else only their own
+  cycleSide(i: number) {
+    const l = this.lobby, c = this.client; if (!l || !c) return;
+    const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
+    if (this.isHost) this.setSide(i, next);
+    else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'side', s: next });
+  }
+
   renderLobby() {
     const l = this.lobby, c = this.client;
     if (!c) return;
@@ -298,7 +315,7 @@ export class OnlineUi {
     const focused = [...box.children].indexOf(document.activeElement as Element);
     box.innerHTML = '';
     if (!l) { box.textContent = 'Waiting for the host…'; return; }
-    const cols = slotColors(l);
+    const cols = slotColors(l), sides = slotSides(l);
     l.slots.forEach((s, i) => {
       const b = document.createElement('button'); b.className = 'mb seat';
       const filled = s.s === 'human' || s.s === 'ai';
@@ -308,8 +325,13 @@ export class OnlineUi {
       cb.append(dot, document.createTextNode(filled ? COLOR_NAMES[cols[i]] : '—'));
       const mine = s.s === 'human' && s.peer === c.you;
       if (filled && (this.isHost || mine)) cb.addEventListener('click', () => this.cycleColor(i)); else cb.disabled = true;
-      cb.title = 'Colour = side. Players with the same colour are allies';
+      cb.title = 'Colour = team. Players with the same colour are allies';
       box.appendChild(cb);
+      // who they fight as: decides which units they can train
+      const sb = document.createElement('button'); sb.className = 'mb sidebtn';
+      sb.textContent = filled ? SIDES[sides[i]].short : '—'; sb.title = filled ? `${SIDES[sides[i]].name}: ${SIDES[sides[i]].info}` : '';
+      if (filled && (this.isHost || mine)) sb.addEventListener('click', () => this.cycleSide(i)); else sb.disabled = true;
+      box.appendChild(sb);
       const label = document.createElement('span');
       const hint = document.createElement('em');
       if (s.s === 'human') {
@@ -340,7 +362,7 @@ export class OnlineUi {
     $<HTMLButtonElement>('#b-terrain').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
-    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Pick a colour: the same colour = the same team.';
+    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Same colour = same team. US or China = which units you get.';
     if (focused >= 0 && box.children[focused]) (box.children[focused] as HTMLElement).focus({ preventScroll: true });
     this.host.refocus();
   }

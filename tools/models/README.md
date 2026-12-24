@@ -15,3 +15,8 @@ Re-render everything into `art/` and regenerate `src/models-data.ts`:
 
 Camera: orthographic, 30 degrees down (matches VIEW.tilt 0.5), from azimuth 45; frame d = heading d * 11.25 deg.
 Rendered without ground shadow: the game draws shadows from each model's biggest solids, following the sun.
+
+`cn.js` holds every China unit (`render-game.html?u=cn&n=guard`; names: runner, guard, lance, lance-crew, mortar, mortar-crew, sapper,
+trench, ox, mantis, porcupine, comet, hornet, tortoise). In the game since December 2026.
+Measure them with `node measure.cjs cn:guard cn:ox ...`; `gen_jobs.py` then makes jobs only for the models in `measure.json` and merges
+the result into `meta-game.json`, and `assemble.py` skips models that have no frames in `outg/`, so one side can be rendered on its own.

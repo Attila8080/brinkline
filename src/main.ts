@@ -8,7 +8,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
@@ -125,7 +125,7 @@ function start(level: AiLevel) {
   lastLevel = level;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -169,6 +169,14 @@ registerDropdown('teams', { get: () => soloTeamsFor(curN()), set: v => { soloTea
 let soloColor = recall('brinkline.color', '0', ['0', '1', '2', '3']);
 registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; store('brinkline.color', v); startLabels(); },
   opts: () => COLOR_NAMES.map((c, i) => [String(i), c, 'allies share it'] as [string, string, string]) });
+// who you fight as (also used online) and who the AI fights as
+let soloSide = recall('brinkline.side', 'us', SIDE_KEYS) as Side;
+let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
+const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
+const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].info] as [string, string, string]);
+registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); }, opts: SIDE_OPTS });
+registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); },
+  opts: () => [['random', 'Random', 'a surprise each match'], ...SIDE_OPTS()] });
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
 registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey; store('brinkline.win', v); startLabels(); },
   opts: () => WIN_KEYS.map(k => [k, WIN_MODES[k].name, WIN_MODES[k].info]) });
@@ -183,6 +191,8 @@ function startLabels() {
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
   $('#row-color').style.display = online ? 'none' : '';
+  $('#row-side').style.display = online ? 'none' : '';
+  $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-map').style.display = online ? 'none' : '';
   $('#row-terrain').style.display = online ? 'none' : '';
@@ -198,7 +208,7 @@ $('#b-go').addEventListener('click', () => {
   else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
-const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
+const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 

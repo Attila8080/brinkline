@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, APC, BUNKER, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR } from './data';
 import { Assets } from './assets';
 import { hasModel, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp } from './models';
 import { Vision } from './vision';
@@ -211,7 +211,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
-  if (ov.aim && g.targetMode?.bunker) drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending()));
+  if (ov.aim && g.targetMode?.bunker) { const kind = UNITS[g.world.get(g.targetMode.bunker)?.kind || '']?.field || 'bunker'; drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending(kind), kind), kind); }
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
   // bars and pips above everything
@@ -246,13 +246,14 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       upright(ctx, b.x, b.y, H);
       upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 30 : b.radius + 36), `BREACHED ${Math.ceil((b.breachEnd - g.world.tick) / 20)}s`, '#ff7a6a');
     }
-    if (b.kind === 'bunker' && b.built && g.world.isAlly(g.me, b.owner)) { // slots: filled = someone inside
+    if (FIELD[b.kind] && b.built && g.world.isAlly(g.me, b.owner)) { // slots: filled = someone inside
       const occ = g.world.occupants(b).length;
       upright(ctx, b.x, b.y, H);
       const y0 = b.y + (ISO ? b.radius * 0.75 + 8 : b.radius + 9);
-      for (let i = 0; i < BUNKER.seats; i++) {
+      const seats = FIELD[b.kind].seats;
+      for (let i = 0; i < seats; i++) {
         ctx.fillStyle = i < occ ? '#9fffb0' : 'rgba(0,0,0,0.45)'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(b.x + (i - 1) * 8, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(b.x + (i - (seats - 1) / 2) * 8, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
     }
     upright(ctx, b.x, b.y, H);
@@ -267,12 +268,13 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     upright(ctx, p.x, p.y, unitH(u));
     if (u.hp < u.maxHp || g.sel.has(u.id)) hpBar(ctx, p.x, p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), Math.max(22, r * 2), u, u.owner);
     ground(ctx);
-    if (u.kind === 'apc' && g.world.isAlly(g.me, u.owner)) { // seats: filled = someone aboard
+    const seats = UNITS[u.kind].seats || 0;
+    if (seats && g.world.isAlly(g.me, u.owner)) { // seats: filled = someone aboard
       upright(ctx, p.x, p.y, unitH(u));
       const y0 = p.y + (ISO ? r * 0.7 + 6 : r + 8);
-      for (let i = 0; i < APC.seats; i++) {
+      for (let i = 0; i < seats; i++) {
         ctx.fillStyle = i < u.cargo.length ? '#9fffb0' : 'rgba(0,0,0,0.45)'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(p.x + (i - 1) * 8 + 6, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x + (i - (seats - 1) / 2) * 8 + 6, y0, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
       ground(ctx);
     }
@@ -551,7 +553,7 @@ function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
 
 // whoever is inside a bunker: helmets and rifles at the firing slots
 function helmets(ctx: CanvasRenderingContext2D, b: Ent) {
-  if (b.kind !== 'bunker' || !CUR_W) return;
+  if (!FIELD[b.kind] || !CUR_W) return;
   for (const u of CUR_W.occupants(b)) {
     const pu = palFor(u.owner);
     ctx.fillStyle = '#2a2b26'; ctx.beginPath(); ctx.arc(u.x + 0.8, u.y + 0.8, 4.6, 0, Math.PI * 2); ctx.fill();
@@ -631,6 +633,12 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       ctx.fillStyle = p.team; ctx.fillRect(x - ri, y - 2, ri * 2, 4); // team stripe across the roof
       ctx.fillStyle = '#b49a68'; ctx.strokeStyle = '#6d5a38';
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.ellipse(x + sx * (r - 2), y + sy * (r - 2), 4.5, 3.2, sx * sy * 0.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      break;
+    }
+    case 'trench': { // a dug-out slot with an earth bank round it and a team flag
+      ctx.fillStyle = '#8a7350'; roundRect(ctx, x - r, y - r * 0.6, r * 2, r * 1.2, 9); ctx.fill(); ctx.strokeStyle = '#5a4930'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#2b2116'; roundRect(ctx, x - r * 0.78, y - r * 0.24, r * 1.56, r * 0.48, 5); ctx.fill();
+      ctx.fillStyle = p.team; ctx.fillRect(x + r * 0.7, y - r * 0.5, 7, 5);
       break;
     }
     case 'gen': {
@@ -759,7 +767,7 @@ function isoDome(ctx: CanvasRenderingContext2D, x: number, y: number, H: number,
   ground(ctx);
 }
 // ---------- units ----------
-function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : u.kind === 'warden' ? 1.1 : 0.7; }
+function height(u: Ent) { const c = UNITS[u.kind].cls; return c === 'air' ? 3.2 : c === 'inf' ? 0.35 : u.kind === 'warden' || u.kind === 'tortoise' ? 1.1 : 0.7; }
 
 function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   const h = height(u), r = u.radius, ang = Math.atan2(u.fy, u.fx);
@@ -774,9 +782,16 @@ function shadowUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number)
 }
 
 function squad(u: Ent): number[][] {
-  const r = u.radius;
-  return u.kind === 'engineer' || u.kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]].slice(0, Math.max(1, u.men));
+  return places(u.kind).slice(0, Math.max(1, u.men));
 }
+// where each soldier of a full squad stands, in world px (forward, right); the first one is the last to fall
+const PLACES: Record<number, number[][]> = {
+  1: [[0, 0]], 2: [[0.35, -0.45], [-0.35, 0.45]], 3: [[0.5, 0], [-0.4, -0.6], [-0.4, 0.6]],
+  4: [[0.6, 0], [-0.1, -0.7], [-0.1, 0.7], [-0.8, 0]], 6: [[0.6, -0.4], [0.6, 0.4], [-0.1, -0.95], [-0.1, 0.95], [-0.8, -0.4], [-0.8, 0.4]],
+};
+function places(kind: string) { const d = UNITS[kind], r = d.radius; return (PLACES[d.men || 1] || PLACES[3]).map(([x, y]) => [x * r, y * r]); }
+// a weapon team: the first soldier carries the weapon, the rest are its crew
+const crewOf = (kind: string, i: number) => (i > 0 && MODELS[kind + '_crew'] ? kind + '_crew' : kind);
 
 // ---------- fallen soldiers ----------
 // Squads lose soldiers one at a time (sim: Ent.men). Each one that falls topples over where he stood and fades out;
@@ -787,11 +802,10 @@ let fallen: Fallen[] = [];
 const lastInf = new Map<number, { x: number; y: number; ang: number; men: number; kind: string; owner: number; frame: number }>();
 function noteFallen(g: Game, units: Ent[], pos: Map<number, { x: number; y: number }>) {
   const drop = (id: number, x: number, y: number, ang: number, kind: string, owner: number, from: number, to: number) => {
-    const c = Math.cos(ang), s = Math.sin(ang), r = UNITS[kind].radius;
-    const all = kind === 'engineer' || kind === 'sniper' ? [[0, 0]] : [[r * 0.5, 0], [-r * 0.4, -r * 0.6], [-r * 0.4, r * 0.6]];
+    const c = Math.cos(ang), s = Math.sin(ang), all = places(kind);
     for (let i = to; i < from && i < all.length; i++) {
       const [dx, dy] = all[i], fx = x + dx * c - dy * s, fy = y + dx * s + dy * c;
-      fallen.push({ x: fx, y: fy, ang, kind, owner, side: (id + i) % 2 ? 1 : -1, t: 0 });
+      fallen.push({ x: fx, y: fy, ang, kind: crewOf(kind, i), owner, side: (id + i) % 2 ? 1 : -1, t: 0 });
     }
     if (fallen.length > 60) fallen.splice(0, fallen.length - 60);
   };
@@ -863,6 +877,15 @@ function drawHive(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   ctx.setTransform(before);
 }
 
+// where each drone of a swarm is right now (drawing only: the simulation has one unit)
+function swarm(u: Ent, x: number, y: number, ang: number) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  return squad(u).map(([dx, dy], i) => {
+    const t = time * 1.7 + u.id + i * 2.1, fx = dx * 1.15 + Math.sin(t) * 3, fy = dy * 1.15 + Math.cos(t * 0.8) * 3;
+    return { x: x + fx * c - fy * s, y: y + fx * s + fy * c, h: Math.sin(t * 1.3) * 5 };
+  });
+}
+
 // 3D model art: one sprite per vehicle (turret aims on its own), one small soldier per squad member
 function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, v: Vis, ang: number) {
   const cls = UNITS[u.kind].cls, c = Math.cos(ang), s = Math.sin(ang);
@@ -873,6 +896,16 @@ function drawUnitModel(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: numb
     let ok = true;
     for (const m of men) { // members out of step so a squad doesn't march in lockstep
       const o = { ang, pose: pose < 6 ? (pose + m.i * 2) % 6 : pose, flash: v.flash };
+      const k = crewOf(u.kind, m.i);
+      ok = (VIEW.iso ? drawModelIso(ctx, k, u.owner, m.x, m.y, o, (px, py, l) => upright(ctx, px, py, l)) : drawModelTop(ctx, k, u.owner, m.x, m.y, o)) && ok;
+    }
+    if (VIEW.iso) ground(ctx);
+    return ok;
+  }
+  if (cls === 'air' && UNITS[u.kind].men) { // a swarm: every drone drawn, each bobbing in its own time
+    let ok = true;
+    for (const m of swarm(u, x, y, ang).sort((a, b) => (VIEW.iso ? depth(a.x, a.y) - depth(b.x, b.y) : 0))) {
+      const o = { ang, flash: v.flash, lift: unitH(u) + m.h };
       ok = (VIEW.iso ? drawModelIso(ctx, u.kind, u.owner, m.x, m.y, o, (px, py, l) => upright(ctx, px, py, l)) : drawModelTop(ctx, u.kind, u.owner, m.x, m.y, o)) && ok;
     }
     if (VIEW.iso) ground(ctx);
@@ -889,7 +922,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.lineJoin = 'round';
   const turRel = v.tur - ang;
   switch (u.kind) {
-    case 'rifle': case 'rocket': case 'engineer': {
+    case 'rifle': case 'rocket': case 'engineer': case 'runner': case 'guard': case 'lance': case 'mortar': case 'sapper': {
       const step = Math.sin(v.track * 0.35);
       squad(u).forEach(([dx, dy], i) => {
         const s = u.kind === 'engineer' ? r * 0.5 : r * 0.38, b = (i % 2 ? step : -step) * s * 0.18;
@@ -897,8 +930,8 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
         if (u.kind === 'engineer') { ctx.fillStyle = p.team; roundRect(ctx, -s * 1.35, -s * 0.6, s * 0.7, s * 1.2, 2); ctx.fill(); } // tool pack
         // weapon
         ctx.fillStyle = '#26261f';
-        if (u.kind === 'rocket') { ctx.fillStyle = p.dark; ctx.fillRect(-s * 0.9, s * 0.25, s * 2.3, s * 0.42); ctx.fillStyle = '#26261f'; ctx.fillRect(s * 1.25, s * 0.2, s * 0.25, s * 0.52); }
-        else if (u.kind === 'rifle') ctx.fillRect(s * 0.1, s * 0.12, s * 1.45, s * 0.22);
+        if (u.kind === 'rocket' || ((u.kind === 'lance' || u.kind === 'mortar') && i === 0)) { ctx.fillStyle = p.dark; ctx.fillRect(-s * 0.9, s * 0.25, s * 2.3, s * 0.42); ctx.fillStyle = '#26261f'; ctx.fillRect(s * 1.25, s * 0.2, s * 0.25, s * 0.52); }
+        else if (UNITS[u.kind].dmg > 0) ctx.fillRect(s * 0.1, s * 0.12, s * 1.45, s * 0.22);
         else { ctx.strokeStyle = '#d8d0b0'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(s * 0.3, s * 0.4); ctx.lineTo(s * 1.2, s * 0.6); ctx.stroke(); }
         // shoulders + body armour
         ctx.fillStyle = p === WHITE ? '#fff' : '#a3a58c'; ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.95, 0, 0, Math.PI * 2); ctx.fill();
@@ -938,7 +971,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.light; ctx.fillRect(-r * 0.85, -r * 0.5, r * 0.85, r * 0.12);
       ctx.restore(); gun(ctx, x - Math.cos(ang) * r * 0.35, y - Math.sin(ang) * r * 0.35, r * 0.42, v.tur, v.recoil, p, 1); return;
     }
-    case 'apc': {
+    case 'apc': case 'ox': {
       // six wheels, a long boxy hull with a rear ramp, a team stripe and a small machine-gun turret
       ctx.fillStyle = p.tread;
       for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.22, s * r * 0.66 - r * 0.15, r * 0.44, r * 0.3, 2); ctx.fill(); }
@@ -952,8 +985,8 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = p.metal; for (const hx of [-0.5, -0.1]) { ctx.beginPath(); ctx.arc(hx * r, 0, r * 0.13, 0, Math.PI * 2); ctx.fill(); } // roof hatches
       ctx.restore(); gun(ctx, x + Math.cos(ang) * r * 0.35, y + Math.sin(ang) * r * 0.35, r * 0.3, v.tur, v.recoil, p, 1); return;
     }
-    case 'tank': case 'warden': {
-      const big = u.kind === 'warden';
+    case 'tank': case 'warden': case 'mantis': case 'tortoise': {
+      const big = u.kind === 'warden' || u.kind === 'tortoise';
       const tw = r * (big ? 0.36 : 0.4), tl = r * (big ? 1.0 : 1.05), ty = r * (big ? 0.72 : 0.62);
       // tracks with moving tread lines
       for (const s of [-1, 1]) {
@@ -986,7 +1019,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(-tr * 1.15, -tr * 0.92, tr * 1.9, tr * 0.2);
       ctx.restore(); return;
     }
-    case 'artillery': {
+    case 'artillery': case 'comet': case 'porcupine': {
       ctx.fillStyle = p.tread;
       for (const wx of [-0.62, 0, 0.62]) for (const s of [-1, 1]) { roundRect(ctx, wx * r - r * 0.2, s * r * 0.6 - r * 0.13, r * 0.4, r * 0.26, 2); ctx.fill(); }
       ctx.fillStyle = p.dark; roundRect(ctx, -r * 0.98, -r * 0.5, r * 1.96, r * 1.0, 3); ctx.fill();
@@ -1034,7 +1067,7 @@ function unitBody(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, a
       ctx.restore();
       return;
     }
-    case 'gunship': {
+    case 'gunship': case 'hornet': {
       // tail boom + fin
       ctx.fillStyle = p.hull; ctx.fillRect(-r * 1.35, -r * 0.1, r * 1.1, r * 0.2);
       ctx.fillStyle = p.team; ctx.fillRect(-r * 1.45, -r * 0.35, r * 0.22, r * 0.7);
@@ -1191,7 +1224,7 @@ const bldH = liftOf;
 function unitH(u: Ent) {
   if (!VIEW.iso) return 0;
   const c = UNITS[u.kind].cls;
-  return c === 'air' ? 56 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' ? 17 : u.kind === 'scout' ? 10 : 13;
+  return c === 'air' ? 56 + Math.sin(time * 2 + u.id) * 2 : c === 'inf' ? 6 : u.kind === 'warden' || u.kind === 'tortoise' ? 17 : u.kind === 'scout' ? 10 : 13;
 }
 const SUN = { x: 0.85, y: 0.2 }; // shadow offset per px of height, in world units; moves with the time of day (daynight.ts)
 const ROCK_H = 26, MAST_H = 52, TREE_H = 22;
@@ -1414,7 +1447,8 @@ function drawIsoScene(ctx: CanvasRenderingContext2D, g: Game, ents: Ent[], units
 
 function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, H: number) {
   const cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), c = Math.cos(ang), s = Math.sin(ang);
-  if (cls === 'inf') { for (const [dx, dy] of squad(u)) shade3d(ctx, u.kind, x + dx * c - dy * s, y + dx * s + dy * c, ang); return; }
+  if (cls === 'inf') { squad(u).forEach(([dx, dy], i) => { shade3d(ctx, crewOf(u.kind, i), x + dx * c - dy * s, y + dx * s + dy * c, ang); }); return; }
+  if (cls === 'air' && UNITS[u.kind].men) { for (const m of swarm(u, x + SUN.x * H, y + SUN.y * H, ang)) shade3d(ctx, u.kind, m.x, m.y, ang); return; }
   if (cls === 'air') { x += SUN.x * H; y += SUN.y * H; }
   shade3d(ctx, u.kind, x, y, ang, visOf(u).tur);
 }
@@ -1440,7 +1474,7 @@ function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
   }
   if (!built && hasModel(b.kind)) { drawSiteIso(ctx, b); return; }
   // concrete walls; the garage is clad in corrugated metal, the bunker is bare logs
-  const metalWall = built && b.kind === 'garage', wood = built && b.kind === 'bunker';
+  const metalWall = built && b.kind === 'garage', wood = built && !!FIELD[b.kind];
   const lit = built ? (wood ? '#9c6d3f' : metalWall ? p.light : '#a8a190') : '#8a8472';
   const dark = built ? (wood ? '#5e4024' : metalWall ? p.dark : '#767061') : '#5d594e';
   walls(ctx, fpPoints(b), H, lit, dark, undefined, built && !wood ? (metalWall ? 'metal' : 'concrete') : undefined, p);
@@ -1696,9 +1730,9 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: numb
   }
 }
 // where an APC would put a bunker: its footprint, yellow if it can go there, red if not
-function drawBunkerAim(ctx: CanvasRenderingContext2D, x: number, y: number, ok: boolean) {
+function drawBunkerAim(ctx: CanvasRenderingContext2D, x: number, y: number, ok: boolean, kind: string) {
   ground(ctx);
-  const r = BLDS.bunker.radius;
+  const r = BLDS[kind].radius;
   ctx.setLineDash([8, 6]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
   ctx.strokeStyle = ok ? '#ffe066' : '#ff6a5a'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.18)' : 'rgba(255,90,74,0.18)';
   roundRect(ctx, x - r, y - r, r * 2, r * 2, 5); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
@@ -1788,7 +1822,7 @@ function nightPass(ctx: CanvasRenderingContext2D, g: Game, units: Ent[], blds: E
       const p = pos.get(u.id)!, cls = UNITS[u.kind].cls, ang = Math.atan2(u.fy, u.fx), fx = Math.cos(ang), fy = Math.sin(ang);
       at(0);
       if (cls === 'veh') {
-        const big = u.kind === 'carrier' ? 2 : 1, len = (u.kind === 'warden' ? 210 : 175) * big;
+        const big = u.kind === 'carrier' ? 2 : 1, len = (u.kind === 'warden' || u.kind === 'tortoise' ? 210 : 175) * big;
         cone(p.x + fx * u.radius * 0.8, p.y + fy * u.radius * 0.8, ang, len, 0.34, '255,236,196', 0.95 * k);
         pool(p.x, p.y, u.radius * 2.2, '255,220,170', 0.35 * k);
       } else if (cls === 'inf') {
