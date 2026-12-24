@@ -180,7 +180,7 @@ registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; sto
 let soloSide = recall('brinkline.side', 'us', SIDE_KEYS) as Side;
 let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
 const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
-const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].info] as [string, string, string]);
+const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info] as [string, string, string]);
 registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); }, opts: SIDE_OPTS });
 // the Drift's clan: a look and a voice (also used online)
 let soloClan = recall('brinkline.clan', 'veil', CLAN_KEYS) as Clan;
