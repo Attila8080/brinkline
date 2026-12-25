@@ -274,9 +274,9 @@ export type Alien = 'elders' | 'shards' | 'veil';
 // What each race makes of the shared alien numbers (hp, shield, speed, price: times the entry in UNITS), its army limit, and the
 // light of its shields and guns (rgb, hex, deep). A race may also replace single numbers of one unit (own).
 export const RACES: Record<Alien, { hp: number; shield: number; speed: number; price: number; popCap: number; own?: Record<string, Partial<UnitDef>>; rgb: string; hex: string; deep: string }> = {
-  elders: { hp: 1.24, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  elders: { hp: 1.28, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
   shards: { hp: 0.79, shield: 1.4, speed: 1, price: 1, popCap: 50, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
-  veil: { hp: 0.92, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+  veil: { hp: 0.9, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
 };
 export const ALIEN_KEYS = Object.keys(RACES) as Alien[];
 export const isAlien = (s: unknown): s is Alien => ALIEN_KEYS.includes(s as Alien);
