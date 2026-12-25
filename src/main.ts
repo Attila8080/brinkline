@@ -457,6 +457,7 @@ function hud() {
 
   // steering the Hunting Wind
   const wind = g.steering();
+  setText($('#target-cancel'), wind && !g.targetMode ? 'Let go' : 'Cancel');
   if (wind && !g.targetMode) {
     $('#target').classList.add('show');
     setText($('#target span'), `${SUPERS.veil.name}: steer with ${g.mode === 'gamepad' ? 'the left stick' : g.mode === 'touch' ? 'your finger' : 'the mouse'} · ${Math.ceil((wind.end - g.world.tick) / g.hz)}s`);
@@ -490,7 +491,7 @@ let superKey = '';
 function superBar(g: Game) {
   const w = g.world, box = $('#supers'), clock = (t: number) => { const s = Math.ceil(t / g.hz); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const rows: { id: string; col: string; cls: string; name: string; t: string; x: number; y: number; own: boolean }[] = [];
-  for (const s of w.shots) if (w.tick < s.start) rows.push({ id: 's' + s.id, col: PCOL[s.owner], cls: 'hot', name: SUPERS[s.side].name, t: `lands in ${Math.ceil((s.start - w.tick) / g.hz)}s`, x: s.x, y: s.y, own: false });
+  for (const s of w.shots) if (w.tick < s.start) rows.push({ id: 's' + s.id, col: PCOL[s.owner], cls: s.owner === g.me || w.isAlly(g.me, s.owner) ? '' : 'hot', name: SUPERS[s.side].name, t: `lands in ${Math.ceil((s.start - w.tick) / g.hz)}s`, x: s.x, y: s.y, own: false });
   for (const e of w.ents.values()) if (e.type === 'bld' && e.kind === 'super') {
     const low = w.starved(e), left = e.built ? e.chg : BLDS.super.time * TICK_HZ - e.prog;
     rows.push({ id: 'b' + e.id, col: PCOL[e.owner], cls: !e.built || e.sellT ? '' : low ? 'low' : e.chg ? '' : 'rdy', name: SUPERS[w.players[e.owner].side].name, t: e.sellT ? 'selling' : low ? `no power ${clock(left)}` : !e.built ? `building ${clock(left)}` : e.chg ? clock(left) : e.owner === g.me ? 'READY: fire' : 'READY', x: e.x, y: e.y, own: e.owner === g.me && e.built && !e.chg });

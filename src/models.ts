@@ -22,8 +22,8 @@ export function skinOf(key: string) {
 export function hasModel(key: string) { key = skinOf(key); return !!MODELS[key] && !!Assets.getSprite(key); }
 
 // ---------- buildings per side ----------
-// The Ashen, the Recast and each alien race have buildings of their own, <look>_<building>; the US and China share the plain ones.
-const lookOf = (side: Side | undefined) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : isAlien(side) ? side : '');
+// The Ashen, the Recast and each alien race have buildings of their own, <look>_<building>; the US and China share the plain ones, except for China's superweapon.
+const lookOf = (side: Side | undefined) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : side === 'china' ? 'cn' : isAlien(side) ? side : '');
 const fetched = new Set<string>();
 // the model for a building put up by this side. ready: false while its sheets are on their way
 export function bldModel(kind: string, side: Side | undefined): { key: string; ready: boolean } {

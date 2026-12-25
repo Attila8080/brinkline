@@ -151,7 +151,7 @@ const PATHS: Record<string, string> = {
 const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
 // the Ashen, the Recast and the aliens have buildings of their own (models.ts bldModel); field works look the same for everyone
 const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', android: 'an', elders: 'elders', shards: 'shards', veil: 'veil' };
-export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : e.key);
+export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : side === 'china' && e.key === 'super' ? 'cn_super' : e.key);
 const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
 // 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale
 type Range = [number, number];

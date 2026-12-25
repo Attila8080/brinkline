@@ -15,7 +15,7 @@ def squad(men, s=190):  # men: (model, pose, metres forward, metres right); s = 
     c = Image.new('RGBA', (2400, 2000))
     for u, p, x, z in sorted(men, key=lambda q: q[2] + q[3]): c.alpha_composite(load(u, p), (int(820 + .707 * (x - z) * s), int(620 + .31 * (x + z) * s)))
     return c
-for u in 'tank apc scout artillery warden gunship carrier hq outpost pad barracks garage airpad turret gen bunker engineer ox mantis porcupine comet tortoise trench'.split(): save(load(u, 'idle'), u)
+for u in 'tank apc scout artillery warden gunship carrier hq outpost pad barracks garage airpad turret gen super bunker engineer ox mantis porcupine comet tortoise trench'.split(): save(load(u, 'idle'), u)
 save(load('sniper', 'prone'), 'sniper')
 save(squad([('rifle', 'aim', .75, -.1), ('rifle', 'aim', -.35, -.9), ('rifle', 'idle', -.3, .85)]), 'rifle')
 save(squad([('rocket', 'aim', .75, -.1), ('rocket', 'idle', -.35, -.9), ('rocket', 'idle', -.3, .85)]), 'rocket')
@@ -39,4 +39,5 @@ for u in 'roller mule anvil relay quiver kite paragon mender cipher'.split(): sa
 save(squad([('picket', 'aim', .75, -.1), ('picket', 'aim', -.35, -.9), ('picket', 'idle', -.3, .85)], 760 / 4.2), 'picket')
 save(squad([('riveter', 'aim', .5, -.7), ('riveter', 'idle', -.3, .8)], 760 / 4.2), 'riveter')
 for l in 'ash an veil elders shards'.split():
-    for b in 'hq outpost pad barracks garage airpad turret gen'.split(): save(load(f'{l}_{b}', 'idle'), f'{l}_{b}')
+    for b in 'hq outpost pad barracks garage airpad turret gen super'.split(): save(load(f'{l}_{b}', 'idle'), f'{l}_{b}')
+save(load('cn_super', 'idle'), 'cn_super')

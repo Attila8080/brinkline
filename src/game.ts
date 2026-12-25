@@ -72,7 +72,7 @@ export function tickView(dt: number) {
   VIEW.turning = VIEW.rot !== before;
 }
 // how tall things stand in the iso view (screen px before zoom); used for drawing and for picking roofs
-export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, trench: 8, gen: 24 };
+export const BLD_H: Record<string, number> = { hq: 48, outpost: 31, barracks: 36, garage: 31, pad: 17, airpad: 7, turret: 20, bunker: 15, trench: 8, gen: 24, super: 50 };
 export const BIG_HULL = new Set(['warden', 'tortoise', 'hauler', 'paragon', ...ALIEN_KEYS.map(r => raceKind(r, 'strider'))]); // the ground super units stand taller
 export function liftOf(e: Ent) {
   if (!VIEW.iso) return 0;
@@ -876,13 +876,14 @@ export class Game {
     const side = e.kind as Side, d = SUPERS[side], mine = e.owner === this.me, ally = !mine && this.world.isAlly(this.me, e.owner), ear = this.earOf(e.x, e.y), pan = this.panOf(e.x, e.y);
     const who = mine ? 'Your' : ally ? `${this.nameOf(e.owner)}'s` : this.world.players.length > 2 ? `${this.nameOf(e.owner)}'s` : 'The enemy';
     const near = () => this.ownNear(e.x, e.y, d.aim === 'lane' ? SUPER_FX.lane.len / 2 : (e.x2 || 0) + 60) || this.world.shots.some(s => s.owner === e.owner && s.pts.some(p => this.ownNear(p.x, p.y, d.r + 40)));
+    const bare = d.name.replace(/^The /, ''); // after "Your" or "Enemy"
     switch (e.cls) {
       case 'start': if (!mine) { this.toast(`${who} ${d.bld} is going up: ${d.name} on the way`); if (!ally) { sfx('under_attack', 0.7); this.lastAlert = { x: e.x, y: e.y }; } } break;
-      case 'ready': this.toast(mine ? `${d.name} is ready to fire` : `${who} ${d.name} is ready`); superSfx('ready', side, mine || ally ? 0.8 : 1); if (!mine && !ally) this.lastAlert = { x: e.x, y: e.y }; break;
+      case 'ready': this.toast(mine ? `${d.name} is ready to fire` : `${who} ${bare} is ready`); superSfx('ready', side, mine || ally ? 0.8 : 1); if (!mine && !ally) this.lastAlert = { x: e.x, y: e.y }; break;
       case 'aim':
         superSfx('aim', side); hush(3);
-        if (mine || ally) this.toast(`${who} ${d.name}: ${SUPER.delay / TICK_HZ} seconds`);
-        else { this.toast(near() ? `${d.name} is coming down on you! ${d.tip}` : `Enemy ${d.name} incoming. ${d.tip}`); this.lastAlert = { x: e.x, y: e.y }; }
+        if (mine || ally) this.toast(`${who} ${bare}: ${SUPER.delay / TICK_HZ} seconds`);
+        else { this.toast(near() ? `${d.name} is coming down on you! ${d.tip}` : `Enemy ${bare} incoming. ${d.tip}`); this.lastAlert = { x: e.x, y: e.y }; }
         break;
       case 'hit': case 'rod':
         if (ear > 0) superSfx(e.cls, side, ear, pan);

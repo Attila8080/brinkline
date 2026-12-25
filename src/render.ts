@@ -693,6 +693,7 @@ function bldBody(ctx: CanvasRenderingContext2D, b: Ent, p: Pal, v: Vis) {
       ctx.fillStyle = p.team; ctx.fillRect(x + r * 0.7, y - r * 0.5, 7, 5);
       break;
     }
+    case 'super': // drawn from its model; this is only for when no art loads
     case 'gen': {
       // power generator: slab, round turbine hall with a team band, a glowing core that pulses, two stacks, cable drums
       slab(ctx, x, y, r, p);
@@ -1796,6 +1797,7 @@ function bldParts(b: Ent, p: Pal, ctx?: CanvasRenderingContext2D): Part[] {
       });
       break;
     }
+    case 'super': // drawn from its model; this is only for when no art loads
     case 'gen': {
       // turbine hall as a drum in the side's colour, the core glowing on its roof, two tall exhaust stacks
       const cx = x - r * 0.12, cy = y + r * 0.05, k = 0.55 + 0.45 * Math.sin(time * 4 + b.id);
