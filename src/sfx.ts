@@ -92,3 +92,27 @@ export function thump(strength = 1, pan = 0, delay = 0) {
   if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)) * 0.5; g.connect(p); node = p; }
   o.connect(g); node.connect(out!); o.start(t0); o.stop(t0 + len + 0.05);
 }
+
+// ---------- commander powers ----------
+// The call itself is a short radio cue made on the fly: two notes up for help, a falling siren for something that lands on the
+// enemy, a soft low note for hiding. Powers that sound like something the game has already play that on top.
+const POWER_LIKE: Partial<Record<string, [string, number]>> = { // recording, playback rate
+  takeover: ['android_override', 1], reboot: ['android_rebuilt', 1], assemble: ['android_rebuilt', 0.85], surge: ['drift_shielddown', 1.3], overcharge: ['drift_shielddown', 1.5], dome: ['drift_shielddown', 0.7], mirror: ['drift_shielddown', 1.8],
+  warp: ['drift_blink', 0.8], airlift: ['drift_blink', 1], mirage: ['drift_blink', 1.4], blackout: ['drift_jam', 0.7], howl: ['shot_hound', 0.5], blood: ['shot_hound', 0.7], storm: ['thunder', 1.2], scrap: ['built', 1.2], sentry: ['built', 1], trench: ['built', 0.8] };
+const QUIET = ['ambush', 'fade', 'mask', 'screen', 'minefield'];
+let lastCue = 0;
+export function powerSfx(kind: string, hostile: boolean, volume = 1, pan = 0) {
+  const like = POWER_LIKE[kind]; if (like) playSfx(like[0], 0.7 * volume, pan, like[1], 0.12);
+  const ac = sharedAudio(); if (!ac || AudioSettings.muted || AudioSettings.sfx <= 0) return;
+  const t = now(); if (t - lastCue < 0.2) return; lastCue = t;
+  if (outCtx !== ac) { out = ac.createGain(); out.gain.value = 0.9; out.connect(ac.destination); outCtx = ac; }
+  const notes = QUIET.includes(kind) ? [[196, 0, 0.35, 165]] : hostile ? [[740, 0, 0.32, 430], [740, 0.36, 0.32, 430]] : [[523, 0, 0.11, 523], [784, 0.12, 0.2, 784]];
+  for (const [f, at, len, to] of notes) {
+    const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + at;
+    o.type = 'triangle'; o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(to, t0 + len);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.16 * volume * AudioSettings.sfx + 0.0002, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    let node: AudioNode = g;
+    if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)) * 0.5; g.connect(p); node = p; }
+    o.connect(g); node.connect(out!); o.start(t0); o.stop(t0 + len + 0.03);
+  }
+}
