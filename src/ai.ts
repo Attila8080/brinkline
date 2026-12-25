@@ -45,7 +45,7 @@ export interface Habits { taste: Record<string, number>; bulk: number; tech: num
 const HABITS: Partial<Record<Side, Habits>> = {
   us: { taste: {}, bulk: 1.15, tech: 0 },
   ashen: { taste: { coyote: 1.3, rattler: 2, raider: 1.1, tube: 2.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.9, tech: 0.5, party: 5, hard: { bulk: 2 } },
-  china: { taste: {}, bulk: 1.15, tech: 0, party: 4, hard: { bulk: 1.25 } }, // cheap squads: more of them to a mast and to an attack
+  china: { taste: {}, bulk: 1.22, tech: 0, party: 4 }, // cheap squads: more of them to a mast and to an attack
   android: { taste: { picket: 1.2, anvil: 1.5, cipher: 0.7 }, bulk: 1.1, tech: 0, party: 4 },
   // the Elders walk in with few, heavy troops; the Shards stand behind domes and long beams; the Veil hunt in packs and from the air
   elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.35, tech: 0 },
