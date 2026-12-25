@@ -11,7 +11,7 @@ export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
 export const CODE_LEN = 5;
 export const MAX_PLAYERS = 4;
 export const NAME_MAX = 16;
-export const PROTOCOL = 12; // keep in sync with server/room.ts: the relay starts matches and picks the seed
+export const PROTOCOL = 14; // keep in sync with server/room.ts: the relay starts matches and picks the seed
 
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }

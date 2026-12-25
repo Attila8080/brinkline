@@ -27,8 +27,8 @@ export const AI_PROFILES: Record<AiLevel, AiProfile> = {
 const ORDER: Record<Side, string[]> = {
   us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
   china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
-  ashen: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret', 'gen', 'garage', 'airpad'], // cheap troops from two Barracks, bomb cars from the Garage
-  android: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
+  ashen: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'pad', 'garage', 'gen', 'barracks', 'turret', 'airpad'], // cheap troops from two Barracks, then three; bomb cars from the Garage
+  android: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'turret', 'pad'], // slow walkers: a second Barracks early gets enough of them out
   // shielded squads first, hover tanks at Tier 2, power for them from the generator. The Veil are quicker into the air.
   elders: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'garage', 'pad'],
   shards: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'],
@@ -39,15 +39,17 @@ const ORDER: Record<Side, string[]> = {
 // it does not have. bulk = armies are counted in population, and an Ashen army of the same population is worth less, so
 // it gathers more before it attacks (an alien one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
 // party = how many units go to take a mast together (default 3).
-export interface Habits { taste: Record<string, number>; bulk: number; tech: number; party?: number }
+// hard = what is different on Hard, where matches are shorter and armies have no size limit.
+export interface Habits { taste: Record<string, number>; bulk: number; tech: number; party?: number; hard?: { taste?: Record<string, number>; bulk?: number } }
 const HABITS: Partial<Record<Side, Habits>> = {
-  ashen: { taste: { coyote: 1.3, rattler: 2, raider: 1.1, tube: 2.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 2, tech: 1.5, party: 5 },
-  china: { taste: {}, bulk: 1.25, tech: 0, party: 4 }, // cheap squads: more of them to a mast and to an attack
-  android: { taste: { picket: 1.2, anvil: 1.5, cipher: 0.7 }, bulk: 1.2, tech: 0, party: 4 },
+  us: { taste: {}, bulk: 1.15, tech: 0 },
+  ashen: { taste: { coyote: 1.3, rattler: 2, raider: 1.1, tube: 2.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.9, tech: 0.5, party: 5, hard: { bulk: 2 } },
+  china: { taste: {}, bulk: 1.15, tech: 0, party: 4, hard: { bulk: 1.25 } }, // cheap squads: more of them to a mast and to an attack
+  android: { taste: { picket: 1.2, anvil: 1.5, cipher: 0.7 }, bulk: 1.1, tech: 0, party: 4 },
   // the Elders walk in with few, heavy troops; the Shards stand behind domes and long beams; the Veil hunt in packs and from the air
-  elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.15, tech: 0 },
-  shards: { taste: forRaces({ hound: 0.7, piercer: 1.2, binder: 0.6, skiff: 0.5, drifter: 1.4, aegis: 1.3, manta: 1.1, needle: 1.4, strider: 1.4 }), bulk: 1, tech: 0 },
-  veil: { taste: forRaces({ hound: 0.7, piercer: 1.1, binder: 0.6, skiff: 0.9, drifter: 1.4, manta: 1.7, needle: 0.7, strider: 1.2 }), bulk: 1.05, tech: 0, party: 4 },
+  elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.35, tech: 0 },
+  shards: { taste: forRaces({ hound: 1.1, piercer: 1.2, binder: 0.6, skiff: 0.5, drifter: 1.4, aegis: 1.3, manta: 1.1, needle: 1.4, strider: 1.4 }), bulk: 1.2, tech: 0, hard: { taste: { shards_hound: 1.4 } } },
+  veil: { taste: forRaces({ hound: 0.7, piercer: 1.1, binder: 0.6, skiff: 0.9, drifter: 1.4, manta: 1.7, needle: 0.7, strider: 1.2 }), bulk: 1.1, tech: 0, party: 4 },
 };
 
 export class AI {
@@ -64,7 +66,10 @@ export class AI {
     this.attackAt = AI_PROFILES[level].attackAt;
   }
   get prof() { return AI_PROFILES[this.level]; }
-  habits(w: World): Habits | undefined { return HABITS[w.players[this.me].side]; }
+  habits(w: World): Habits | undefined {
+    const h = HABITS[w.players[this.me].side];
+    return h?.hard && this.level === 'hard' ? { ...h, ...h.hard, taste: { ...h.taste, ...h.hard.taste } } : h;
+  }
 
   // called every tick; returns orders only when its reaction time has passed, within its APM budget
   update(w: World): Command[] {
