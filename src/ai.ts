@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, SIDE_POWER, powersFor } from './data';
+import { UNITS, BLDS, TIERS, sec, Cls, POWERS, PowerKind, STRIKE, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, SIDE_POWER, powersFor, forRaces, baseOf } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -28,15 +28,21 @@ const ORDER: Record<Side, string[]> = {
   china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
   ashen: ['pad', 'barracks', 'pad', 'garage', 'barracks', 'pad', 'turret', 'gen', 'garage', 'airpad'], // cheap troops from two Barracks, bomb cars from the Garage
   android: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
-  drift: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'], // shielded squads first, hover tanks at Tier 2; power for them from the generator
+  // shielded squads first, hover tanks at Tier 2, power for them from the generator. The Veil are quicker into the air.
+  elders: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'garage', 'pad'],
+  shards: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'],
+  veil: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'airpad', 'barracks', 'pad', 'turret'],
 };
 // A side's own habits, on top of the level's profile.
 // taste = how keen it is on each unit (default 1). With one it also leans harder on counters, and never waits for power
 // it does not have. bulk = armies are counted in population, and an Ashen army of the same population is worth less, so
-// it gathers more before it attacks (a Drift one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
+// it gathers more before it attacks (an alien one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
 const HABITS: Partial<Record<Side, { taste: Record<string, number>; bulk: number; tech: number }>> = {
   ashen: { taste: { coyote: 1.3, rattler: 2.6, raider: 1.1, tube: 1.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.4, tech: 1.5 },
-  drift: { taste: { hound: 0.9, piercer: 1.1, binder: 0.6, skiff: 0.6, drifter: 1.5, manta: 1.1, needle: 0.9, strider: 1.5 }, bulk: 1, tech: 0 },
+  // the Elders walk in with few, heavy troops; the Shards stand behind domes and long beams; the Veil hunt in packs and from the air
+  elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.15, tech: 0 },
+  shards: { taste: forRaces({ hound: 0.7, piercer: 1.2, binder: 0.6, skiff: 0.5, drifter: 1.4, aegis: 1.3, manta: 1.1, needle: 1.4, strider: 1.4 }), bulk: 1, tech: 0 },
+  veil: { taste: forRaces({ hound: 1.2, piercer: 1.1, binder: 0.6, skiff: 0.9, drifter: 1.4, manta: 1.7, needle: 0.7, strider: 1.2 }), bulk: 1.1, tech: 0 },
 };
 
 export class AI {
@@ -166,9 +172,9 @@ export class AI {
         if (d.captures) wt = w.countUnits(this.me, k, true) < this.prof.engineers && pl.tier >= 2 ? (this.prof.captures ? 2.2 : 1.2) : 0;
         if (d.dome) wt = w.countUnits(this.me, k, true) < 2 && armyNow > 14 ? 2 : 0; // Aegis: one or two over an army worth covering
         if (d.relay || (d.heal && !d.captures)) wt = w.countUnits(this.me, k, true) < (d.relay ? 1 : 2) && armyNow > 14 ? 2 : 0; // Relay, Menders: a few behind an army worth it
-        if (k === 'hound' && w.countUnits(this.me, k, true) >= 4) wt *= 0.3; // Hounds can't take masts or hurt vehicles
+        if (baseOf(k) === 'hound' && w.countUnits(this.me, k, true) >= 4) wt *= 0.3; // Hounds can't take masts or hurt vehicles
         if (d.seats && d.seats > 1 && !d.unique) wt = w.countUnits(this.me, k, true) < this.prof.apcs && minutes > 3 ? wt * 0.8 : 0;
-        if ((k === 'scout' || k === 'runner' || k === 'skiff' || k === 'roller') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
+        if ((k === 'scout' || k === 'runner' || baseOf(k) === 'skiff' || k === 'roller') && mine.filter(u => u.kind === k).length >= 3) wt *= 0.3;
         if (k === 'carrier') wt = enemies.some(e => e.kind === 'warden') ? wt + 4 : minutes > 14 ? wt * 0.8 : 0; // the Warden's answer
         if (d.hits && d.hits[0] === 'air') wt = enemies.some(e => e.kind === 'carrier') ? wt + 4 : enemyCls.air > 0 ? wt : 0; // Porcupine: only against aircraft it has seen
         if (d.ability.kind === 'trap' && w.countUnits(this.me, k, true) >= 2) wt = 0; // Riggers: two keep the traps topped up
@@ -391,7 +397,7 @@ export class AI {
       if (!u || !t || w.isAlly(this.me, t.owner) || (u.order.t === 'idle' && dd(u, t) > 150 * 150)) this.task.delete(uid);
     }
     const busy = new Set(this.task.values());
-    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && u.kind !== 'hound' && !rear(u));
+    const idle = army.filter(u => !this.task.has(u.id) && u.order.t === 'idle' && baseOf(u.kind) !== 'hound' && !rear(u));
     for (const t of want) {
       if (busy.size >= p.mastGroups) break;
       if (busy.has(t.id) || !idle.length) continue;

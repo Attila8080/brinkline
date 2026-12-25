@@ -3,7 +3,7 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py).
 
-import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, CLANS, CLAN_KEYS } from './data';
+import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, isAlien, baseOf } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
@@ -48,14 +48,14 @@ export const TEXT: Record<string, string> = {
   crow: 'A small gyrocopter that drops bombs on whatever is below it.',
   drumfire: 'A home-made launcher. A rolling salvo at long range that breaks crowds and bases. Cannot hit anything very close.',
   hauler: `Super unit, one per player. A rig with welded armour that blows up ${BOMB.hauler.fuse / TICK_HZ} seconds after it is destroyed. Keep your own troops away from it.`,
-  // The Drift
+  // the alien races
   hound: 'Three attack dogs. Fast and deadly to infantry, but they cannot bite anything else. They smell traps, buried transports and disguised soldiers from far away.',
   trooper: 'Two soldiers behind a shield. Fight, fall back, and the shield comes back by itself.',
   piercer: 'Two soldiers with heavy guns that stop tanks and trucks. Weak against infantry.',
   binder: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
   skiff: 'A fast hover scout with room for one squad. It crosses water and crevasses.',
   drifter: 'A hover tank with a thick shield that crosses water and crevasses.',
-  aegis: `Has no gun. Its dome takes the hits for every friend inside it, up to ${UNITS.aegis.shield} damage, then needs time to come back. Explosions do half damage to it.`,
+  aegis: `Has no gun. Its dome takes the hits for every friend inside it, up to a limit, then needs time to come back. Explosions do half damage to it.`,
   manta: 'A shielded flier that hunts vehicles. Rifle squads bring it down.',
   needle: 'One huge beam from far away, then a long wait. Made to break tanks and super units. Cannot hit anything very close.',
   strider: 'Super unit, one per player. A walking machine with the strongest shield in the game.',
@@ -111,7 +111,8 @@ export function mult(a: UnitDef, cls: Kind, key = ''): number {
 }
 // the units (of any side) that do bonus damage to e, worst first
 export function threats(e: Entry, max = 8): [UnitDef, number][] {
-  return SIDE_KEYS.flatMap(unitsOf).map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
+  // the alien races share their unit types, so one of each is enough
+  return [...new Set(SIDE_KEYS.flatMap(unitsOf).map(baseOf))].map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
     .filter(t => t[1] > 1).sort((p, q) => (q[1] * q[0].dmg) / q[0].cd - (p[1] * p[0].dmg) / p[0].cd).slice(0, max);
 }
 
@@ -131,7 +132,7 @@ function ability(u: UnitDef): string {
 const joined = (l: string[]) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0] || '');
 function about(e: Entry, side: Side) {
   const t = e.bld && SIDES[side].trains[e.key];
-  return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[e.key] || '') + (e.unit ? ability(e.unit) : '');
+  return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[baseOf(e.key)] || '') + (e.unit ? ability(e.unit) : '');
 }
 
 // ---------- drawing ----------
@@ -146,8 +147,8 @@ const PATHS: Record<string, string> = {
   rate: '<circle cx="10" cy="11" r="7"/><path d="M10 11V7M10 11l3 2M8 1.5h4"/>',
 };
 const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
-// the Ashen, the Drift and the Recast have buildings of their own (models.ts bldModel); field works look the same for everyone
-const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', drift: 'veil', android: 'an' };
+// the Ashen, the Recast and the aliens have buildings of their own (models.ts bldModel); field works look the same for everyone
+const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', android: 'an', elders: 'elders', shards: 'shards', veil: 'veil' };
 export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : e.key);
 const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
 // 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale
@@ -164,10 +165,9 @@ function scales() {
   return { unit: range(us.map(u => u.hp)), bld: range(bs.map(b => b.hp)), dmg: range(guns.map(g => g.dmg)), rate: range(guns.map(g => 1 / g.cd)) };
 }
 
-// what the side is good at from the start; the Drift has one skill per clan
+// what the side is good at from the start
 function skillBox(side: Side) {
-  const own = SIDES[side].skill, rows = own ? [['', own] as const] : CLAN_KEYS.map(k => [CLANS[k].name + ': ', CLANS[k].skill] as const);
-  return `<section class="gskill"><h3>Native skill${rows.length > 1 ? 's' : ''}</h3>${rows.map(([who, s]) => `<p><b>${who}${s.name}.</b> ${s.info}</p>`).join('')}</section>`;
+  const s = SIDES[side].skill; return s ? `<section class="gskill"><h3>Native skill</h3><p><b>${s.name}.</b> ${s.info}</p></section>` : '';
 }
 function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
   const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, { hp, shield } = b ? bldStats(b.key, side) : { hp: u!.hp, shield: u!.shield ?? 0 }, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
@@ -181,7 +181,7 @@ function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
     for (const k in u.bonus) good.push(chip(pic(k), nice(UNITS[k].name), '×' + num(mult(u, UNITS[k].cls, k))));
   }
   const bad = threats(e).map(([a, m]) => chip(pic(a.key), nice(a.name), '×' + num(m)));
-  if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
+  if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of new Set(SIDE_KEYS.flatMap(unitsOf).map(baseOf))) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
   const cost = c.s ? `${c.s} supply${c.p ? `, ${c.p} power` : ''}` : 'You start with it';
   const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(hp, b ? S.bld : S.unit), 'g-hp') + `<b>${num(hp)}</b>`)
     + (shield ? row('armour', 'Shield', bar(blocks(shield, b ? S.bld : S.unit), 'g-sh') + `<b>${num(shield)}</b>`) : '')

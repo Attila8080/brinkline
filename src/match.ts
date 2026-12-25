@@ -4,7 +4,7 @@
 import { Game, Setup } from './game';
 import { RelayClient, MatchCfg, NetEvent, speedOf, resolveMap } from './net';
 import { Frame } from './lockstep';
-import { winOf, teamsLabel, weatherOf, sideOf, clanOf } from './data';
+import { winOf, teamsLabel, weatherOf, sideOf } from './data';
 
 export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
   const me = cfg.players.find(p => p.peer === myPeer);
@@ -13,7 +13,7 @@ export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
     players: cfg.players.map(p => ({ name: p.name, ai: p.ai, human: p.peer !== undefined })),
     teams: cfg.players.map(p => Math.min(3, Math.max(0, p.team | 0))),
     colors: cfg.players.map(p => Math.min(3, Math.max(0, (typeof p.color === 'number' ? p.color : p.team) | 0))),
-    sides: cfg.players.map(p => sideOf(p.side)), clans: cfg.players.map(p => clanOf(p.clan)),
+    sides: cfg.players.map(p => sideOf(p.side)),
     me: me.pid, seed: cfg.seed, mode: cfg.mode, speed: speedOf(cfg.speed), win: winOf(cfg.win), weather: weatherOf(cfg.weather), map: typeof cfg.map === 'string' ? cfg.map : undefined,
     label: new Set(cfg.players.map(p => p.team)).size === cfg.players.length ? `online FFA (${cfg.players.length})` : `online ${teamsLabel(cfg.players.map(p => p.team))}`,
   };

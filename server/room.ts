@@ -10,7 +10,7 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
-export const PROTOCOL = 9;          // clients older than this are asked to reload (6: clan skills, 7: shields on Drift buildings, 8: derricks, side powers, Large maps, 9: the androids)
+export const PROTOCOL = 10;          // clients older than this are asked to reload (6: clan skills, 7: shields on Drift buildings, 8: derricks, side powers, Large maps, 9: the androids, 10: the three alien races are sides of their own)
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
@@ -30,10 +30,8 @@ export function cleanName(s: string | null) {
 }
 
 const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
-export const SIDES = ['us', 'china', 'ashen', 'drift', 'android']; // keep in sync with src/data.ts
+export const SIDES = ['us', 'china', 'ashen', 'android', 'elders', 'shards', 'veil']; // keep in sync with src/data.ts
 const sideOf = (v: unknown) => (SIDES.includes(v as string) ? v as string : 'us');
-export const CLANS = ['elders', 'shards', 'veil']; // looks only; keep in sync with src/data.ts
-const clanOf = (v: unknown) => (CLANS.includes(v as string) ? v as string : undefined);
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
@@ -53,10 +51,10 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
     if (p.peer !== undefined) {
       if (!peerIds.includes(p.peer) || seen.has(p.peer)) return { why: 'Seat ' + (i + 1) + ' is not a player in this room' };
       seen.add(p.peer);
-      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color, side: sideOf(p.side), clan: clanOf(p.clan) });
+      players.push({ pid: i, name: cleanName(str(p.name, 40) ?? null), peer: p.peer, team: p.team, color, side: sideOf(p.side) });
     } else {
       if (!AI_LEVELS.includes(p.ai)) return { why: 'Bad AI level for seat ' + (i + 1) };
-      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color, side: sideOf(p.side), clan: clanOf(p.clan) });
+      players.push({ pid: i, name: `AI (${p.ai})`, ai: p.ai, team: p.team, color, side: sideOf(p.side) });
     }
   }
   if (!seen.has(host)) return { why: 'The host must play' };
@@ -70,7 +68,7 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
   } };
 }
 
-interface PeerConn { id: number; name: string; fc: string; side: string; clan?: string; sock: Sock; tokens: number; last: number; heard: number }
+interface PeerConn { id: number; name: string; fc: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -135,7 +133,7 @@ export class Room {
     // Only the messages the game really sends are passed on; anything else is dropped.
     if (!this.locked && this.quick) {
       // all a player can ask in a quick room: which side they fight as, and "nobody else is here, let me play the AI now"
-      if (d.k === 'side') { p.side = sideOf(d.s); p.clan = clanOf(d.c); }
+      if (d.k === 'side') p.side = sideOf(d.s);
       if (d.k === 'qgo' && this.peers.size === 1) this.quickStart();
       return;
     }

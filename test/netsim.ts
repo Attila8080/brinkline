@@ -3,6 +3,7 @@
 // (sending its orders over the network). Checks that every client ends in the identical state,
 // that a player leaving mid-match is replaced by an AI on every client at the same tick,
 // and that a deliberately corrupted client is caught by the desync check.
+import { PROTOCOL } from '../src/net';
 import './env';
 import { startRelay } from '../server/node-relay';
 import { RelayClient, emptyLobby, seatPeer, buildMatch, Lobby, NetEvent, applyPreset } from '../src/net';
@@ -115,8 +116,8 @@ async function relayChecks(): Promise<[string, boolean][]> {
   });
   const old = await raw('create=1&name=Old');
   out.push(['old game version asked to reload', old.got[0].k === 'error' && /reload/.test(old.got[0].msg)]);
-  const h = await raw('create=1&name=H&v=9'), code = h.got[0].code, hid = h.got[0].you;
-  const g = await raw(`code=${code}&name=G&v=9`), gid = g.got[0].you;
+  const h = await raw('create=1&name=H&v=' + PROTOCOL), code = h.got[0].code, hid = h.got[0].you;
+  const g = await raw(`code=${code}&name=G&v=${PROTOCOL}`), gid = g.got[0].you;
   await sleep(50);
   const mk = (ai: string) => ({ delay: 5, mode: 'ffa', map: 'random', players: [{ pid: 0, name: 'H', peer: hid, team: 0, color: 0 }, { pid: 1, name: 'G', peer: gid, team: 1, color: 1 }, { pid: 2, name: 'AI', ai, team: 2, color: 2 }] });
   g.ws.send(JSON.stringify({ k: 'start', cfg: mk('easy') }));      // a guest cannot start

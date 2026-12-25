@@ -13,11 +13,12 @@ export const sec = (s: number) => Math.round(s * TICK_HZ);
 
 export type Cls = 'inf' | 'veh' | 'air';
 export type AbilityKind = 'speed' | 'grenade' | 'rate' | 'armor' | 'heal' | 'dmg' | 'unload' | 'aimed' | 'trap' | 'detonate'
-  | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep' // the Drift (DRIFT below)
+  | 'shield' | 'recharge' | 'overload' | 'blink' | 'brace' | 'sweep' // the aliens (DRIFT below)
   | 'rebuild' | 'override' | 'lock' | 'boost'; // the Recast (ANDROID below)
 
 export interface UnitDef {
-  clan?: boolean; // looks and sounds different for each alien clan (CLANS)
+  race?: Alien; // alien unit: whose it is. base: the unit it is a version of (see RACES)
+  base?: string;
   key: string; name: string; short: string; cls: Cls; tier: number;
   hp: number; dmg: number; range: number; minRange?: number; cd: number; // cd in ticks
   speed: number; // px per second
@@ -168,38 +169,39 @@ export const UNITS: Record<string, UnitDef> = {
     s: 650, p: 280, pop: 10, time: 42, strong: ['inf', 'veh'], weak: ['air'], vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
     ability: { kind: 'dmg', name: 'All guns', cd: 30, dur: 6 } },
 
-  // ---------- The Drift: aliens, few troops with shields (SIDES below) ----------
+  // ---------- The three alien races: few troops with shields (SIDES below) ----------
+  // These are the shared starting numbers; RACES turns each entry into one unit per race.
   // Almost everything carries a shield that comes back when it is left alone. Dear, small squads; vehicles hover.
-  hound: { key: 'hound', clan: true, name: 'Hounds', short: 'HND', cls: 'inf', tier: 1, hp: 305, dmg: 23, range: 26, cd: sec(0.6), speed: 112,
+  hound: { key: 'hound', name: 'Hounds', short: 'HND', cls: 'inf', tier: 1, hp: 305, dmg: 23, range: 26, cd: sec(0.6), speed: 112,
     s: 75, p: 0, pop: 2, time: 7, strong: ['inf'], weak: ['veh'], hits: ['inf'], noAir: true, capMul: 0, radius: 12, from: 'barracks', men: 3, sight: 390, spots: 220,
     ability: { kind: 'speed', name: 'Pounce', cd: 15, dur: 3 } },
-  trooper: { key: 'trooper', clan: true, name: 'Shield troopers', short: 'STR', cls: 'inf', tier: 1, hp: 150, shield: 100, dmg: 15, range: 160, cd: sec(0.7), speed: 64,
+  trooper: { key: 'trooper', name: 'Shield troopers', short: 'STR', cls: 'inf', tier: 1, hp: 150, shield: 100, dmg: 15, range: 160, cd: sec(0.7), speed: 64,
     s: 120, p: 0, pop: 3, time: 11, strong: ['air'], weak: [], capMul: 1, radius: 12, from: 'barracks', men: 2,
     ability: { kind: 'shield', name: 'Surge', cd: 30, dur: 0 } },
-  piercer: { key: 'piercer', clan: true, name: 'Piercers', short: 'PIR', cls: 'inf', tier: 1, hp: 145, shield: 90, dmg: 36, range: 190, cd: sec(1.6), speed: 60,
+  piercer: { key: 'piercer', name: 'Piercers', short: 'PIR', cls: 'inf', tier: 1, hp: 145, shield: 90, dmg: 36, range: 190, cd: sec(1.6), speed: 60,
     s: 130, p: 0, pop: 3, time: 13, strong: ['veh'], weak: ['inf'], capMul: 1, radius: 12, from: 'barracks', men: 2,
     ability: { kind: 'overload', name: 'Overload', cd: 25, dur: 8 } },
-  binder: { key: 'binder', clan: true, name: 'Binder', short: 'BND', cls: 'inf', tier: 2, hp: 110, shield: 90, dmg: 0, range: 0, cd: sec(1), speed: 70,
+  binder: { key: 'binder', name: 'Binder', short: 'BND', cls: 'inf', tier: 2, hp: 110, shield: 90, dmg: 0, range: 0, cd: sec(1), speed: 70,
     s: 130, p: 25, pop: 1, time: 11, strong: [], weak: ['inf', 'veh', 'air'], heal: 14, capMul: 2.5, radius: 10, from: 'barracks', captures: true,
     ability: { kind: 'recharge', name: 'Recharge', cd: 12, dur: 0 } },
-  skiff: { key: 'skiff', clan: true, name: 'Skiff', short: 'SKF', cls: 'veh', tier: 1, hp: 120, shield: 60, dmg: 7, range: 145, cd: sec(0.6), speed: 122, hover: true,
+  skiff: { key: 'skiff', name: 'Skiff', short: 'SKF', cls: 'veh', tier: 1, hp: 120, shield: 60, dmg: 7, range: 145, cd: sec(0.6), speed: 122, hover: true,
     s: 105, p: 0, pop: 1, time: 9, strong: ['inf'], weak: ['veh', 'air'], capMul: 1.5, radius: 16, from: 'garage', seats: 1, sight: 390,
     ability: { kind: 'unload', name: 'Unload', cd: 0, dur: 0 } },
-  drifter: { key: 'drifter', clan: true, name: 'Drifter hover tank', short: 'DRF', cls: 'veh', tier: 2, hp: 400, shield: 240, dmg: 41, range: 190, cd: sec(1.4), speed: 72, hover: true,
+  drifter: { key: 'drifter', name: 'Drifter hover tank', short: 'DRF', cls: 'veh', tier: 2, hp: 400, shield: 240, dmg: 41, range: 190, cd: sec(1.4), speed: 72, hover: true,
     s: 260, p: 60, pop: 5, time: 19, strong: ['inf'], weak: ['air'], capMul: 1, radius: 22, from: 'garage',
     ability: { kind: 'blink', name: 'Blink', cd: 20, dur: 0 } },
   // no gun: its dome soaks up shots fired from outside at its own side's units inside (its own shield is the dome)
-  aegis: { key: 'aegis', clan: true, name: 'Aegis', short: 'AEG', cls: 'veh', tier: 2, hp: 300, shield: 600, dome: 130, dmg: 0, range: 0, cd: sec(1), speed: 64, hover: true,
+  aegis: { key: 'aegis', name: 'Aegis', short: 'AEG', cls: 'veh', tier: 2, hp: 300, shield: 600, dome: 130, dmg: 0, range: 0, cd: sec(1), speed: 64, hover: true,
     s: 170, p: 55, pop: 2, time: 17, strong: [], weak: [], capMul: 0, radius: 20, from: 'garage',
     ability: { kind: 'brace', name: 'Brace', cd: 30, dur: 6 } },
-  manta: { key: 'manta', clan: true, name: 'Manta', short: 'MNA', cls: 'air', tier: 2, hp: 250, shield: 130, dmg: 16.5, range: 165, cd: sec(0.8), speed: 112,
+  manta: { key: 'manta', name: 'Manta', short: 'MNA', cls: 'air', tier: 2, hp: 250, shield: 130, dmg: 16.5, range: 165, cd: sec(0.8), speed: 112,
     s: 220, p: 60, pop: 4, time: 19, strong: ['veh'], weak: ['inf'], capMul: 0, radius: 22, from: 'airpad',
     ability: { kind: 'speed', name: 'Dive', cd: 15, dur: 3 } },
-  needle: { key: 'needle', clan: true, name: 'Needle', short: 'NDL', cls: 'veh', tier: 3, hp: 260, shield: 120, dmg: 175, range: 350, minRange: 90, cd: sec(6), speed: 52, hover: true,
+  needle: { key: 'needle', name: 'Needle', short: 'NDL', cls: 'veh', tier: 3, hp: 260, shield: 120, dmg: 175, range: 350, minRange: 90, cd: sec(6), speed: 52, hover: true,
     s: 300, p: 120, pop: 5, time: 23, strong: ['veh'], weak: ['inf'], noAir: true, vsBld: 1.4, capMul: 1, radius: 22, from: 'garage',
     bonus: { warden: 1.6, tortoise: 1.6 }, ability: { kind: 'aimed', name: 'Full charge', cd: 25, dur: 8, mul: 2 } },
   // super unit: walks on tall legs (it does not hover). No flying super unit on this side.
-  strider: { key: 'strider', clan: true, name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
+  strider: { key: 'strider', name: 'Strider (super unit)', short: 'STD', cls: 'veh', tier: 3, hp: 1900, shield: 1100, dmg: 72, range: 225, cd: sec(1.7), speed: 46,
     s: 920, p: 400, pop: 12, time: 54, strong: ['inf', 'veh'], weak: ['air'], aoe: 26, vsBld: 1.5, capMul: 2, radius: 38, from: 'garage', unique: true,
     ability: { kind: 'sweep', name: 'Sweep', cd: 25, dur: 0 } },
 
@@ -242,7 +244,6 @@ export const UNITS: Record<string, UnitDef> = {
     s: 920, p: 390, pop: 12, time: 53, strong: ['inf', 'veh', 'air'], weak: [], vsBld: 1.5, capMul: 2, radius: 36, from: 'garage', unique: true,
     ability: { kind: 'dmg', name: 'Full power', cd: 30, dur: 6 } },
 };
-export const UNIT_KEYS = Object.keys(UNITS);
 
 export interface BldDef {
   key: string; name: string; short: string; hp: number; s: number; p: number; time: number; radius: number; tier: number;
@@ -266,13 +267,41 @@ export const BLDS: Record<string, BldDef> = {
   trench: { key: 'trench', name: 'Trench', short: 'TRN', hp: 450, s: 60, p: 0, time: 10, radius: 28, tier: 1 },
 };
 
+// ---------- the alien races ----------
+export type Alien = 'elders' | 'shards' | 'veil';
+// What each race makes of the shared alien numbers (hp, shield, speed, price: times the entry in UNITS), its army limit, and the
+// light of its shields and guns (rgb, hex, deep). A race may also replace single numbers of one unit (own).
+export const RACES: Record<Alien, { hp: number; shield: number; speed: number; price: number; popCap: number; own?: Record<string, Partial<UnitDef>>; rgb: string; hex: string; deep: string }> = {
+  elders: { hp: 1.3, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  shards: { hp: 0.75, shield: 1.4, speed: 1, price: 1, popCap: 50, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
+  veil: { hp: 0.9, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+};
+export const ALIEN_KEYS = Object.keys(RACES) as Alien[];
+export const isAlien = (s: unknown): s is Alien => ALIEN_KEYS.includes(s as Alien);
+const ALIEN_UNITS = ['hound', 'trooper', 'piercer', 'binder', 'skiff', 'drifter', 'aegis', 'manta', 'needle', 'strider'];
+// the Veil's units keep the plain key, the others are <race>_<unit>, the same names as their art
+export const raceKind = (race: Alien, base: string) => (race === 'veil' ? base : race + '_' + base);
+export const baseOf = (kind: string) => UNITS[kind]?.base || kind;
+for (const base of ALIEN_UNITS) {
+  const d = UNITS[base], five = (n: number) => Math.round(n / 5) * 5; // health, shields and prices in steps of 5
+  for (const race of ALIEN_KEYS) {
+    const R = RACES[race], key = raceKind(race, base);
+    UNITS[key] = { ...d, key, base, race, hp: five(d.hp * R.hp), shield: d.shield && five(d.shield * R.shield), speed: Math.round(d.speed * R.speed), s: five(d.s * R.price), ...R.own?.[base] };
+  }
+}
+export const UNIT_KEYS = Object.keys(UNITS);
+// a table keyed by unit, with every alien entry repeated for each race
+export function forRaces<T>(t: Record<string, T>): Record<string, T> {
+  const out = { ...t }; for (const b of ALIEN_UNITS) if (b in t) for (const r of ALIEN_KEYS) out[raceKind(r, b)] = t[b]; return out;
+}
+
 // ---------- Sides ----------
 // Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
 // A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
-export type Side = 'us' | 'china' | 'ashen' | 'drift' | 'android';
+export type Side = 'us' | 'china' | 'ashen' | 'android' | Alien;
 export interface SideDef {
   name: string; short: string; info: string;
-  skill?: { name: string; info: string }; // what this side is good at from the start (the Drift's depends on the clan: CLANS)
+  skill?: { name: string; info: string }; // what this side is good at from the start 
   trains: Record<string, string[]>; // factory kind -> units
   start: [string, number, number][]; // units at the start: kind, px toward the middle of the map, px down
   crate: string[]; // what a vehicle crate can give
@@ -281,6 +310,12 @@ export interface SideDef {
   bldCost?: number; // what buildings cost it in supply, as a share of BLDS
   bldHp?: number; // health of the buildings it puts up, as a share of BLDS (the Command base it starts with is not affected, unless it has a shield)
   bldShield?: number; // its buildings, Command base included, carry a shield worth this share of their BLDS health (BLD_SHIELD)
+}
+function alien(race: Alien, name: string, short: string, info: string, skill: SideDef['skill']): SideDef {
+  const k = (...bases: string[]) => bases.map(b => raceKind(race, b));
+  return { name, short, info, skill, trains: { barracks: k('hound', 'trooper', 'piercer', 'binder'), garage: k('skiff', 'drifter', 'aegis', 'needle', 'strider'), airpad: k('manta') },
+    start: [[raceKind(race, 'trooper'), 230, -30], [raceKind(race, 'hound'), 230, 30], [raceKind(race, 'skiff'), 265, 0]], crate: k('skiff', 'drifter', 'aegis', 'needle'),
+    popCap: RACES[race].popCap, bldHp: 0.7, bldShield: 0.4 };
 }
 export const SIDES: Record<Side, SideDef> = {
   us: { name: 'United States', short: 'US', info: 'balanced, strong veterans',
@@ -297,14 +332,16 @@ export const SIDES: Record<Side, SideDef> = {
     trains: { barracks: ['raider', 'tube', 'rigger', 'saboteur'], garage: ['coyote', 'mole', 'rattler', 'flak', 'drumfire', 'hauler'], airpad: ['crow'] },
     start: [['raider', 230, -30], ['raider', 230, 30], ['coyote', 265, 0]], crate: ['coyote', 'rattler', 'flak', 'drumfire'],
     bldCost: 0.8, bldHp: 0.8 },
-  drift: { name: 'The Drift', short: 'Drift', info: 'aliens: few troops, shields, dogs',
-    trains: { barracks: ['hound', 'trooper', 'piercer', 'binder'], garage: ['skiff', 'drifter', 'aegis', 'needle', 'strider'], airpad: ['manta'] },
-    start: [['trooper', 230, -30], ['hound', 230, 30], ['skiff', 265, 0]], crate: ['skiff', 'drifter', 'aegis', 'needle'],
-    popCap: 50, bldHp: 0.7, bldShield: 0.4 },
   android: { name: 'The Recast', short: 'Recast', info: 'androids that come back from their pieces',
     skill: { name: 'Self-repair', info: 'Repairs itself slowly. Broken units pull back together unless you finish them off.' },
     trains: { barracks: ['picket', 'riveter', 'mender', 'cipher'], garage: ['roller', 'mule', 'anvil', 'relay', 'quiver', 'paragon'], airpad: ['kite'] },
     start: [['picket', 230, -30], ['picket', 230, 30], ['roller', 265, 0]], crate: ['roller', 'mule', 'anvil', 'quiver'] },
+  elders: alien('elders', 'The Elders', 'Elders', 'aliens: slow, tough, drain life',
+    { name: 'Life drain', info: 'Units heal by 8% of the damage they do to the health of soldiers and dogs. Vehicles, aircraft and buildings give nothing.' }),
+  shards: alien('shards', 'The Shards', 'Shards', 'aliens: strong, fast shields',
+    { name: 'Fast shields', info: 'Shields start to come back after 3 seconds and are full 5 seconds later. The other aliens need 18.5 seconds in all.' }),
+  veil: alien('veil', 'The Veil', 'Veil', 'aliens: fast, light raiders',
+    { name: 'Speed', info: 'Quick, cheap units and an army limit of 60, but thinner health and shields.' }),
 };
 // a building's full health and shield when this side puts it up
 export function bldStats(kind: string, side: Side) {
@@ -313,19 +350,8 @@ export function bldStats(kind: string, side: Side) {
 }
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
-// Alien clans: a look, a voice and one native skill each (CLAN_SKILL). Units, stats and orders are the same.
-export type Clan = 'elders' | 'shards' | 'veil';
-export const CLANS: Record<Clan, { name: string; info: string; skill: { name: string; info: string }; rgb: string; hex: string; deep: string }> = { // rgb, hex, deep: the light of their shields and guns
-  elders: { name: 'Elders', info: 'life drain: heal from the soldiers they hurt', skill: { name: 'Life drain', info: 'Units heal by 8% of the damage they do to the health of soldiers and dogs. Vehicles, aircraft and buildings give nothing.' }, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
-  shards: { name: 'Shards', info: 'fast shields: full again in 8 seconds', skill: { name: 'Fast shields', info: 'Shields start to come back after 3 seconds and are full 5 seconds later. Other clans need 18.5 seconds in all.' }, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
-  veil: { name: 'Veil', info: 'speed: every unit moves 10% faster', skill: { name: 'Speed', info: 'Every unit moves 10% faster.' }, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
-};
-// drain: share of the damage done to the health of organic units that heals the attacker. shards: like SHIELD and DOME, but sooner and faster. speed: times normal.
-export const CLAN_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) }, speed: 1.1 };
-export const CLAN_KEYS = Object.keys(CLANS) as Clan[];
-export const clanOf = (v: unknown): Clan | undefined => (CLAN_KEYS.includes(v as Clan) ? v as Clan : undefined);
-// a seat that has not picked one (an AI) gets one from the match seed, the same on every screen
-export const clansFor = (seed: number, picked: (Clan | undefined)[]) => picked.map((c, i) => c || CLAN_KEYS[(seed + i) % CLAN_KEYS.length]);
+// Elders, drain: share of the damage done to the health of organic units that heals the attacker. shards: like SHIELD and DOME, but sooner and faster.
+export const RACE_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) } };
 export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
 // what a building costs this side
 export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
@@ -403,7 +429,7 @@ export const DIG = { down: 10, up: 5 }; // ticks of moving before a Mole is unde
 export const CROWD = { men: 4 }; // squads this big take UnitDef.crowd times the damage (traps and the Hauler's blast: BOMB.crowd)
 export const BOMB = { early: 0.4, hauler: { dmg: 330, r: 150, fuse: sec(4) }, crowd: 1.3 };
 
-// ---------- Shields (the Drift) ----------
+// ---------- Shields (the alien races) ----------
 // Damage comes off the shield first and the rest carries on to health. Left alone for `delay`, it comes back at `rate` of
 // its full strength a second. Explosions (area damage) wear a shield down at `blast` strength.
 export const SHIELD = { delay: sec(6), rate: 0.08, blast: 0.5 };
@@ -563,10 +589,10 @@ const SHADES: [string, string][][] = [ // [trim, dark] per colour: base, lighter
 // colour of each player in the current match (trim and dark trim); set by setPlayerColors when a match starts
 export const PCOL: string[] = TEAM_COLORS.slice();
 export const PDARK: string[] = TEAM_DARK.slice();
-// clan of each player in the current match, for drawing (the simulation has its own: Player.clan); set when a match starts
-export const PCLAN: Clan[] = [];
-export function setPlayerClans(c: Clan[]) { PCLAN.length = 0; PCLAN.push(...c); }
-export const glowOf = (owner: number) => CLANS[PCLAN[owner] || 'veil'];
+// side of each player in the current match, for drawing; set when a match starts
+export const PSIDE: Side[] = [];
+export function setPlayerSides(c: Side[]) { PSIDE.length = 0; PSIDE.push(...c); }
+export const glowOf = (owner: number) => { const s = PSIDE[owner]; return RACES[isAlien(s) ? s : 'veil']; };
 export function setPlayerColors(colors: number[]) {
   const seen = [0, 0, 0, 0];
   PCOL.length = 0; PDARK.length = 0;
@@ -660,7 +686,7 @@ export interface PowerDef {
   delay: number; // seconds of visible warning before it lands
   dur: number; // seconds it lasts
   aimAnywhere?: boolean; // may be aimed into the dust (only the flare)
-  side?: Side; // only this side has it (left out = every side)
+  side?: Side | 'aliens'; // only this side has it, or only the three alien races (left out = every side)
   info: string;
 }
 export const POWERS: Record<PowerKind, PowerDef> = {
@@ -683,20 +709,20 @@ export const POWERS: Record<PowerKind, PowerDef> = {
   ambush: { key: 'ambush', side: 'ashen', name: 'Ambush', tier: 1, cost: 5, cd: 60, r: 240, delay: 0, dur: 25, info: 'Hides your units in the circle from enemy eyes for 25s, until they are right on top of you' },
   minefield: { key: 'minefield', side: 'ashen', name: 'Minefield', tier: 2, cost: 7, cd: 75, r: 160, delay: 0, dur: 0, info: 'Plants five hidden mines across the circle' },
   rockets: { key: 'rockets', side: 'ashen', name: 'Rocket rain', tier: 2, cost: 11, cd: 100, r: 260, delay: 2, dur: 5, info: 'Eighteen home-made rockets fall across a wide circle over 5s' },
-  // Drift: tech, shields
-  warp: { key: 'warp', side: 'drift', name: 'Warp-in', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Two Hounds warp in where you aim (needs free population)' },
-  surge: { key: 'surge', side: 'drift', name: 'Shield surge', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, info: 'Fills the shields of your units in the circle, and patches up 20% of their armour' },
-  stasis: { key: 'stasis', side: 'drift', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 6, info: 'Freezes every enemy ground unit in the circle for 6s' },
+  // the alien races: tech, shields (the same three for each race until they get their own)
+  warp: { key: 'warp', side: 'aliens', name: 'Warp-in', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Two Hounds warp in where you aim (needs free population)' },
+  surge: { key: 'surge', side: 'aliens', name: 'Shield surge', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, info: 'Fills the shields of your units in the circle, and patches up 20% of their armour' },
+  stasis: { key: 'stasis', side: 'aliens', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 6, info: 'Freezes every enemy ground unit in the circle for 6s' },
   // Recast: they come back, and they take machines over
   assemble: { key: 'assemble', side: 'android', name: 'Assembly drop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A squad of Pickets and a squad of Riveters put themselves together where you aim (needs free population)' },
   reboot: { key: 'reboot', side: 'android', name: 'Mass rebuild', tier: 2, cost: 9, cd: 90, r: 220, delay: 0, dur: 0, info: 'Your broken units in the circle stand up at once, and the others repair 15%' },
   takeover: { key: 'takeover', side: 'android', name: 'Mass override', tier: 3, cost: 16, cd: 120, r: 160, delay: 2, dur: 0, info: 'Takes over up to three enemy vehicles in the circle for 8s, but never a super unit' },
 };
 // which powers a side has: the shared seven plus its own three
-export const powersFor = (side: Side) => (Object.keys(POWERS) as PowerKind[]).filter(k => !POWERS[k].side || POWERS[k].side === side);
+export const powersFor = (side: Side) => (Object.keys(POWERS) as PowerKind[]).filter(k => !POWERS[k].side || POWERS[k].side === side || (POWERS[k].side === 'aliens' && isAlien(side)));
 // numbers for the side powers
 export const SIDE_POWER = {
-  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'], assemble: ['picket', 'riveter'] } as Record<string, string[]>,
+  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'], assemble: ['picket', 'riveter'] } as Record<string, string[]>, // an alien race calls its own kind
   empStun: 6, stasisStun: 6, // seconds
   cruiseDmg: 520,
   carpetLen: 760, carpetBombs: 9, carpetDmg: 100,
