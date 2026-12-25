@@ -62,6 +62,7 @@ function open(d: Dd) {
   close();
   fill(d);
   openDd = d; d.root.classList.add('open');
+  d.list.scrollIntoView({ block: 'nearest' }); // bring the whole list into the panel's view (it opens in the flow, below the button)
   const i = d.spec.opts().findIndex(o => o[0] === d.spec.get());
   highlight(d, Math.max(0, i));
 }
