@@ -8,13 +8,14 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
 import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddConfirm, ddBack, close as closeDropdown } from './dropdown';
 import { playMusic } from './assets';
 import { Guide } from './guide';
+import { PowersUi, myLoadout, isUsual } from './powers-ui';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
@@ -58,7 +59,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -114,6 +115,7 @@ input.menuBack = () => {
   if (closeSheet(true)) return;
   if ($('#brief').classList.contains('show')) { openTraining(); return; }
   if ($('#training').classList.contains('show')) { closeTraining(); return; }
+  if ($('#powers').classList.contains('show')) { closePowers(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -131,6 +133,7 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
     g.view = { w: window.innerWidth, h: window.innerHeight };
     g.cam.zoom = g.defaultZoom(); g.clampCam();
     radialKey = null; acc = 0;
+    if (g.world.tick === 0) g.issue({ t: 'loadout', kinds: g.setup.loadout || myLoadout(g.pl.side) }); // the powers picked before the match
     resize();
     show(null);
     playMusic('main');
@@ -195,7 +198,7 @@ let soloSide = recall('brinkline.side', 'us', SIDE_KEYS) as Side;
 let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
 const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
 const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info] as [string, string, string]);
-registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); }, opts: SIDE_OPTS });
+registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); powerLabels(); }, opts: SIDE_OPTS });
 registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); },
   opts: () => [['random', 'Random', 'a surprise each match'], ...SIDE_OPTS()] });
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
@@ -230,6 +233,24 @@ $('#b-go').addEventListener('click', () => {
 });
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
+// choose the powers to bring: from the Commander panel, the online screen or the lobby (there the seat decides the side)
+let powersFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
+const powersUi = new PowersUi(() => powerLabels());
+function powerLabels() { document.querySelectorAll<HTMLElement>('.pwopen').forEach(b => { b.textContent = `${isUsual(soloSide) ? 'Usual six' : 'Your own'}: ${myLoadout(soloSide).map(k => powerOf(soloSide, k).name).join(', ')}`; }); }
+function openPowers(btn: HTMLElement) {
+  powersFrom = { screen: '#' + openOverlay()!.id, sheet: !!btn.closest('.sh.show'), btn };
+  powersUi.open(btn.dataset.powers === 'lobby' ? online.lobbySide() : soloSide);
+  show('#powers');
+  menuIdx = Math.max(0, menuButtons().findIndex(b => b.classList.contains('pwr'))); focusMenu();
+}
+function closePowers() {
+  show(powersFrom.screen);
+  if (powersFrom.sheet) openSheet('commander');
+  const i = menuButtons().indexOf(powersFrom.btn!); if (i >= 0) { menuIdx = i; focusMenu(); }
+}
+document.querySelectorAll<HTMLElement>('[data-powers]').forEach(b => b.addEventListener('click', () => openPowers(b)));
+$('#b-pw-done').addEventListener('click', closePowers);
+powerLabels();
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 
@@ -312,7 +333,7 @@ const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#s
 function updateCards() {
   document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
   const sum: Record<string, [string, string]> = {
-    commander: [[ddText('side'), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'your side; colour and team are picked in the room' : 'side and colour'],
+    commander: [[ddText('side'), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
     opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
     battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
     rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed`],
@@ -381,9 +402,9 @@ function hud() {
   setText($('#r-sup'), `${fmt(pl.supply)}`); setText($('#r-sup-i'), `+${r.s.toFixed(1)}/s${r.underdog ? ' ▲' : ''}${r.upkeep ? ' ▼' : ''}`);
   setText($('#r-pow'), `${fmt(pl.power)}`);
   setText($('#r-pop'), `${Math.ceil(pl.pop - 0.01)}/${pl.popCap}`);
-  const readyN = powersFor(g.pl.side).filter(k => g.powerReady(k)).length;
+  const readyN = g.pl.loadout.filter(k => g.powerReady(k)).length;
   setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
-  $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...powersFor(g.pl.side).map(k => POWERS[k].cost))}★`;
+  $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...g.pl.loadout.map(k => g.power(k).cost))}★`;
   const nt = TIERS[pl.tier + 1];
   const total = g.world.map.towers.length;
   setText($('#r-tier'), `${pl.tier}`);
@@ -432,7 +453,7 @@ function hud() {
 
   // target mode banner
   $('#target').classList.toggle('show', !!g.targetMode);
-  const turn = g.targetMode?.power === 'airstrike' || g.targetMode?.power === 'carpet';
+  const turn = g.aimTurns();
   $('#target').classList.toggle('turn', turn);
   if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
 

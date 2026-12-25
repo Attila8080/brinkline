@@ -96,7 +96,7 @@ const nice = (name: string) => name.replace(/ \(.*/, '');
 export function entries(side: Side): Entry[] {
   const us = unitsOf(side).map(k => UNITS[k]);
   const field = [...new Set(us.map(u => u.field).filter(Boolean))] as string[];
-  const bs = Object.values(BLDS).filter(b => b.key !== 'bunker' && b.key !== 'trench' || field.includes(b.key));
+  const bs = Object.values(BLDS).filter(b => b.key !== 'bonewall' && (b.key !== 'bunker' && b.key !== 'trench' || field.includes(b.key)));
   return [...us.map(u => ({ key: u.key, name: nice(u.name), kind: u.cls as Kind, unit: u })), ...bs.map(b => ({ key: b.key, name: b.name, kind: 'bld' as Kind, bld: b }))];
 }
 

@@ -6,10 +6,10 @@ import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, POWERS, POWER_KEYS, PowerKind, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, powersFor, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
+import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
-import { preloadSfx, thump } from './sfx';
+import { preloadSfx, thump, powerSfx } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
@@ -106,6 +106,7 @@ export { Session };
 
 // Who plays: names, which seats are AI, teams, and which seat is this browser.
 export interface Setup {
+  loadout?: PowerKind[]; // the powers I bring, where the match decides it (a mission); otherwise my own choice
   players: { name: string; ai?: AiLevel; human?: boolean }[];
   teams: number[];
   me: number;
@@ -177,7 +178,7 @@ export class Game {
   cycleSet: number[] = []; cycleIdx = -1;
   radial: Radial | null = null;
   targetMode: null | { label: string; run: (x: number, y: number) => void; power?: PowerKind; bunker?: number } = null; // bunker: the APC that will build it
-  aimDir = 0; // airstrike line direction (index into DIR8, world space)
+  aimDir = 0; // direction of a power that falls in a line or a row (index into DIR8, world space)
   mode: InputMode = 'touch';
   fx: Fx[] = [];
   toasts: { text: string; t: number }[] = [];
@@ -325,12 +326,12 @@ export class Game {
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
         case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? (e.cls === 'gen' ? `Mast generator Level ${e.prev} ready` : `Mast laser Level ${e.prev} ready`) : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(e.kind === 'camo' ? `${SNIPER.camo.name} done: snipers that keep still are hidden` : `${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
-        case 'sold': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break;
+        case 'sold': if (e.owner === this.me && !e.prev) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break; // (prev: a power's turret or wall whose time is up)
         case 'crate': {
-          const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 || RULES.crateValue}`;
+          const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 ?? RULES.crateValue}`;
           const color = e.kind === 'power' ? '#ff6b5a' : e.kind === 'vehicle' ? '#7fc4ff' : '#ffe066';
           this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 36, max: 36, color, text });
-          if (e.owner === this.me) { sfx('crate'); if (e.kind === 'vehicle') this.toast(`Vehicle crate: a ${UNITS[e.cls!].name} joins you`); else if (e.kind === 'power') this.toast(`Power crate: +${e.x2} power`); }
+          if (e.owner === this.me) { sfx('crate'); if (e.kind === 'vehicle') this.toast(`Vehicle crate: a ${UNITS[e.cls!].name} joins you`); else if (e.kind === 'power') this.toast(`Power crate: +${e.x2} power`); else if (e.kind === 'scrap') this.toast(e.x2 ? `Scrap harvest: +${e.x2} supply` : 'No wrecks in that circle'); }
           break;
         }
         case 'load': if (e.owner === this.me) sfx('ui_command', 0.6); break;
@@ -357,13 +358,20 @@ export class Game {
           else if (this.world.isAlly(this.me, e.owner)) this.toast('Breach timed out: it needs two capture teams again');
           break;
         case 'power': {
-          const d = POWERS[e.kind as PowerKind];
-          if (e.owner === this.me) { sfx('power_' + e.kind); this.toast(`${d.name} called in`); }
+          const d = powerOf(this.world.players[e.owner].side, e.kind as PowerKind), ear = this.earOf(e.x, e.y);
+          if (e.owner !== this.me && ear > 0 && (d.hostile || this.seesPoint(e.x, e.y))) powerSfx(e.kind!, !!d.hostile, 0.6 * ear, this.panOf(e.x, e.y));
+          if (e.owner === this.me) { powerSfx(e.kind!, !!d.hostile); this.toast(`${d.name} called in`); }
           else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
-          else if (['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis', 'takeover'].includes(e.kind!)) {
+          else if (d.hostile) {
             // everyone sees the warning; shout if it is coming down on my stuff
-            if (this.ownNear(e.x, e.y, d.r + (e.kind === 'airstrike' ? 220 : e.kind === 'carpet' ? 380 : 40))) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+            if (this.ownNear(e.x, e.y, (d.line ? d.line.len / 2 : d.r) + 40)) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }
+          break;
+        }
+        case 'strike': { // something landed: a flash of its colour over the circle
+          if (!e.kind || !this.onScreen(e.x, e.y) || !this.seesPoint(e.x, e.y)) break;
+          const c = STRIKE_COL[e.kind]; if (c) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.x2 || 40, y2: 0, life: 22, max: 22, color: c });
+          if (e.kind === 'emp' || e.kind === 'stasis') sfx('drift_jam', 0.7 * this.earOf(e.x, e.y)); else if (e.kind === 'quake') { sfx('boom', this.earOf(e.x, e.y), 0, 0.55); thump(1); }
           break;
         }
         case 'trap':
@@ -513,7 +521,7 @@ export class Game {
     if (this.targetMode && (ac.a === 'pick' || ac.a === 'command' || ac.a === 'tap')) {
       const tm = this.targetMode; this.targetMode = null; tm.run(ac.x, ac.y); this.onChange(); return;
     }
-    if ((this.targetMode?.power === 'airstrike' || this.targetMode?.power === 'carpet') && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
+    if (this.aimTurns() && (ac.a === 'selectAll' || ac.a === 'selectScreen')) ac = { a: 'turnAim', d: ac.a === 'selectAll' ? -1 : 1 };
     switch (ac.a) {
       case 'turnAim': this.aimDir = (this.aimDir + ac.d + 8) % 8; break;
       case 'tap': {
@@ -810,9 +818,11 @@ export class Game {
   whose(o: number) { return this.world.isAlly(this.me, o) ? `${this.nameOf(o)}'s` : this.world.players.length > 2 ? `${this.nameOf(o)}'s` : 'Enemy'; }
 
   // ----- commander powers -----
-  powerReady(k: PowerKind) { const d = POWERS[k], pl = this.pl; return pl.alive && (pl.tier >= d.tier || !!this.missionPowers) && pl.cp >= d.cost && (pl.pready[k] || 0) <= this.world.tick; }
+  power(k: PowerKind) { return powerOf(this.pl.side, k); } // my side's version of it
+  aimTurns() { const k = this.targetMode?.power; return !!k && !!(this.power(k).line || this.power(k).turns); }
+  powerReady(k: PowerKind) { const d = this.power(k), pl = this.pl; return pl.alive && (pl.tier >= d.tier || !!this.missionPowers) && pl.cp >= d.cost && (pl.pready[k] || 0) <= this.world.tick; }
   powerReason(k: PowerKind) {
-    const d = POWERS[k], pl = this.pl;
+    const d = this.power(k), pl = this.pl;
     if (pl.tier < d.tier && !this.missionPowers) return `Needs Tier ${d.tier}: tech up at your Command base`;
     const wait = (pl.pready[k] || 0) - this.world.tick;
     if (wait > 0) return `Cooling down: ${Math.ceil(wait / TICK_HZ)}s`;
@@ -821,13 +831,14 @@ export class Game {
   }
   powersRadial(): Radial {
     const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [] };
-    for (const k of this.missionPowers || powersFor(this.pl.side)) {
-      const d = POWERS[k];
+    for (const k of this.pl.loadout) {
+      const d = this.power(k);
       r.items.push({ label: d.name, sub: `${d.cost}★`, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
         badge: () => this.pl.tier < d.tier && !this.missionPowers ? `🔒 T${d.tier}` : '',
         progress: () => { const w = (this.pl.pready[k] || 0) - this.world.tick; return w > 0 ? 1 - w / (d.cd * TICK_HZ) : -1; },
         run: () => {
           this.radial = null;
+          if (!d.r) { this.castPower(k, Math.max(0, Math.min(this.world.map.w, this.cam.x)), Math.max(0, Math.min(this.world.map.h, this.cam.y))); return; } // nothing to aim
           this.aimDir = this.screenRightDir();
           this.targetMode = { label: d.name, power: k, run: (x, y) => this.castPower(k, x, y) };
         } });
@@ -838,9 +849,9 @@ export class Game {
   screenRightDir() { const a = this.s2w(0, 0), b = this.s2w(100, 0); const ang = Math.atan2(b.y - a.y, b.x - a.x); return ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8; }
   castPower(k: PowerKind, x: number, y: number) {
     if (!this.powerReady(k)) { this.toast(this.powerReason(k) || 'Not ready'); sfx('ui_error'); return; }
-    if (!this.world.canAim(this.me, k, x, y)) { this.toast('You can only aim where your side has seen. A Recon flare lights up the dust.'); sfx('ui_error'); this.targetMode = { label: POWERS[k].name, power: k, run: (a, b) => this.castPower(k, a, b) }; return; }
+    if (!this.world.canAim(this.me, k, x, y)) { this.toast('You can only aim where your side has seen. A Recon flare lights up the dust.'); sfx('ui_error'); this.targetMode = { label: this.power(k).name, power: k, run: (a, b) => this.castPower(k, a, b) }; return; }
     this.issue({ t: 'power', kind: k, x, y, dir: this.aimDir });
-    this.fx.push({ t: 'ring', x, y, x2: Math.min(80, POWERS[k].r), y2: 0, life: 18, max: 18, color: '#ffe066' });
+    this.fx.push({ t: 'ring', x, y, x2: Math.min(80, this.power(k).r), y2: 0, life: 18, max: 18, color: '#ffe066' });
   }
   // can I see this point right now? (knocked out or match over: everything)
   seesPoint(x: number, y: number) { return !this.pl.alive || this.world.winner >= 0 || this.world.visibleTo(this.me, x, y); }
@@ -1180,6 +1191,7 @@ function fieldPerks(k: string) {
   return `${F.seats} infantry inside keep shooting with ${pct(F.sightMul)} sight, ${F.armourMul === F.hpMul ? `${pct(F.armourMul)} armour and HP` : `${pct(F.armourMul)} armour, ${pct(F.hpMul)} HP`}. Max ${F.max}${F.perPlayer ? ' each' : ' on the map'}`;
 }
 // how a unit's rounds land: light = a crack, heavy = a crack and a thump, lob = the same after a slow flight
+const STRIKE_COL: Record<string, string> = { emp: '#8fd0ff', stasis: '#5ff0dc', howl: '#b07cff', quake: '#c79a5a', blackout: '#967cff', drop: '#ffe066' };
 const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = forRaces({ tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob', drifter: 'light', needle: 'heavy', strider: 'heavy', riveter: 'light', anvil: 'light', quiver: 'lob', paragon: 'heavy' });
 const ROLE: Record<string, (d: UnitDef) => string> = {
   runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles',

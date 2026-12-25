@@ -265,6 +265,8 @@ export const BLDS: Record<string, BldDef> = {
   bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 28, tier: 1 },
   // dug in the field by Sappers (TRENCH below)
   trench: { key: 'trench', name: 'Trench', short: 'TRN', hp: 450, s: 60, p: 0, time: 10, radius: 28, tier: 1 },
+  // one piece of the Elders' Bone wall (a commander power): it only stands in the way
+  bonewall: { key: 'bonewall', name: 'Bone wall', short: 'WAL', hp: 350, s: 0, p: 0, time: 0, radius: 27, tier: 1 },
 };
 
 // ---------- the alien races ----------
@@ -272,9 +274,9 @@ export type Alien = 'elders' | 'shards' | 'veil';
 // What each race makes of the shared alien numbers (hp, shield, speed, price: times the entry in UNITS), its army limit, and the
 // light of its shields and guns (rgb, hex, deep). A race may also replace single numbers of one unit (own).
 export const RACES: Record<Alien, { hp: number; shield: number; speed: number; price: number; popCap: number; own?: Record<string, Partial<UnitDef>>; rgb: string; hex: string; deep: string }> = {
-  elders: { hp: 1.24, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
+  elders: { hp: 1.28, shield: 0.85, speed: 0.9, price: 1.1, popCap: 45, rgb: '205,140,255', hex: '#cd8cff', deep: '#8a3fd6' },
   shards: { hp: 0.79, shield: 1.4, speed: 1, price: 1, popCap: 50, rgb: '190,225,255', hex: '#bee1ff', deep: '#5f94d0' },
-  veil: { hp: 0.92, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
+  veil: { hp: 0.9, shield: 0.85, speed: 1.1, price: 0.9, popCap: 60, rgb: '95,240,220', hex: '#5ff0dc', deep: '#1fa898' },
 };
 export const ALIEN_KEYS = Object.keys(RACES) as Alien[];
 export const isAlien = (s: unknown): s is Alien => ALIEN_KEYS.includes(s as Alien);
@@ -296,7 +298,7 @@ export function forRaces<T>(t: Record<string, T>): Record<string, T> {
 }
 
 // ---------- Sides ----------
-// Who a player fights as. Buildings, masts, crates, tech and commander powers are the same for everyone; the units are not.
+// Who a player fights as. Buildings, masts, crates and tech are the same for everyone; the units and the commander powers (POWER_SETS) are not.
 // A factory trains the units of the side that holds it, so a captured one works for its new owner's side.
 export type Side = 'us' | 'china' | 'ashen' | 'android' | Alien;
 export interface SideDef {
@@ -677,69 +679,165 @@ export const CP = {
   max: 30, // bank cap
   start: 0,
 };
-export type PowerKind = 'flare' | 'repair' | 'drop' | 'airstrike' | 'screen' | 'barrage' | 'promote'
-  // each side's own three (MC, 24 Dec: "need more leadership powers")
-  | 'paradrop' | 'emp' | 'cruise' | 'wave' | 'rally' | 'carpet' | 'ambush' | 'minefield' | 'rockets' | 'warp' | 'surge' | 'stasis' | 'assemble' | 'reboot' | 'takeover';
+export type PowerKind = 'flare' | 'drop' | 'airstrike' | 'repair' | 'sentry' | 'spy' | 'paradrop' | 'screen' | 'airlift' | 'emp' | 'barrage' | 'promote' | 'aircover' | 'tankdrop' | 'gunship' | 'cruise'
+  | 'rally' | 'trench' | 'wave' | 'carpet' // China
+  | 'ambush' | 'minefield' | 'mask' | 'rockets' | 'bounty' | 'wrecks' // Ashen
+  | 'reboot' | 'scrap' | 'assemble' | 'takeover' | 'overclock' // Recast
+  | 'blood' | 'wall' | 'howl' | 'quake' | 'warp' // Elders (Warp-in: every alien race)
+  | 'surge' | 'overcharge' | 'dome' | 'stasis' | 'mirror' // Shards
+  | 'fade' | 'blackout' | 'storm' | 'pounce' | 'mirage'; // Veil
 export interface PowerDef {
   key: PowerKind; name: string; tier: number; cost: number; cd: number; // cost in ★, cooldown in seconds
-  r: number; // radius of the area (airstrike: half-width of the strip)
+  r: number; // radius of the area (line powers: half-width of the strip; 0: not aimed at all)
   delay: number; // seconds of visible warning before it lands
   dur: number; // seconds it lasts
-  aimAnywhere?: boolean; // may be aimed into the dust (only the flare)
-  side?: Side | 'aliens'; // only this side has it, or only the three alien races (left out = every side)
+  aimAnywhere?: boolean; // may be aimed into the dust
+  line?: { len: number; bombs: number }; // falls along a line the player can turn
+  turns?: boolean; // a row put down across the direction the player picks
+  hostile?: boolean; // lands on the enemy after a warning everybody sees
+  dmg?: number; // damage of one bomb, shell, rocket or shot
+  shells?: number; shellR?: number; // how many fall over the area, and how wide each one is
+  vsVeh?: number; // damage to vehicles, as a share
+  vsBld?: number; // damage to buildings, as a share
+  units?: string[]; // reinforcements (an alien race calls its own kind)
+  share?: number; // health given back, of full health
+  only?: 'inf' | 'unit'; // healing: only soldiers, only units (no buildings)
+  max?: number; // how many units it takes at most
+  value?: number; // supply in a drop
+  rigged?: boolean; // the drop blows up under an enemy
   info: string;
 }
+// Every power there is, with the numbers of the first side that has it. A side can have its own version: see POWER_SETS.
+// What a power should be worth: about 12 to 15 supply of extra army per star (npm run balance-powers).
 export const POWERS: Record<PowerKind, PowerDef> = {
+  // United States: the balanced side calls in help from above
   flare: { key: 'flare', name: 'Recon flare', tier: 1, cost: 3, cd: 45, r: 420, delay: 0, dur: 20, aimAnywhere: true, info: 'Lights up a wide circle through the dust for 20s' },
-  repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 90, r: 200, delay: 0, dur: 6, info: 'Repairs your units and buildings in the circle by 25% over 6s' },
-  drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 7, cd: 60, r: 40, delay: 2, dur: 0, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
-  airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, info: 'Two jets bomb a line after a 3s warning everyone can see' },
-  screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 8, cd: 75, r: 220, delay: 0, dur: 15, info: 'Thick dust hides your units in the circle from enemy eyes for 15s' },
-  promote: { key: 'promote', name: 'Promote', tier: 2, cost: 8, cd: 90, r: 200, delay: 0, dur: 0, info: 'The three units nearest the middle go up one rank (up to General)' },
-  barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, info: 'Twelve shells fall across a wide circle over 6s' },
-  // US: the balanced side calls in help from above
-  paradrop: { key: 'paradrop', side: 'us', name: 'Paradrop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A Rifle squad and a Rocket squad parachute in where you aim (needs free population)' },
-  emp: { key: 'emp', side: 'us', name: 'EMP strike', tier: 2, cost: 10, cd: 90, r: 200, delay: 2, dur: 0, info: 'Enemy vehicles and aircraft in the circle shut down for 6s' },
-  cruise: { key: 'cruise', side: 'us', name: 'Cruise missile', tier: 3, cost: 18, cd: 150, r: 140, delay: 5, dur: 0, info: 'One huge blast after a 5s warning: 520 damage, wrecks buildings too' },
+  drop: { key: 'drop', name: 'Supply drop', tier: 1, cost: 7, cd: 60, r: 40, delay: 2, dur: 0, value: 200, info: 'A pallet worth 200 supply lands where you aim. Anyone can grab it' },
+  airstrike: { key: 'airstrike', name: 'Airstrike', tier: 2, cost: 10, cd: 90, r: 60, delay: 3, dur: 0, hostile: true, line: { len: 420, bombs: 5 }, dmg: 120, info: 'Two jets bomb a line after a 3s warning everyone can see' },
+  repair: { key: 'repair', name: 'Field repair', tier: 1, cost: 6, cd: 90, r: 200, delay: 0, dur: 6, share: 0.25, info: 'Repairs your units and buildings in the circle by 25% over 6s' },
+  sentry: { key: 'sentry', name: 'Sentry drop', tier: 2, cost: 9, cd: 90, r: 40, delay: 2, dur: 0, info: 'A Level 2 gun turret lands where you aim and stands for 60s' },
+  spy: { key: 'spy', name: 'Spy drone', tier: 1, cost: 5, cd: 60, r: 260, delay: 0, dur: 45, aimAnywhere: true, info: 'A drone circles for 45s and shows everything under it, hidden units and mines too' },
+  paradrop: { key: 'paradrop', name: 'Paradrop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, units: ['rifle', 'rocket'], info: 'A Rifle squad and a Rocket squad parachute in where you aim (needs free population)' },
+  screen: { key: 'screen', name: 'Dust screen', tier: 2, cost: 10, cd: 75, r: 190, delay: 0, dur: 10, info: 'Thick dust hides your units in the circle from enemy eyes for 10s' },
+  airlift: { key: 'airlift', name: 'Airlift', tier: 2, cost: 8, cd: 90, r: 160, delay: 2, dur: 0, max: 3, info: 'Flies the three units nearest the middle back to your Command base' },
+  emp: { key: 'emp', name: 'EMP strike', tier: 2, cost: 10, cd: 90, r: 200, delay: 2, dur: 0, hostile: true, info: 'Enemy vehicles and aircraft in the circle shut down for 8s' },
+  barrage: { key: 'barrage', name: 'Barrage', tier: 3, cost: 16, cd: 120, r: 220, delay: 3, dur: 6, hostile: true, shells: 12, shellR: 55, dmg: 90, info: 'Twelve shells fall across a wide circle over 6s' },
+  promote: { key: 'promote', name: 'Promote', tier: 2, cost: 10, cd: 90, r: 200, delay: 0, dur: 0, max: 3, info: 'The three units nearest the middle go up one rank (up to General)' },
+  aircover: { key: 'aircover', name: 'Air cover', tier: 2, cost: 8, cd: 90, r: 280, delay: 1, dur: 12, dmg: 30, info: 'Two fighters circle for 12s and shoot down enemy aircraft' },
+  tankdrop: { key: 'tankdrop', name: 'Tank drop', tier: 3, cost: 16, cd: 150, r: 60, delay: 3, dur: 0, units: ['tank'], info: 'A Tank lands where you aim (needs free population)' },
+  gunship: { key: 'gunship', name: 'Gunship run', tier: 3, cost: 18, cd: 150, r: 220, delay: 3, dur: 10, hostile: true, shellR: 30, dmg: 11, info: 'A heavy aircraft circles for 10s and fires at every enemy unit on the ground it can see' },
+  cruise: { key: 'cruise', name: 'Cruise missile', tier: 3, cost: 18, cd: 150, r: 140, delay: 5, dur: 0, hostile: true, dmg: 170, vsBld: 3, info: 'One huge blast after a 5s warning. Wrecks buildings too' },
   // China: numbers
-  wave: { key: 'wave', side: 'china', name: 'Human wave', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Three Runner squads join the fight where you aim (needs free population)' },
-  rally: { key: 'rally', side: 'china', name: 'Rally cry', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 12, info: 'Your units in the circle move 25% faster and hit 20% harder for 12s' },
-  carpet: { key: 'carpet', side: 'china', name: 'Carpet bombing', tier: 3, cost: 16, cd: 120, r: 70, delay: 3, dur: 0, info: 'Bombers lay nine bombs along a long line after a 3s warning' },
-  // Ashen: subterfuge and explosives, cheaper
-  ambush: { key: 'ambush', side: 'ashen', name: 'Ambush', tier: 1, cost: 5, cd: 60, r: 240, delay: 0, dur: 25, info: 'Hides your units in the circle from enemy eyes for 25s, until they are right on top of you' },
-  minefield: { key: 'minefield', side: 'ashen', name: 'Minefield', tier: 2, cost: 7, cd: 75, r: 160, delay: 0, dur: 0, info: 'Plants five hidden mines across the circle' },
-  rockets: { key: 'rockets', side: 'ashen', name: 'Rocket rain', tier: 2, cost: 11, cd: 100, r: 260, delay: 2, dur: 5, info: 'Eighteen home-made rockets fall across a wide circle over 5s' },
-  // the alien races: tech, shields (the same three for each race until they get their own)
-  warp: { key: 'warp', side: 'aliens', name: 'Warp-in', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, info: 'Two Hounds warp in where you aim (needs free population)' },
-  surge: { key: 'surge', side: 'aliens', name: 'Shield surge', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, info: 'Fills the shields of your units in the circle, and patches up 20% of their armour' },
-  stasis: { key: 'stasis', side: 'aliens', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 6, info: 'Freezes every enemy ground unit in the circle for 6s' },
-  // Recast: they come back, and they take machines over
-  assemble: { key: 'assemble', side: 'android', name: 'Assembly drop', tier: 2, cost: 12, cd: 120, r: 60, delay: 3, dur: 0, info: 'A squad of Pickets and a squad of Riveters put themselves together where you aim (needs free population)' },
-  reboot: { key: 'reboot', side: 'android', name: 'Mass rebuild', tier: 2, cost: 9, cd: 90, r: 220, delay: 0, dur: 0, info: 'Your broken units in the circle stand up at once, and the others repair 15%' },
-  takeover: { key: 'takeover', side: 'android', name: 'Mass override', tier: 3, cost: 16, cd: 120, r: 160, delay: 2, dur: 0, info: 'Takes over up to three enemy vehicles in the circle for 8s, but never a super unit' },
+  rally: { key: 'rally', name: 'Rally cry', tier: 2, cost: 8, cd: 75, r: 240, delay: 0, dur: 12, info: 'Your units in the circle move 25% faster and hit 20% harder for 12s' },
+  trench: { key: 'trench', name: 'Trench line', tier: 2, cost: 8, cd: 90, r: 90, delay: 1, dur: 0, turns: true, info: 'Two finished trenches appear side by side where you aim' },
+  wave: { key: 'wave', name: 'Human wave', tier: 2, cost: 12, cd: 120, r: 60, delay: 2, dur: 0, units: ['runner', 'runner', 'runner'], info: 'Three Runner squads join the fight where you aim (needs free population)' },
+  carpet: { key: 'carpet', name: 'Carpet bombing', tier: 3, cost: 16, cd: 120, r: 70, delay: 3, dur: 0, hostile: true, line: { len: 760, bombs: 9 }, dmg: 100, info: 'Bombers lay nine bombs along a long line after a 3s warning' },
+  // Ashen: hide, trap, blow up, get paid
+  ambush: { key: 'ambush', name: 'Ambush', tier: 1, cost: 5, cd: 60, r: 240, delay: 0, dur: 25, info: 'Hides your units in the circle from enemy eyes for 25s, until they are right on top of the enemy' },
+  minefield: { key: 'minefield', name: 'Minefield', tier: 2, cost: 7, cd: 75, r: 160, delay: 0, dur: 0, info: 'Plants five hidden mines across the circle. They take 4s to arm' },
+  mask: { key: 'mask', name: 'False colours', tier: 2, cost: 7, cd: 90, r: 180, delay: 0, dur: 15, info: 'Your units in the circle look like the enemy\'s own for 15s, or until they fire' },
+  rockets: { key: 'rockets', name: 'Rocket rain', tier: 2, cost: 9, cd: 100, r: 260, delay: 2, dur: 5, hostile: true, shells: 18, shellR: 45, dmg: 55, info: 'Eighteen home-made rockets fall across a wide circle over 5s' },
+  bounty: { key: 'bounty', name: 'Bounty', tier: 2, cost: 6, cd: 120, r: 0, delay: 0, dur: 30, aimAnywhere: true, info: 'For 30s, every enemy you destroy pays you 30% of its price' },
+  wrecks: { key: 'wrecks', name: 'Rigged wrecks', tier: 3, cost: 12, cd: 120, r: 260, delay: 2, dur: 0, hostile: true, shellR: 80, dmg: 70, max: 5, info: 'Up to five wrecks in the circle explode after a 2s warning' },
+  // Recast: they come back, strip the field, and take machines over
+  reboot: { key: 'reboot', name: 'Mass rebuild', tier: 2, cost: 7, cd: 90, r: 220, delay: 0, dur: 0, share: 0.25, info: 'Your broken units in the circle stand up at once, and the others repair 25%' },
+  scrap: { key: 'scrap', name: 'Scrap harvest', tier: 1, cost: 5, cd: 90, r: 260, delay: 0, dur: 0, share: 0.25, info: 'Every wreck in the circle turns into supply for you: a quarter of its price' },
+  assemble: { key: 'assemble', name: 'Assembly drop', tier: 2, cost: 14, cd: 120, r: 60, delay: 3, dur: 0, units: ['picket', 'riveter'], info: 'A squad of Pickets and a squad of Riveters put themselves together where you aim (needs free population)' },
+  takeover: { key: 'takeover', name: 'Mass override', tier: 3, cost: 20, cd: 120, r: 160, delay: 2, dur: 0, hostile: true, max: 1, info: 'Takes over the biggest enemy vehicle in the circle for 8s, but never a super unit' },
+  overclock: { key: 'overclock', name: 'Overclock', tier: 2, cost: 10, cd: 90, r: 220, delay: 0, dur: 10, info: 'Your units in the circle fire 30% faster for 10s, then lose 10% health' },
+  // Elders: slow, heavy, and they feed on the living
+  blood: { key: 'blood', name: 'Blood call', tier: 2, cost: 6, cd: 90, r: 240, delay: 0, dur: 12, info: 'Life drain is six times stronger for your units in the circle for 12s' },
+  wall: { key: 'wall', name: 'Bone wall', tier: 2, cost: 5, cd: 75, r: 150, delay: 1, dur: 0, turns: true, info: 'A wall of bone stops enemies on the ground for 20s, or until they shoot it down. Your own units walk through' },
+  howl: { key: 'howl', name: 'Howl', tier: 2, cost: 9, cd: 90, r: 220, delay: 0, dur: 0, info: 'Enemy units in the circle do 25% less damage for 6s' },
+  quake: { key: 'quake', name: 'Quake', tier: 3, cost: 10, cd: 120, r: 220, delay: 2, dur: 0, hostile: true, dmg: 250, info: 'Enemy ground units in the circle move at half speed for 8s, and buildings crack' },
+  warp: { key: 'warp', name: 'Warp-in', tier: 2, cost: 13, cd: 120, r: 60, delay: 2, dur: 0, units: ['trooper', 'piercer'], info: 'A Shield trooper squad and a Piercer squad arrive where you aim (needs free population)' },
+  // Shards: a wall of light that keeps coming back
+  surge: { key: 'surge', name: 'Shield surge', tier: 1, cost: 8, cd: 75, r: 240, delay: 0, dur: 0, share: 0.2, info: 'Fills the shields of your units in the circle and repairs 20% health' },
+  overcharge: { key: 'overcharge', name: 'Overcharge', tier: 2, cost: 10, cd: 90, r: 200, delay: 0, dur: 15, info: 'Shields in the circle go up to one and a half times full for 15s' },
+  dome: { key: 'dome', name: 'Glass dome', tier: 2, cost: 10, cd: 120, r: 180, delay: 0, dur: 12, info: 'A dome covers your units in the circle for 12s and soaks up 400 damage from outside' },
+  stasis: { key: 'stasis', name: 'Stasis field', tier: 3, cost: 14, cd: 120, r: 200, delay: 1, dur: 3, hostile: true, info: 'Freezes every enemy ground unit in the circle for 3s' },
+  mirror: { key: 'mirror', name: 'Mirror skin', tier: 3, cost: 12, cd: 120, r: 200, delay: 0, dur: 8, info: 'Your units in the circle send back 40% of the damage they take for 8s' },
+  // Veil: raiders you see too late
+  fade: { key: 'fade', name: 'Fade', tier: 1, cost: 5, cd: 75, r: 220, delay: 0, dur: 10, info: 'Your units in the circle vanish for 10s, even while they move, unless an enemy is right next to them' },
+  blackout: { key: 'blackout', name: 'Blackout', tier: 2, cost: 8, cd: 90, r: 220, delay: 0, dur: 20, info: 'Enemy masts in the circle give no power and fire no laser for 20s' },
+  storm: { key: 'storm', name: 'Dust storm', tier: 2, cost: 10, cd: 100, r: 300, delay: 0, dur: 10, info: 'Enemies in the circle see and shoot half as far for 10s' },
+  pounce: { key: 'pounce', name: 'Pounce', tier: 2, cost: 5, cd: 75, r: 240, delay: 0, dur: 8, info: 'Your units in the circle move 40% faster for 8s' },
+  mirage: { key: 'mirage', name: 'Mirage', tier: 3, cost: 10, cd: 120, r: 180, delay: 0, dur: 0, max: 3, info: 'Makes false copies of your three nearest units for 15s. They draw fire but do no harm' },
 };
-// which powers a side has: the shared seven plus its own three
-export const powersFor = (side: Side) => (Object.keys(POWERS) as PowerKind[]).filter(k => !POWERS[k].side || POWERS[k].side === side || (POWERS[k].side === 'aliens' && isAlien(side)));
-// numbers for the side powers
+// The powers of each side in the order they open up (three from the start), with the numbers and words that are its own.
+type Own = [PowerKind, Partial<Omit<PowerDef, 'key'>>?];
+const POWER_SETS: Record<Side, Own[]> = {
+  us: [['flare'], ['drop'], ['airstrike'], ['repair'], ['sentry'], ['spy'], ['paradrop'], ['screen'], ['airlift'], ['emp'], ['barrage'], ['promote'], ['aircover'], ['tankdrop'], ['gunship'], ['cruise']],
+  china: [['flare', { name: 'Signal rocket' }], ['drop', { name: 'Supply lorry', info: '200 supply arrives where you aim. Anyone can grab it' }],
+    ['airstrike', { name: 'Gun line', info: 'Field guns shell a line after a 3s warning everyone can see' }],
+    ['repair', { name: 'Field hospital', share: 0.35, only: 'inf', info: 'Your soldiers in the circle get 35% health back over 6s. Does nothing for vehicles' }],
+    ['rally'], ['trench'], ['wave'], ['screen', { name: 'Smoke screen', cost: 8, r: 220, info: 'Smoke hides your units in the circle from enemy eyes for 10s' }], ['carpet'],
+    ['tankdrop', { name: 'Tank column', cost: 18, units: ['mantis', 'mantis'], info: 'Two Mantis light tanks roll in where you aim (needs free population)' }]],
+  ashen: [['flare', { name: 'Lookouts', info: 'Hidden lookouts show a wide circle for 20s' }], ['drop', { name: 'Smuggled crate', rigged: true, info: '200 supply lands where you aim. If an enemy grabs it, it blows up' }], ['ambush'],
+    ['minefield'], ['mask'], ['paradrop', { name: 'Raiding tunnel', cost: 10, units: ['raider', 'raider', 'tube'], info: 'Two Raider squads and a Tube team climb out where you aim (needs free population)' }],
+    ['repair', { name: 'Patch-up', cost: 5 }], ['rockets'], ['bounty'], ['wrecks']],
+  android: [['flare', { name: 'Scan pulse', info: 'Shows a wide circle through the dust for 20s' }], ['drop', { name: 'Parts drop', info: '200 supply lands where you aim. Anyone can grab it' }], ['reboot', { tier: 1 }],
+    ['emp', { name: 'Shutdown pulse' }], ['scrap'], ['assemble'], ['sentry', { name: 'Sentry frame', info: 'A Level 2 gun turret builds itself where you aim and stands for 60s' }],
+    ['airstrike', { name: 'Laser strike', info: 'A beam from orbit burns along a line after a 3s warning everyone can see' }], ['takeover'], ['overclock']],
+  elders: [['flare', { name: 'Far sight', info: 'Shows a wide circle through the dust for 20s' }], ['drop', { name: 'Harvest pod', info: '200 supply lands where you aim. Anyone can grab it' }],
+    ['repair', { name: 'Life bloom', share: 0.3, only: 'unit', info: 'Your units in the circle get 30% health back over 6s. Does nothing for buildings' }],
+    ['blood'], ['wall'], ['howl'], ['quake'],
+    ['barrage', { name: 'Spore rain', tier: 2, cost: 11, cd: 100, vsVeh: 0.35, vsBld: 0.35, info: 'Spores fall on a circle and hurt soldiers over 6s. Weak against vehicles and buildings' }],
+    ['warp', { name: 'Call the herd', cost: 17 }], ['cruise', { name: 'Falling stone' }]],
+  shards: [['flare', { name: 'Glint', info: 'Shows a wide circle through the dust for 20s' }], ['drop', { name: 'Crystal seed', info: '200 supply grows where you aim. Anyone can grab it' }], ['surge'],
+    ['overcharge'], ['warp', { name: 'Resonance gate', cost: 16, units: ['trooper', 'trooper'], info: 'Two Shield trooper squads arrive where you aim (needs free population)' }], ['dome'],
+    ['airstrike', { name: 'Prism beam', info: 'A beam cuts along a line after a 3s warning everyone can see' }], ['stasis'],
+    ['barrage', { name: 'Crystal rain', info: 'Twelve crystals fall across a wide circle over 6s' }], ['mirror']],
+  veil: [['flare', { name: 'Hunter\'s eye', info: 'Shows a wide circle through the dust for 20s' }], ['drop', { name: 'Stolen cache', info: '200 supply lands where you aim. Anyone can grab it' }], ['fade'],
+    ['warp'], ['blackout'], ['storm'], ['pounce'], ['airstrike', { name: 'Manta swarm', info: 'Small mantas dive along a line after a 3s warning everyone can see' }],
+    ['airlift', { name: 'Escape gate', info: 'Pulls the three units nearest the middle back to your Command base' }], ['mirage']],
+};
+// a side's own version of a power; its numbers sit on top of the entry in POWERS
+const OWN = {} as Record<Side, Partial<Record<PowerKind, PowerDef>>>;
+for (const s of Object.keys(POWER_SETS) as Side[]) { OWN[s] = {}; for (const [k, own] of POWER_SETS[s]) OWN[s][k] = Object.assign(Object.create(POWERS[k]), own); }
+export const powerOf = (side: Side, k: PowerKind): PowerDef => OWN[side][k] || POWERS[k];
+// all powers of a side, in the order they open up
+export const powersFor = (side: Side) => POWER_SETS[side].map(o => o[0]);
+// ---------- Loadout: the powers a player takes into a match ----------
+export const LOADOUT_MAX = 6; // they have to fit on one radial
+export const LOADOUT_UNTIL = sec(30); // the choice reaches the match as an order; none after this, or after the first power
+// what a player brings who did not choose, and what the computer brings
+export const LOADOUT: Record<Side, PowerKind[]> = {
+  us: ['flare', 'drop', 'airstrike', 'repair', 'paradrop', 'barrage'],
+  china: ['drop', 'airstrike', 'repair', 'rally', 'wave', 'carpet'],
+  ashen: ['drop', 'ambush', 'minefield', 'paradrop', 'repair', 'rockets'],
+  android: ['drop', 'reboot', 'emp', 'assemble', 'airstrike', 'takeover'],
+  elders: ['drop', 'repair', 'blood', 'howl', 'warp', 'cruise'],
+  shards: ['drop', 'surge', 'warp', 'dome', 'airstrike', 'barrage'],
+  veil: ['drop', 'warp', 'storm', 'pounce', 'airstrike', 'mirage'],
+};
+// a clean choice: only powers this side has, each once, six at most, in the side's own order
+export function loadoutOf(side: Side, want: unknown): PowerKind[] {
+  const l = Array.isArray(want) ? powersFor(side).filter(k => want.includes(k)).slice(0, LOADOUT_MAX) : [];
+  return l.length ? l : LOADOUT[side].slice();
+}
+// numbers that belong to one power
 export const SIDE_POWER = {
-  units: { paradrop: ['rifle', 'rocket'], wave: ['runner', 'runner', 'runner'], warp: ['hound', 'hound'], assemble: ['picket', 'riveter'] } as Record<string, string[]>, // an alien race calls its own kind
-  empStun: 6, stasisStun: 6, // seconds
-  cruiseDmg: 520,
-  carpetLen: 760, carpetBombs: 9, carpetDmg: 100,
-  rocketShells: 18, rocketR: 45, rocketDmg: 55,
+  empStun: 8, stasisStun: 3, // seconds
   rallySpeed: 1.25, rallyDmg: 1.2,
-  mines: 5,
-  surgeHeal: 0.2,
-  rebootHeal: 0.15, takeovers: 3,
+  mines: 5, mineArm: sec(4),
+  sentry: sec(60), // ticks a dropped turret stands
+  airEvery: 8, gunEvery: 4, // ticks between shots of the fighters and of the gunship
+  trenchGap: 34, // px from the middle to each trench
+  bounty: 0.3, scrapMax: 300, // scrap: most supply one harvest gives
+  wreck: sec(30), // ticks a wreck lies there
+  overRate: 1.3, overCost: 0.1, // Overclock: rate of fire, and the share of full health it costs at the end
+  blood: 6,
+  wall: { n: 5, gap: 48, life: sec(20) },
+  howl: 0.75, howlT: sec(6),
+  quake: 0.5, quakeT: sec(8),
+  overcharge: 1.5, dome: 400, mirror: 0.4,
+  storm: 0.5, pounce: 1.4,
+  mirageT: sec(15),
 };
 export const POWER_KEYS = Object.keys(POWERS) as PowerKind[];
 export const STRIKE = {
-  dropValue: 200,
-  airLen: 420, airBombs: 5, airDmg: 120, // strip length, bombs along it, damage per bomb (radius = POWERS.airstrike.r)
-  shells: 12, shellR: 55, shellDmg: 90, // barrage
-  promoteMax: 3, // units one Promote lifts, nearest the middle first
-  repairShare: 0.25, // of max HP, spread over the duration
-  screenSeeIn: 120, // enemies closer than this still see (and shoot) units in a dust screen
+  screenSeeIn: 120, // enemies closer than this still see (and shoot) units hidden by dust, Ambush or Fade
 };
 // 8 directions for the airstrike line (no trig in the sim)
 export const DIR8 = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];

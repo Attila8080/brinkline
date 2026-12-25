@@ -297,6 +297,8 @@ export class OnlineUi {
     setSlotSide(l, i, s);
     this.pushLobby();
   }
+  // the side of my own seat
+  lobbySide(): Side { const l = this.lobby, i = l ? l.slots.findIndex(s => s.s === 'human' && s.peer === this.client?.you) : -1; return i >= 0 ? slotSides(l!)[i] : this.host.mySide(); }
   // side button (in the order of SIDES): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
