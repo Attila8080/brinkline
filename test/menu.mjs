@@ -31,6 +31,8 @@ for (const vp of [{ width: 1280, height: 720, n: 'pc' }, { width: 844, height: 3
   await press(0); log(vp.n, 'A open', await st());
   await press(13); await press(0); log(vp.n, 'down+A pick', await st());
   await press(0); await press(1); log(vp.n, 'open+B close', await st());
+  // the pad walk may have gone into Training and started a mission: start again from the start screen
+  if (!(await page.evaluate(() => document.querySelector('#start').classList.contains('show')))) { await page.goto('file:///home/user/brinkline/dist/index.html'); await page.waitForTimeout(400); await page.click('#b-press'); await page.waitForTimeout(300); }
   // mouse: open mode dropdown and pick Sandbox, then Online, then back to Vs AI
   await page.click('[data-mode=online]'); await page.waitForTimeout(150);
   log(vp.n, 'online picked', await st());

@@ -17,14 +17,14 @@ for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1],
   p.on('pageerror', e => errs.push(e.message));
   if (name === 'tv') await p.addInitScript(() => { window.__b = Array(17).fill(0); window.__a = [0, 0, 0, 0]; navigator.getGamepads = () => [{ connected: true, buttons: window.__b.map(v => ({ pressed: !!v, value: v })), axes: window.__a }]; });
   await p.goto(url); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
-  await p.click('#b-training'); await p.waitForTimeout(200);
+  await p.click('#b-training'); await p.waitForTimeout(150); await p.click('#t-all'); await p.waitForTimeout(200); // Training tab > All missions
   let s = await p.evaluate(() => ({ open: document.querySelector('#training').classList.contains('show'), cards: [...document.querySelectorAll('#t-list .tcard')].map(b => (b.disabled ? '-' : '+') + b.querySelector('b').textContent) }));
   ok(s.open && s.cards.length === 9 && s.cards[0] === '+First Orders' && s.cards[1] === '-Pads and Barracks' && s.cards[8].startsWith('-'), `${name}: Training menu, mission 1 open, the rest locked ${s.cards.join(', ')}`);
   ok(!(await wide(p)) && !(await cut(p)).length, `${name}: menu fits ${await cut(p)}`);
   await shot(p, `${name}-menu`);
   if (name === 'tv') { // B goes back to the start menu, then the controller can reopen it
     await p.evaluate(() => { window.__b[1] = 1; }); await p.waitForTimeout(100); await p.evaluate(() => { window.__b[1] = 0; }); await p.waitForTimeout(150);
-    ok(await p.evaluate(() => document.querySelector('#start').classList.contains('show') && document.activeElement?.id === 'b-training'), 'tv: controller B returns to the Training button');
+    ok(await p.evaluate(() => document.querySelector('#start').classList.contains('show') && document.activeElement?.id === 't-all'), 'tv: controller B returns to the All missions card');
     await p.evaluate(() => { window.__b[0] = 1; }); await p.waitForTimeout(100); await p.evaluate(() => { window.__b[0] = 0; }); await p.waitForTimeout(150);
     ok(await p.evaluate(() => document.querySelector('#training').classList.contains('show') && document.activeElement?.dataset.mission === 'us-t01'), 'tv: controller A opens Training with mission 1 picked');
   }
