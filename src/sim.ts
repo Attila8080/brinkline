@@ -192,6 +192,7 @@ export class World {
   timeLimit = 0; // tick the match ends at in timed modes (0 = no limit)
   crateTimer = 0; powerCrateT = 0; vehicleCrateT = 0;
   sandbox = false;
+  dayStart = DAYNIGHT.start; // where in the day a match begins (a night mission moves it)
   freePowerTier = false; // Training missions hand out powers before their tier
   incomeMul: number[] = []; // per player; AI difficulty handicap (1 = full income)
   zones: Zone[] = []; // commander powers on the map
@@ -1625,7 +1626,7 @@ export class World {
   // tpm = ticks per real minute; 0 turns the cycle off (always day)
   setDayNight(tpm: number) { this.dayLen = Math.max(0, Math.round(DAYNIGHT.cycle * tpm)); this.night = this.dayLen ? this.nightAt(this.tick) : 0; }
   // 0 = sunrise, DAYNIGHT.dayFrac = sunset (only + - * / floor, so every browser agrees)
-  dayPhase(tick = this.tick) { if (!this.dayLen) return 0.31; const q = tick / this.dayLen + DAYNIGHT.start; return q - Math.floor(q); }
+  dayPhase(tick = this.tick) { if (!this.dayLen) return 0.31; const q = tick / this.dayLen + this.dayStart; return q - Math.floor(q); }
   nightAt(tick: number) {
     const p = this.dayPhase(tick), D = DAYNIGHT.dayFrac; if (p < D) return 0;
     const s = (p - D) / (1 - D); return Math.min(1, s / DAYNIGHT.ramp, (1 - s) / DAYNIGHT.ramp);

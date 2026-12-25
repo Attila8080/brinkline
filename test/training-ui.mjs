@@ -100,7 +100,7 @@ for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1],
   await p.evaluate(() => { const g = window.__game(), w = g.world; for (let i = 0; i < 125 * g.hz && !g.over; i++) { for (const id of w.__keep) { const t = w.get(id); if (t) { t.owner = 0; } } g.tick(); } });
   await p.waitForTimeout(1200);
   s = await p.evaluate(() => ({ h2: document.querySelector('#over h2').textContent, next: !document.querySelector('#b-next').hidden, prog: JSON.parse(localStorage.getItem('brinkline.training')) }));
-  ok(s.h2 === 'Mission complete' && !s.next && Object.keys(s.prog.done).length === 3, `mission 3 won, no Next (4 to 9 coming), progress ${JSON.stringify(s.prog)}`);
+  ok(s.h2 === 'Mission complete' && s.next && Object.keys(s.prog.done).length === 3, `mission 3 won, Next opens mission 4, progress ${JSON.stringify(s.prog)}`);
   await shot(p, 'pc-m3-won');
   // the menu shows grades + all three done
   await p.click('#b-trainmenu'); await p.waitForTimeout(200);

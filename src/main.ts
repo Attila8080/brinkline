@@ -753,9 +753,9 @@ function objectives(g: Game) {
   const run = g.mission as MissionRun | null, box = $('#obj');
   box.classList.toggle('show', !!run); document.body.classList.toggle('has-obj', !!run);
   if (!run) return;
-  const lines = run.lines(), key = JSON.stringify(lines);
+  const lines = run.lines(), clock = run.clock(), key = JSON.stringify(lines) + clock;
   if (key !== objKey) {
-    objKey = key; setText($('#obj-t'), `Mission ${run.def.num} · ${run.def.title}`);
+    objKey = key; setText($('#obj-t'), `Mission ${run.def.num} · ${run.def.title}${clock ? ' · ' + clock : ''}`);
     const ul = $('#obj-l'); ul.innerHTML = '';
     lines.forEach((l, i) => { const li = el('li', l.done ? 'done' : i === lines.length - 1 ? 'cur' : '', l.text); if (l.status) li.appendChild(el('i', '', l.status)); ul.appendChild(li); });
   }
