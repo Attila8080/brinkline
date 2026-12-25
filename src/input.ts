@@ -31,11 +31,13 @@ export class Input {
   world(sx: number, sy: number) { return this.get()!.s2w(sx, sy); }
   local(e: PointerEvent | WheelEvent | MouseEvent) { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 
+  steerPt: { x: number; y: number } | null = null; // where the finger that steers the Hunting Wind is, on screen
+
   // ---------------- touch + mouse (pointer events) ----------------
   setupPointers() {
     const c = this.canvas;
     const pts = new Map<number, { x: number; y: number; sx: number; sy: number }>();
-    let gesture: 'none' | 'pending' | 'pan' | 'box' | 'pinch' | 'mouseLeft' | 'mouseBox' | 'mousePan' = 'none';
+    let gesture: 'none' | 'pending' | 'pan' | 'box' | 'steer' | 'pinch' | 'mouseLeft' | 'mouseBox' | 'mousePan' = 'none';
     let longTimer = 0; let pinch = { d: 0, mx: 0, my: 0, ang: 0 };
     let lastTap = { t: 0, x: 0, y: 0 };
 
@@ -55,14 +57,15 @@ export class Input {
       }
       g.mode = 'touch';
       pts.set(e.pointerId, { ...p, sx: p.x, sy: p.y });
-      if (pts.size === 1) {
+      if (pts.size === 1 && g.steering() && !g.targetMode && !g.radial) { gesture = 'steer'; this.steerPt = p; }
+      else if (pts.size === 1) {
         gesture = 'pending';
         clearTimeout(longTimer);
         longTimer = window.setTimeout(() => {
           if (gesture === 'pending') { gesture = 'box'; const q = pts.values().next().value!; this.box = { x0: q.sx, y0: q.sy, x1: q.x, y1: q.y }; try { navigator.vibrate?.(15); } catch { /* */ } }
         }, 320);
       } else if (pts.size === 2) {
-        clearTimeout(longTimer); this.box = null; gesture = 'pinch'; pinch = pinchState();
+        clearTimeout(longTimer); this.box = null; this.steerPt = null; gesture = 'pinch'; pinch = pinchState();
       }
     });
     c.addEventListener('pointermove', e => {
@@ -80,6 +83,7 @@ export class Input {
         return;
       }
       if (gesture === 'pending' && Math.hypot(p.x - q.sx, p.y - q.sy) > 12) { gesture = 'pan'; clearTimeout(longTimer); }
+      if (gesture === 'steer') { if (g.steering()) this.steerPt = p; else gesture = 'pan'; }
       if (gesture === 'pan') this.act({ a: 'pan', dx: -dx / g.cam.zoom, dy: -dy / g.cam.zoom });
       else if (gesture === 'box') this.box = { x0: q.sx, y0: q.sy, x1: p.x, y1: p.y };
       else if (gesture === 'pinch' && pts.size === 2) {
@@ -110,7 +114,7 @@ export class Input {
         this.box = null; gesture = 'none';
         return;
       }
-      clearTimeout(longTimer);
+      clearTimeout(longTimer); this.steerPt = null;
       if (gesture === 'pending' && !cancelled) {
         const w = this.world(p.x, p.y);
         const now = performance.now();
@@ -160,7 +164,7 @@ export class Input {
         h: { a: 'home' }, ' ': { a: 'alert' }, b: { a: 'cycleBase' }, g: { a: 'cycleArmy' }, m: { a: 'overview' }, t: { a: 'powers' },
         n: { a: 'north' }, '=': { a: 'zoom', f: 1.2 }, '+': { a: 'zoom', f: 1.2 }, '-': { a: 'zoom', f: 1 / 1.2 }, '0': { a: 'zoomReset' },
       };
-      if (k === 'escape') { if (g.radial || g.sel.size || g.selBld || g.targetMode) this.act({ a: 'cancel' }); else this.act({ a: 'pause' }); e.preventDefault(); return; }
+      if (k === 'escape') { if (g.radial || g.sel.size || g.selBld || g.targetMode || g.steering()) this.act({ a: 'cancel' }); else this.act({ a: 'pause' }); e.preventDefault(); return; }
       if (k === 'p') { this.act({ a: 'pause' }); return; }
       if (k === 'delete') { this.act({ a: 'sell' }); e.preventDefault(); return; }
       if (map[k]) { this.act(map[k]); e.preventDefault(); }

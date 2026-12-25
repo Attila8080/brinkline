@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { UNITS, BLDS, TIERS, sec, Cls, PowerKind, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, powerOf, powersFor, LOADOUT, LOADOUT_MAX, LOADOUT_UNTIL, forRaces, baseOf } from './data';
+import { SUPERS, SUPER_FX, UNITS, BLDS, TIERS, sec, Cls, PowerKind, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, powerOf, powersFor, LOADOUT, LOADOUT_MAX, LOADOUT_UNTIL, forRaces, baseOf } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -15,13 +15,14 @@ export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 export interface AiProfile { thinkEvery: number; apm: number; income: number; armyCap: number; queue: number; firstAttack: number; attackAt: number; grow: number; waveMax: number; pause: number; retreat: boolean; counters: boolean; tier2: number; tier3: number; maxTier: number; powers: 'none' | 'first' | 'all'; factoryMax: number; engineers: number; apcs: number; captures: boolean; crates: boolean;
   // masts and derricks (MC, 24 Dec: the AI grabbed every mast too fast): at most mastGroups at once, none before mastStart minutes,
   // only its own half of the map (closer to its base than to any enemy's) until mastAll minutes, then anywhere
+  dodge: number; // how often it gets its army out of the way of a superweapon (0-1)
   mastGroups: number; mastStart: number; mastAll: number }
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: 'none', factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false, mastGroups: 1, mastStart: 2, mastAll: 99 },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: 'first', factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true, mastGroups: 1, mastStart: 1.5, mastAll: 99 },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true, mastGroups: 2, mastStart: 0.75, mastAll: 6 },
-  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true, mastGroups: 3, mastStart: 0.33, mastAll: 0 },
-  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: 'none', factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false, mastGroups: 2, mastStart: 0, mastAll: 0 },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: 'none', factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 1, mastStart: 2, mastAll: 99 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: 'first', factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true, dodge: 0.35, mastGroups: 1, mastStart: 1.5, mastAll: 99 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true, dodge: 0.7, mastGroups: 2, mastStart: 0.75, mastAll: 6 },
+  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true, dodge: 1, mastGroups: 3, mastStart: 0.33, mastAll: 0 },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: 'none', factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 2, mastStart: 0, mastAll: 0 },
 };
 
 const ORDER: Record<Side, string[]> = {
@@ -60,6 +61,9 @@ export class AI {
   nextWave = 0; // tick before which no new wave starts
   task = new Map<number, number>(); // unit id -> tower id it is sent to
   picked = false; // has it chosen its commander powers
+  dodging = new Map<number, number>(); // unit id -> tick until which it keeps clear of a superweapon
+  reacted = new Map<number, boolean>(); // superweapon shot -> did it notice in time
+  readyAt = 0; // tick its own superweapon became ready (0: not yet)
   tokens = 0; // order budget: refills at the profile's APM, capped so it cannot bank a burst
   constructor(public me: number, public level: AiLevel, seed: number) {
     this.rng = new Rng(seed);
@@ -78,7 +82,7 @@ export class AI {
     if (w.tick % p.thinkEvery !== (this.me * 7) % p.thinkEvery) return [];
     this.tokens = Math.min(4, this.tokens + p.apm * p.thinkEvery / (60 * 20));
     if (this.tokens < 1) return [];
-    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' || c.t === 'power' || c.t === 'load' || c.t === 'unload' || c.t === 'ability' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
+    const pri = (c: Command) => (c.t === 'amove' || c.t === 'move' || c.t === 'attack' || c.t === 'super' || c.t === 'steer' || c.t === 'sell' || c.t === 'power' || c.t === 'load' || c.t === 'unload' || c.t === 'ability' ? 0 : c.t === 'tier' ? 1 : c.t === 'build' || c.t === 'outpost' ? 2 : 3);
     const out = this.think(w).map((c, i) => ({ c, i })).sort((a, b) => pri(a.c) - pri(b.c) || a.i - b.i).map(x => x.c);
     const n = Math.min(out.length, Math.floor(this.tokens));
     this.tokens -= n;
@@ -100,9 +104,22 @@ export class AI {
     }
     const bases = blds.filter(b => (b.kind === 'hq' || b.kind === 'outpost') && b.built);
 
-    // 1. build in base slots, one construction at a time
+    // 0. the superweapon, once it is at Tier 3 with an army worth guarding it: make room for it if every slot is taken, and save up
+    let saveSuper = 0, room = 0; // room: slots to keep free for it
+    const minutes = w.tick / sec(60);
     const constructing = blds.some(b => !b.built);
-    if (!constructing) {
+    if (pl.tier >= BLDS.super.tier && this.level !== 'passive' && w.supers && !w.superOf(this.me) && !constructing) {
+      const cost = w.costOf('super', this.me), base = bases.find(b => b.slots.includes(0));
+      const spare = base ? undefined : blds.filter(b => b.built && !b.sellT && b.base === hq.id && (b.kind === 'turret' || ((b.kind === 'barracks' || b.kind === 'garage') && blds.filter(o => o.kind === b.kind).length > 1))).sort((a, b) => (a.kind === 'turret' ? 0 : 1) - (b.kind === 'turret' ? 0 : 1) || a.id - b.id)[0];
+      if (pl.pop >= pl.popCap * 0.4 && (base || spare)) {
+        room = 1;
+        if (pl.supply >= cost.s && pl.power >= cost.p) out.push(base ? { t: 'build', base: base.id, slot: base.slots.indexOf(0), kind: 'super' } : { t: 'sell', bld: spare!.id });
+        else saveSuper = cost.s * 0.6; // keep training, but slower
+      }
+    }
+
+    // 1. build in base slots, one construction at a time
+    if (!constructing && bases.reduce((n, b) => n + b.slots.filter(x => !x).length, 0) > room) {
       const have: Record<string, number> = {};
       for (const b of blds) have[b.kind] = (have[b.kind] || 0) + 1;
       const tally: Record<string, number> = {};
@@ -121,7 +138,6 @@ export class AI {
     }
 
     // 2. tech up (save for it once the time comes)
-    const minutes = w.tick / sec(60);
     let saveFor = 0;
     if (pl.tierProg === 0 && pl.tier < Math.min(3, this.prof.maxTier)) {
       const t = TIERS[pl.tier + 1]!;
@@ -168,7 +184,7 @@ export class AI {
       + blds.reduce((s, b) => s + b.queue.reduce((q, k) => q + UNITS[k].pop, 0), 0);
     const enemyCls: Record<Cls, number> = { inf: 0, veh: 0, air: 0 };
     for (const e of enemies) enemyCls[UNITS[e.kind].cls] += UNITS[e.kind].pop;
-    const reserve = (constructing ? 0 : 90) + saveFor;
+    const reserve = (constructing ? 0 : 90) + saveFor + saveSuper;
     for (const b of blds) {
       const trains = trainsOf(b.kind, pl.side);
       if (!b.built || !trains || b.queue.length >= this.prof.queue) continue;
@@ -204,7 +220,8 @@ export class AI {
     }
 
     // 5. army orders
-    const army = mine.filter(u => UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures || rear(u));
+    this.superweapon(w, out, mine, enemies);
+    const army = mine.filter(u => (UNITS[u.kind].dmg > 0 || UNITS[u.kind].captures || rear(u)) && !this.dodging.has(u.id));
     this.moves(w, out, mine, enemies);
     this.powers(w, out, army, enemies, hq, towers);
     this.apcs(w, out, mine, enemies, hq);
@@ -220,7 +237,8 @@ export class AI {
     if (this.level === 'passive') { this.towers(w, out, army.filter(u => dd(u, hq) < 900 * 900), towers, hq, 900); return out; }
 
     const earliest = this.prof.firstAttack;
-    const wave = Math.min(Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size, pl.popCap * 0.75);
+    const targets = [...w.ents.values()].filter(e => e.kind === 'super' && w.isEnemy(this.me, e.owner)); // everybody knows where these stand
+    const wave = (targets.length ? 0.8 : 1) * Math.min(Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size, pl.popCap * 0.75);
     if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.waveStart = armyPop; this.task.clear(); }
     if (this.attacking) {
       const beaten = army.length < 3 || (this.prof.retreat && armyPop * 2 < this.waveStart);
@@ -239,6 +257,7 @@ export class AI {
           const hqs = w.players.filter(p => p.alive && w.isEnemy(this.me, p.id)).map(p => w.get(p.hq)).filter((e): e is Ent => !!e);
           goal = hqs.sort((a, b) => dd(a, centre) - dd(b, centre))[0];
         }
+        if (targets.length && this.prof.counters) goal = targets.sort((a, b) => dd(a, centre) - dd(b, centre))[0]; // a superweapon comes first
         if (goal) {
           const ids = army.filter(u => u.order.t === 'idle' || (u.order.t === 'amove' && dd(u.order, goal!) > 150 * 150)).map(u => u.id);
           if (ids.length) out.push({ t: 'amove', ids, x: goal.x, y: goal.y });
@@ -352,6 +371,90 @@ export class AI {
     const dear = Math.max(0, ...pl.loadout.filter(k => pl.tier >= def(k).tier).map(k => def(k).cost)); // (but keep enough for the dearest thing it could call)
     if (ready('drop') && pl.cp >= Math.max(18, dear + 7) && !enemies.some(e => dd(e, hq) < 500 * 500)) cast('drop', hq.rallyX, hq.rallyY);
   }
+  // ---------- superweapons ----------
+  superweapon(w: World, out: Command[], mine: Ent[], enemies: Ent[]) {
+    const me = this.me, t = w.tick;
+    for (const [id, until] of this.dodging) if (t >= until || !w.get(id)) this.dodging.delete(id);
+    // 1. get out from under one that is coming down (or the wind, when it comes near)
+    for (const s of w.shots) {
+      if (!w.isEnemy(me, s.owner)) continue;
+      if (!this.reacted.has(s.id)) this.reacted.set(s.id, this.rng.next() < this.prof.dodge);
+      if (!this.reacted.get(s.id)) continue;
+      const d = SUPERS[s.side], clear = 70, L = SUPER_FX.lane;
+      const go = new Map<string, { ids: number[]; x: number; y: number; dx: number; dy: number; far: number }>();
+      for (const u of mine) {
+        if (u.gar || this.dodging.has(u.id) || (!d.air && UNITS[u.kind].cls === 'air')) continue;
+        let dx = 0, dy = 0, far = 0;
+        for (const p of t < s.start || d.aim !== 'steer' ? s.pts : [{ x: s.x, y: s.y }]) {
+          const rx = u.x - p.x, ry = u.y - p.y;
+          if (d.aim === 'lane') { // out sideways
+            const along = rx * s.dx + ry * s.dy, side = -rx * s.dy + ry * s.dx;
+            if (Math.abs(along) > L.len / 2 + clear || Math.abs(side) > s.r + 40) continue;
+            const q = side < 0 ? -1 : 1; dx = -s.dy * q; dy = s.dx * q; far = s.r + clear - Math.abs(side);
+          } else {
+            const g = Math.sqrt(rx * rx + ry * ry) || 1, r = s.r + (d.aim === 'steer' && t >= s.start ? 160 : 0); if (g > r + 30) continue;
+            dx = rx / g; dy = ry / g; far = r + clear - g;
+          }
+        }
+        if (!far) continue;
+        // everybody on the same side of it goes the same way
+        let k = 0, m = -1e18; for (let i = 0; i < 8; i++) { const v = dx * DIR8[i][0] + dy * DIR8[i][1]; if (v > m) { m = v; k = i; } }
+        const key = String(k), g = go.get(key) || { ids: [], x: 0, y: 0, dx: DIR8[k][0], dy: DIR8[k][1], far: 0 };
+        g.ids.push(u.id); g.x += u.x; g.y += u.y; g.far = Math.max(g.far, far); go.set(key, g);
+      }
+      for (const g of [...go.values()].sort((a, b) => b.ids.length - a.ids.length).slice(0, 4)) {
+        const n = g.ids.length, clampX = (v: number) => Math.max(40, Math.min(w.map.w - 40, v)), clampY = (v: number) => Math.max(40, Math.min(w.map.h - 40, v));
+        out.push({ t: 'move', ids: g.ids, x: clampX(g.x / n + g.dx * (g.far + 40)), y: clampY(g.y / n + g.dy * (g.far + 40)) });
+        for (const id of g.ids) this.dodging.set(id, d.aim === 'steer' && t >= s.start ? t + 60 : s.start + (s.side === 'us' || s.side === 'shards' ? 30 : 160));
+      }
+    }
+    if (this.reacted.size > 40) this.reacted.clear();
+    // what it knows of the enemy: units it sees now, buildings where it has been
+    const known = [...enemies]; for (const e of w.ents.values()) if (e.type === 'bld' && w.isEnemy(me, e.owner) && e.kind !== 'bonewall' && w.exploredBy(me, e.x, e.y)) known.push(e);
+    const side = w.players[me].side, d = SUPERS[side], F = SUPER_FX;
+    const reach = side === 'elders' ? 190 : d.r, lasts = { us: 1, china: 2, ashen: 1, android: 5, elders: 5, shards: 1.6, veil: 6 } as Record<Side, number>;
+    // supply it can expect to destroy in one thing
+    const worth = (e: Ent) => {
+      if (e.type === 'unit' && !d.air && UNITS[e.kind].cls === 'air') return 0;
+      const price = e.kind === 'hq' ? 1000 : (e.type === 'unit' ? UNITS[e.kind].s + UNITS[e.kind].p : (BLDS[e.kind].s + BLDS[e.kind].p) * (e.kind === 'super' ? 1.5 : 0.8));
+      const dmg = d.dmg * lasts[side] * (e.type === 'bld' ? d.vsBld : 1), f = e.kind === 'hq' ? Math.min(0.25, dmg / (e.maxHp + e.shMax)) : Math.min(1, dmg / (e.hp + e.sh));
+      return price * (f >= 1 ? 1 : f * 0.4) * (e.type === 'unit' && e.path.length ? 0.35 : 1); // it will have walked on by then
+    };
+    const vals = known.map(e => ({ e, v: worth(e) })).filter(k => k.v > 0);
+    const inRange = (p: { x: number; y: number }, r: number, not?: Set<number>) => vals.reduce((n, k) => n + (dd(k.e, p) < r * r && !not?.has(k.e.id) ? k.v : 0), 0);
+    // 2. steer the wind to where it does most, the nearer the better
+    const wind = w.shots.find(s => s.owner === me && s.side === 'veil' && t >= s.start - 20);
+    if (wind) {
+      let b: Ent | null = null, bv = 0;
+      for (const { e } of vals) { const v = inRange(e, wind.r) / (1 + Math.sqrt(dd(e, wind)) / 250); if (v > bv) { bv = v; b = e; } }
+      if (b) out.push({ t: 'steer', x: b.x, y: b.y });
+    }
+    // 3. fire its own: at the best thing it can find, and it gets less picky while it waits
+    const b = w.superOf(me);
+    if (!b || !b.built || b.chg > 0 || b.sellT) { this.readyAt = 0; return; }
+    if (!this.readyAt) this.readyAt = t;
+    const want = Math.max(150, 700 - (t - this.readyAt) / 20 * 8);
+    const cands = vals.filter(k => w.canStrike(me, k.e.x, k.e.y)).sort((p, q) => q.v - p.v || p.e.id - q.e.id).slice(0, 40).map(k => k.e);
+    const best = (r: number, not?: Set<number>) => { let c: Ent | null = null, cv = 0; for (const e of cands) { const v = inRange(e, r, not); if (v > cv) { cv = v; c = e; } } return [c, cv] as [Ent | null, number]; };
+    const at = (e: Ent) => ({ x: e.x, y: e.y });
+    if (d.aim === 'rods') {
+      const not = new Set<number>(), pts: { x: number; y: number }[] = []; let sum = 0;
+      for (let i = 0; i < F.rods; i++) { const [c, v] = best(d.r, not); if (!c) break; sum += v; pts.push(at(c)); for (const k of vals) if (dd(k.e, c) < d.r * d.r) not.add(k.e.id); }
+      while (pts.length && pts.length < F.rods) pts.push(pts[0]);
+      if (pts.length && sum >= want) out.push({ t: 'super', pts, dir: 0 });
+    } else if (d.aim === 'lane') {
+      let c: Ent | null = null, cv = 0, dir = 0;
+      for (const e of cands) for (let i = 0; i < 4; i++) {
+        const v = vals.reduce((n, k) => { const rx = k.e.x - e.x, ry = k.e.y - e.y; return n + (Math.abs(rx * DIR8[i][0] + ry * DIR8[i][1]) < F.lane.len / 2 && Math.abs(-rx * DIR8[i][1] + ry * DIR8[i][0]) < d.r ? k.v : 0); }, 0);
+        if (v > cv) { cv = v; c = e; dir = i; }
+      }
+      if (c && cv >= want) { // the rows walk away from its own base
+        const v = DIR8[dir]; if ((c.x - b.x) * v[0] + (c.y - b.y) * v[1] < 0) dir += 4;
+        out.push({ t: 'super', pts: [at(c)], dir });
+      }
+    } else { const [c, v] = best(reach); if (c && v >= want) out.push({ t: 'super', pts: [at(c)], dir: 0 }); }
+  }
+
   // what it brings: half of its side's usual six, and three others for a change
   pickPowers(side: Side): PowerKind[] {
     const mix = (l: PowerKind[]) => { l = l.slice(); for (let i = l.length - 1; i > 0; i--) { const j = this.rng.int(i + 1); [l[i], l[j]] = [l[j], l[i]]; } return l; };

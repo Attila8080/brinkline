@@ -185,7 +185,7 @@ export const builtPowers = (ks: PowerKind[]) => ks.filter(k => !!POWERS[k]);
 /** the match a mission is played on: you (blue) against one enemy seat, normal speed, no random weather */
 export function missionSetup(def: MissionDef, diff: Diff, seed: number): Setup {
   const ai = def.enemy.ai?.(diff);
-  return { players: [{ name: 'Kestrel', human: true }, { name: def.enemy.name, ai }], teams: [0, 1], colors: [0, 1], me: 0, seed, mode: 'ffa', win: 'destroy', weather: 'off',
+  return { players: [{ name: 'Kestrel', human: true }, { name: def.enemy.name, ai }], teams: [0, 1], colors: [0, 1], me: 0, seed, mode: 'ffa', win: 'destroy', weather: 'off', supers: false,
     sides: ['us', def.enemy.side], label: `Training ${def.num} · ${DIFF_NAMES[diff]}`, map: def.map, speed: 1 };
 }
 

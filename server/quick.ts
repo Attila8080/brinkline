@@ -55,5 +55,5 @@ export function quickStartCfg(peers: { id: number; name: string; side?: string }
     const p = peers[i];
     players.push(p ? { pid: i, name: p.name, peer: p.id, team: i, color: i, side: p.side } : { pid: i, ai: QUICK_AI, team: i, color: i, side: sides[roll[i] % sides.length] });
   }
-  return { players, delay: QUICK_DELAY, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random' };
+  return { players, delay: QUICK_DELAY, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random', supers: true };
 }

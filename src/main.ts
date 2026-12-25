@@ -8,7 +8,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS, SUPERS, BLDS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
@@ -143,7 +143,7 @@ function start(level: AiLevel) {
   lastLevel = level; lastMission = null;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather, supers: soloSupers !== 'off' }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -207,6 +207,8 @@ registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey;
 let soloWeather = recall('brinkline.weather', 'random', WEATHER_KEYS) as WeatherSetting;
 registerDropdown('weather', { get: () => soloWeather, set: v => { soloWeather = v as WeatherSetting; store('brinkline.weather', v); startLabels(); },
   opts: () => WEATHER_KEYS.map(k => [k, WEATHER_SETTINGS[k].name, WEATHER_SETTINGS[k].info]) });
+let soloSupers = recall('brinkline.supers', 'on', ['on', 'off']);
+registerDropdown('supers', { get: () => soloSupers, set: v => { soloSupers = v; store('brinkline.supers', v); startLabels(); }, opts: () => [['on', 'On', 'Tier 3, one per player'], ['off', 'Off']] });
 registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
   opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
 function startLabels() {
@@ -217,6 +219,7 @@ function startLabels() {
   $('#row-color').style.display = online ? 'none' : '';
   $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-supers').style.display = online ? 'none' : '';
   $('#row-map').style.display = online ? 'none' : '';
   $('#row-terrain').style.display = online ? 'none' : '';
   $('#row-weather').style.display = online ? 'none' : '';
@@ -336,9 +339,9 @@ function updateCards() {
     commander: [[ddText('side'), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
     opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
     battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
-    rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed`],
+    rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed · superweapons ${ddText('supers').toLowerCase()}`],
   };
-  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed'] };
+  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed', 'supers'] };
   document.querySelectorAll<HTMLElement>('[data-sheet]').forEach(c => {
     const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
     for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }
@@ -410,7 +413,7 @@ function hud() {
   setText($('#r-tier'), `${pl.tier}`);
   setText($('#r-tier-i'), pl.tier < 3 && pl.tierProg ? `→${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : '');
   $('#c-tier').title = pl.tier >= 3 ? 'Tier 3: everything unlocked' : `Tier ${pl.tier}. Tier ${pl.tier + 1}: ${nt!.s} supply${nt!.p ? ' + ' + nt!.p + ' power' : ''} (Tech up at your Command base)`;
-  setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s · ${pl.towers}/${total} masts`);
+  setText($('#r-pow-i'), `${r.p >= r.drain ? '+' : ''}${(r.p - r.drain).toFixed(1)}/s · ${pl.towers}/${total} masts`);
   $('#c-pow').title = `Power comes only from signal masts. You hold ${pl.towers} of ${total}. Tap one of yours to fit a laser.`;
   scoreBar(g);
   objectives(g);
@@ -455,7 +458,16 @@ function hud() {
   $('#target').classList.toggle('show', !!g.targetMode);
   const turn = g.aimTurns();
   $('#target').classList.toggle('turn', turn);
-  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
+  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power || g.targetMode.super ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
+
+  // steering the Hunting Wind
+  const wind = g.steering();
+  setText($('#target-cancel'), wind && !g.targetMode ? 'Let go' : 'Cancel');
+  if (wind && !g.targetMode) {
+    $('#target').classList.add('show');
+    setText($('#target span'), `${SUPERS.veil.name}: steer with ${g.mode === 'gamepad' ? 'the left stick' : g.mode === 'touch' ? 'your finger' : 'the mouse'} · ${Math.ceil((wind.end - g.world.tick) / g.hz)}s`);
+  }
+  superBar(g);
 
   // info line: radial item details, else selection summary
   let info = g.selectionSummary();
@@ -477,6 +489,29 @@ function hud() {
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
   else if (g.eliminated && !g.over && !reportShown && !g.mission) { reportShown = 'elim'; gameOver(g); }
+}
+
+// every superweapon on the map with its countdown, and what is on its way down. Tap one to look at it, or to fire your own.
+let superKey = '';
+function superBar(g: Game) {
+  const w = g.world, box = $('#supers'), clock = (t: number) => { const s = Math.ceil(t / g.hz); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const rows: { id: string; col: string; cls: string; name: string; t: string; x: number; y: number; own: boolean }[] = [];
+  for (const s of w.shots) if (w.tick < s.start) rows.push({ id: 's' + s.id, col: PCOL[s.owner], cls: s.owner === g.me || w.isAlly(g.me, s.owner) ? '' : 'hot', name: SUPERS[s.side].name, t: `lands in ${Math.ceil((s.start - w.tick) / g.hz)}s`, x: s.x, y: s.y, own: false });
+  for (const e of w.ents.values()) if (e.type === 'bld' && e.kind === 'super') {
+    const low = w.starved(e), left = e.built ? e.chg : BLDS.super.time * TICK_HZ - e.prog;
+    rows.push({ id: 'b' + e.id, col: PCOL[e.owner], cls: !e.built || e.sellT ? '' : low ? 'low' : e.chg ? '' : 'rdy', name: SUPERS[w.players[e.owner].side].name, t: e.sellT ? 'selling' : low ? `no power ${clock(left)}` : !e.built ? `building ${clock(left)}` : e.chg ? clock(left) : e.owner === g.me ? 'READY: fire' : 'READY', x: e.x, y: e.y, own: e.owner === g.me && e.built && !e.chg });
+  }
+  const key = rows.map(r => r.id + r.cls + r.t).join(); if (key === superKey) return;
+  const same = superKey && box.children.length === rows.length && rows.every((r, i) => (box.children[i] as HTMLElement).dataset.id === r.id); superKey = key;
+  if (!same) box.innerHTML = '';
+  rows.forEach((r, i) => {
+    let b = box.children[i] as HTMLElement | undefined;
+    if (!b) {
+      b = document.createElement('button'); b.dataset.id = r.id; b.append(document.createElement('span'), document.createElement('b')); box.appendChild(b);
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.superChip(b!.dataset.id!); });
+    }
+    b.className = r.cls; b.style.setProperty('--c', r.col); setText(b.children[0] as HTMLElement, r.name); setText(b.children[1] as HTMLElement, r.t);
+  });
 }
 
 // Top score / Capture the flag: running totals per side and a tug-of-war bar in the sides' colours
@@ -765,7 +800,8 @@ function frame(now: number) {
     }
     for (const f of g.fx) f.life -= dt * 60;
     g.fx = g.fx.filter(f => f.life > 0);
-    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
+    if (g.steering()) { const p = g.mode === 'gamepad' ? { x: g.view.w / 2, y: g.view.h / 2 } : g.mode === 'mouse' ? input.hover : input.steerPt; if (p) g.steer(g.s2w(p.x, p.y)); }
+    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.super || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }

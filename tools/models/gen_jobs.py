@@ -5,7 +5,7 @@ import os
 M = json.load(open('measure.json'))
 # S = game px per metre. Vehicles share one scale; infantry are drawn larger than life so soldiers stay readable;
 # buildings are fitted to their game radius in src/data.ts (hq 64, outpost 50, garage 36, barracks 31, airpad 31, gen 29, pad 28, bunker 28, turret 25)
-S = dict(hq=4.693, outpost=7.13, garage=3.865, barracks=4.547, airpad=4.142, gen=5.1, pad=5.22, bunker=6.6, turret=7.333, mast=4.65, crate=10, cratep=10, cratev=10)
+S = dict(hq=4.693, outpost=7.13, garage=3.865, barracks=4.547, airpad=4.142, gen=5.1, pad=5.22, bunker=6.6, turret=7.333, super=5.0, mast=4.65, crate=10, cratep=10, cratev=10)
 VEH = ['tank', 'apc', 'scout', 'artillery', 'warden', 'gunship', 'carrier']; INF = ['rifle', 'rocket', 'engineer', 'sniper']; SMALL = ['crate', 'cratep', 'cratev']
 CN_VEH = ['ox', 'mantis', 'porcupine', 'comet', 'tortoise', 'hornet']; CN_INF = ['runner', 'guard', 'lance', 'lance_crew', 'mortar', 'mortar_crew', 'sapper'] # China: all in cn.js
 CN = CN_VEH + CN_INF + ['trench']; VEH += CN_VEH; INF += CN_INF
@@ -23,8 +23,9 @@ for k in VEH: S[k] = 6.45
 for k in INF: S[k] = 10.0
 S['trench'] = 6.6; S['hornet'] = 5.0; S['trap'] = 10; S['rigcrate'] = 10
 # buildings of the other sides, <look>_<building>: same footprint as the US one, so the same scale. An outpost is that look's Command base, smaller.
-LOOKS = dict(veil=('al-bld', 'veil'), elders=('al-bld', 'elders'), shards=('al-bld', 'shards'), ash=('ash-bld', None), an=('an-bld', None)); BLD = ['hq', 'barracks', 'garage', 'airpad', 'pad', 'gen', 'turret', 'outpost']
+LOOKS = dict(veil=('al-bld', 'veil'), elders=('al-bld', 'elders'), shards=('al-bld', 'shards'), ash=('ash-bld', None), an=('an-bld', None)); BLD = ['hq', 'barracks', 'garage', 'airpad', 'pad', 'gen', 'turret', 'outpost', 'super']
 OWN = {f'{l}_{b}': dict(u=u, n='hq' if b == 'outpost' else b, **(dict(clan=c) if c else {})) for l, (u, c) in LOOKS.items() for b in BLD}
+OWN['cn_super'] = dict(u='cn', n='super') # China shares the US buildings but has a superweapon of its own
 for k in OWN: b = k.split('_')[1]; S[k] = round(S['hq'] * 50 / 64, 3) if b == 'outpost' else S[b]
 POSES = [('walk', i / 6) for i in range(6)] + [('idle', 0), ('aim', 0), ('fire', 0)]
 RES, CAP = 1.6, 440  # sheet px per game px (a 1080p TV at the default zoom shows about 1.56)

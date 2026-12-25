@@ -62,6 +62,14 @@ const BUILD = {
     for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2 + Math.PI / 4; t.add(p); p.add(pod(0.9, 6.8, 0.8, 3.7, 0.7, 0, BLACK, 0.25), pod(1.8, 1.7, 1.5, 4.6, 0.7, 0, WHITE, 0.4), pod(1.9, 0.4, 1.6, 4.6, 1.5, 0, MAG, 0.4), bar([3.7, 6.9, 0], [2.3, 6.9, 0], 0.22, FRAME, 10), at(box(0.06, 4.0, 0.2, RED), 4.17, 5.2, 0)); }
     for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2; t.add(p); for (const z of [-0.5, 0, 0.5]) p.add(bar([3.6, 1.0, z], [5.0, 0.85, z], 0.15, FRAME, 8)); }
   },
+  super(t) { // Swarm foundry, the superweapon building: a tall hive of launch cells, small machines pouring out of the top
+    base(t, 13.6, 13.6); t.add(pod(9.4, 1.4, 9.4, 0, 0.7, 0, WHITE, 1.8), pod(9.7, 0.5, 9.7, 0, 1.1, 0, MAG, 1.8), at(cyl(3.0, 3.9, 6.4, 6, BLACK), 0, 5.2, 0), at(cyl(2.3, 2.3, 0.3, 24, RED), 0, 9.0, 0));
+    for (let i = 0; i < 6; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 3 + Math.PI / 6; t.add(p); // six ribs with a column of cells in each gap
+      p.add(bar([4.3, 1.9, 0], [3.2, 8.6, 0], 0.5, WHITE, 12), at(sph(0.62, MAG, 16, 12), 3.2, 8.7, 0), bar([3.2, 8.7, 0], [2.4, 10.2, 0], 0.28, WHITE, 10), at(sph(0.3, RED, 12, 8), 2.35, 10.35, 0));
+      const q = new THREE.Group(); q.rotation.y = i * Math.PI / 3; t.add(q); for (let k = 0; k < 4; k++) { const r = 3.42 - k * 0.2; q.add(pod(0.8, 1.05, 2.3 - k * 0.2, r, 2.3 + k * 1.45, 0, k % 2 ? MAG : WHITE, 0.3), at(box(0.08, 0.42, 1.3 - k * 0.12, RED), r + 0.42, 2.85 + k * 1.45, 0)); } }
+    t.add(ringY(3.3, 0.24, 8.55, WHITE)); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 1.2 + i * 0.33; drone(t, Math.cos(a) * r, 10.4 + i * 0.36, Math.sin(a) * r, -a - 1.6, 0.72); }
+    for (const a of [-1, 1]) for (const b of [-1, 1]) t.add(pod(1.9, 1.9, 1.9, a * 5.2, 0.7, b * 5.2, WHITE, 0.5), pod(2.0, 0.4, 2.0, a * 5.2, 1.7, b * 5.2, MAG, 0.5), bar([a * 4.6, 1.6, b * 4.6], [a * 3.0, 3.0, b * 3.0], 0.26, FRAME, 10));
+  },
   turret(t, u) { // Sentinel: a ball with an eye and two barrels
     base(t, 6.4, 6.4); t.add(at(cyl(1.5, 2.2, 1.1, 28, WHITE), 0, 1.2, 0), at(cyl(1.0, 1.1, 1.1, 24, BLACK), 0, 2.2, 0), ringY(1.12, 0.09, 1.85, RED)); for (const a of [-1, 1]) for (const b of [-1, 1]) t.add(pod(1.2, 1.0, 1.2, a * 2.1, 0.6, b * 2.1, MAG, 0.35));
     u.add(at(sph(1.45, WHITE, 28, 18), 0, 0.5, 0), at(sph(0.85, BLACK, 24, 16), 0.8, 0.5, 0), at(sph(0.5, RED, 18, 12), 1.27, 0.5, 0)); both(s => u.add(pod(1.9, 1.1, 0.75, -0.1, -0.05, s * 1.6, MAG, 0.3), xc(0.17, 0.21, 3.0, 2.2, 0.5, s * 1.6, BLACK), xc(0.26, 0.26, 0.5, 3.5, 0.5, s * 1.6, FRAME))); u.position.set(0, 3.2, 0);

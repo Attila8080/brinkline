@@ -131,6 +131,17 @@ const BUILD = {
     for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) { const y = 0.13 + i * 0.35, z = -1.05 + j * 0.42; p.add(xc(0.165, 0.165, 3.7, 0.95, y, z, i % 2 ? GL : G, 8), xc(0.13, 0.13, 0.05, 2.81, y, z, DARK, 8), xc(0.02, 0.1, 0.26, 2.92, y, z, RED, 8)); }
     aerial(t, 1.9, 2.6, 0.9, 1.5); u.position.set(-2.0, 1.32, 0);
   },
+  super(t) { // Rocket field, the superweapon building: a walled earth yard with the Comet's racks set in two rows, a fire control post between
+    const wall = (x, z, w, d) => t.add(hull3([[x - w / 2, 0, z - d / 2], [x + w / 2, 0, z - d / 2], [x - w / 2, 0, z + d / 2], [x + w / 2, 0, z + d / 2], [x - w * 0.36, 1.25, z - d * 0.36], [x + w * 0.36, 1.25, z - d * 0.36], [x - w * 0.36, 1.25, z + d * 0.36], [x + w * 0.36, 1.25, z + d * 0.36]], EARTH));
+    t.add(at(box(13.4, 0.3, 13.4, EARTH), 0, 0.15, 0), at(box(12.0, 0.16, 12.0, SL), 0, 0.36, 0)); wall(-6.3, 0, 1.7, 14.2); for (const s of [-1, 1]) { wall(0, s * 6.3, 14.2, 1.7); wall(6.4, s * 4.7, 1.6, 4.6); for (let i = 0; i < 6; i++) t.add(at(box(1.5, 0.3, 0.7, i % 2 ? CANVAS : MAG), -5 + i * 2, 1.38, s * 6.3)); }
+    for (const x of [-3.4, 1.9]) for (const s of [-1, 1]) { // a rack: legs, cradle, 5 x 4 tubes with red noses
+      const z = s * 2.95; t.add(at(box(3.6, 0.35, 3.9, GD), x, 0.6, z), at(cyl(1.3, 1.5, 0.5, 16, SL), x, 1.0, z)); for (const q of [-1, 1]) t.add(hull3(flank([[-1.2, 1.1, 1.35], [1.1, 1.1, 1.35], [-1.1, 2.5, 1.35], [-0.5, 2.5, 1.35], [-1.2, 1.1, 1.6], [1.1, 1.1, 1.6], [-1.1, 2.5, 1.6], [-0.5, 2.5, 1.6]], q).map(([a, b, c]) => [a + x, b, c + z]), GD), bar([x + 1.3, 0.8, z + q * 1.2], [x + 0.9, 3.0, z + q * 1.2], 0.11, STEEL));
+      const p = new THREE.Group(); p.position.set(x - 0.9, 2.2, z); p.rotation.z = 0.72; t.add(p); p.add(at(box(4.6, 0.16, 3.1, GD), 1.0, -0.12, 0), at(box(0.55, 2.0, 3.2, MAG), -0.4, 0.85, 0), at(box(0.4, 2.0, 3.2, MAG), 2.3, 0.85, 0));
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) { const y = 0.2 + i * 0.44, w = -1.2 + j * 0.6; p.add(xc(0.21, 0.21, 4.5, 1.1, y, w, i % 2 ? GL : G, 8), xc(0.17, 0.17, 0.05, 3.36, y, w, DARK, 8), xc(0.02, 0.15, 0.55, 3.62, y, w, RED, 8)); } }
+    t.add(at(box(2.0, 1.9, 1.7, G), 4.9, 1.4, 0), at(box(2.3, 0.25, 2.0, MAG), 4.9, 2.45, 0), at(box(0.06, 0.5, 1.2, GLASS), 5.92, 1.7, 0), at(box(0.12, 1.0, 1.6, GD), 4.6, 3.9, 0), at(box(0.05, 0.85, 1.4, SL), 4.68, 3.9, 0), bar([4.6, 2.5, 0], [4.6, 3.6, 0], 0.09, STEEL)); // fire control
+    for (const [x, z] of [[-0.8, -0.5], [-0.8, 0.5], [-1.9, 0]]) { t.add(at(box(0.9, 0.55, 0.8, WOOD), x, 0.72, z)); } for (const k of [-0.35, 0, 0.35]) t.add(xc(0.02, 0.12, 0.4, 0.95, 1.1, k, RED, 8), xc(0.13, 0.13, 1.8, -0.15, 1.1, k, GL, 8)); // spare rockets
+    t.add(bar([-5.6, 1.2, -5.6], [-5.6, 6.6, -5.6], 0.08, STEEL), at(box(1.9, 1.1, 0.05, MAG), -4.6, 6.0, -5.6));
+  },
   hornet(t) { // attack drone, one of six: X frame, four rotors, a warhead in the nose
     const DISC = M(0x30343a, { r: 0.8 }); DISC.transparent = true; DISC.opacity = 0.25; DISC.depthWrite = false;
     t.add(hull3(mir([[1.25, 0.5, 0.06], [0.75, 0.3, 0.26], [-0.9, 0.32, 0.24], [-1.1, 0.6, 0.12], [-0.6, 0.86, 0.18], [0.5, 0.8, 0.2]]), G), hull3(mir([[0.3, 0.84, 0.13], [-0.75, 0.84, 0.15], [0.3, 0.9, 0.11], [-0.75, 0.92, 0.12]]), MAG), at(sph(0.17, GLASS), 0.9, 0.36, 0), xc(0.02, 0.15, 0.4, 1.35, 0.52, 0, RED, 8));
