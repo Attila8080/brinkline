@@ -608,6 +608,22 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
       if (target) visOf(target).flash = 1;
     } else if (e.t === 'boom') {
       explode(e.x, e.y, (e.x2 || 40) * 0.6, true);
+    } else if (e.t === 'super') { // the landing of a superweapon (render.ts drawShot draws the warning and what lasts)
+      const r = e.x2 || 40;
+      if (e.cls === 'rod' && e.kind === 'china') explode(e.x, e.y, 34, true);
+      else if (e.cls === 'rod') { // a metal rod from orbit: a white flash, a tall column, a wide ring of dust
+        blast(e.x, e.y, 62, { column: true, shake: 0.9 }); groundBlast(e.x, e.y, 62, 0); add({ k: 'ring', x: e.x, y: e.y, life: 0.6, size: 20, grow: r * 2, col: 'rgba(255,255,255,0.9)' });
+        stamp(c => { crater(c, e.x, e.y, 46); scorch(c, e.x, e.y, 80); });
+      } else if (e.cls === 'hit' && e.kind === 'ashen') {
+        for (let i = 0; i < 9; i++) { const a = i * 2.4, d = Math.sqrt(i / 9) * r * 0.8; blast(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, rnd(26, 40), { delay: i * 0.05, column: i % 3 === 0, shake: i ? 0.1 : 0.9 }); }
+        for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; add({ k: 'dust', x: e.x + Math.cos(a) * r * 0.7, y: e.y + Math.sin(a) * r * 0.7, vx: Math.cos(a) * 130, vy: Math.sin(a) * 130, life: 1.8, size: 26, grow: 60, col: '170,140,95' }); }
+        stamp(c => { scorch(c, e.x, e.y, r); crater(c, e.x, e.y, r * 0.5); });
+      } else if (e.cls === 'hit' && e.kind === 'shards') {
+        for (let i = 0; i < 3; i++) add({ k: 'ring', x: e.x, y: e.y, life: 0.7, size: 10, grow: r * 1.5, col: i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(190,225,255,0.95)', t: -i * 0.09 });
+        for (let i = 0; i < 90; i++) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * r; add({ k: 'spark', x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, vx: Math.cos(a) * rnd(60, 260), vy: Math.sin(a) * rnd(60, 260), life: rnd(0.3, 0.9), size: rnd(1.5, 3.2), col: i % 3 ? '#ffffff' : '#a9d4ff' }); }
+        blast(e.x, e.y, 16, { shake: 0.8, chunks: false });
+      } else if (e.cls === 'hit') blast(e.x, e.y, 18, { shake: 0.6, chunks: false });
+      else if (e.cls === 'built') for (let i = 0; i < 14; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-90, 90), vy: rnd(-90, 90), life: rnd(0.3, 0.6), size: 2, col: i % 2 ? '#ffffff' : ANDROID_RED });
     } else if (e.t === 'death') {
       if (e.id !== undefined && e.cls === 'inf') { killedIds.add(e.id); if (killedIds.size > 200) killedIds.clear(); }
       if (e.cls === 'inf') { // a soldier: a puff of dust, no fireball

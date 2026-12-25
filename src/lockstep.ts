@@ -35,6 +35,8 @@ export function validCommand(c: any): c is Command {
     case 'load': return ids(c.ids) && Number.isInteger(c.apc);
     case 'unload': return ids(c.ids);
     case 'bunker': return Number.isInteger(c.apc) && num(c.x) && num(c.y);
+    case 'super': return Array.isArray(c.pts) && c.pts.length >= 1 && c.pts.length <= 3 && c.pts.every((q: any) => !!q && num(q.x) && num(q.y)) && Number.isInteger(c.dir);
+    case 'steer': return num(c.x) && num(c.y);
     case 'loadout': return Array.isArray(c.kinds) && c.kinds.length <= 40 && c.kinds.every((k: unknown) => typeof k === 'string' && k.length < 20);
     case 'power': return typeof c.kind === 'string' && Object.prototype.hasOwnProperty.call(POWERS, c.kind) && num(c.x) && num(c.y) && Number.isInteger(c.dir);
   }

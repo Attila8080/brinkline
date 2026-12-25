@@ -247,6 +247,7 @@ export const UNITS: Record<string, UnitDef> = {
 
 export interface BldDef {
   key: string; name: string; short: string; hp: number; s: number; p: number; time: number; radius: number; tier: number;
+  same?: boolean; // costs and stands the same whichever side builds it (a shield counts towards its health)
   trains?: string[]; income?: number; pincome?: number; max?: number; gun?: { dmg: number; range: number; cd: number };
 }
 
@@ -261,6 +262,8 @@ export const BLDS: Record<string, BldDef> = {
   // Power generator: makes the power of two level-1 masts (2 x RULES.towerPower) without holding any, so a side can tech
   // up and rush without taking masts first. No supply, no upgrades, one per player (`max`). Not a mast: no laser, no score bonus.
   gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 350, p: 0, time: 40, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
+  // the superweapon (SUPERS): one per player, and what it fires depends on the side that holds it
+  super: { key: 'super', name: 'Superweapon', short: 'SPR', hp: 1500, s: 800, p: 150, time: 60, radius: 34, tier: 3, max: 1, same: true },
   // built in the field by an APC (BUNKER below), never in a base slot
   bunker: { key: 'bunker', name: 'Wooden bunker', short: 'BNK', hp: 650, s: 100, p: 0, time: 12, radius: 28, tier: 1 },
   // dug in the field by Sappers (TRENCH below)
@@ -348,6 +351,7 @@ export const SIDES: Record<Side, SideDef> = {
 // a building's full health and shield when this side puts it up
 export function bldStats(kind: string, side: Side) {
   const d = BLDS[kind], S = SIDES[side];
+  if (d.same) { const shield = Math.round(d.hp * (S.bldShield ?? 0) / ((S.bldHp ?? 1) + (S.bldShield ?? 0))); return { hp: S.bldShield ? d.hp - shield : d.hp, shield }; }
   return { hp: d.s > 0 || S.bldShield ? Math.round(d.hp * (S.bldHp ?? 1)) : d.hp, shield: Math.round(d.hp * (S.bldShield ?? 0)) };
 }
 export const SIDE_KEYS = Object.keys(SIDES) as Side[];
@@ -356,8 +360,8 @@ export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.pro
 export const RACE_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) } };
 export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
 // what a building costs this side
-export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
-export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen'];
+export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (BLDS[kind].same ? 1 : SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
+export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen', 'super'];
 
 // Derricks (Large maps, MC feedback 24 Dec): neutral bases to take over. Captured like a mast, then switched on for a
 // one-off cost; each one held pays supply and speeds up training at all its owner's factories (up to buildMax derricks).
@@ -841,3 +845,51 @@ export const STRIKE = {
 };
 // 8 directions for the airstrike line (no trig in the sim)
 export const DIR8 = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];
+
+// ---------- superweapons ----------
+// One per side (BLDS.super). It charges on power, everybody sees where it stands and when it is ready, and the place it is
+// aimed at is marked for `delay` seconds first. It never hurts its own team, and never takes more than hqMax of a Command base.
+export const SUPER = {
+  first: sec(150), again: sec(240), // ticks of charging before the first shot, and between shots
+  drain: 0.85, // power a second while it charges; with none the countdown stands still
+  delay: sec(10),
+  hqMax: 0.25,
+  seen: 70, // px round the building that every team can see
+};
+export interface SuperDef {
+  name: string; bld: string; // the weapon and the building that fires it
+  info: string; tip: string; // what it does; how to get away from it
+  aim: 'rods' | 'lane' | 'circle' | 'steer';
+  r: number; // radius (lane: half its width)
+  dur: number; // seconds it lasts once it lands
+  dmg: number; // rods, rockets: each; circles that last: a second
+  vsBld: number; // damage to buildings, as a share of dmg
+  air: boolean; // are aircraft hit too
+}
+export const SUPERS: Record<Side, SuperDef> = {
+  us: { name: 'Thunderhead', bld: 'Uplink dish', aim: 'rods', r: 120, dur: 1.2, dmg: 700, vsBld: 1, air: false,
+    info: 'Three metal rods fall from orbit, each on a target you pick', tip: 'The circles are small: walk out of them' },
+  china: { name: 'Marching Fire', bld: 'Rocket field', aim: 'lane', r: 130, dur: 8, dmg: 130, vsBld: 1, air: false,
+    info: 'Forty rockets roll forward along a wide lane, for your army to follow', tip: 'Step sideways out of the lane' },
+  ashen: { name: 'Undermine', bld: 'Tunnel works', aim: 'circle', r: 200, dur: 30, dmg: 650, vsBld: 1, air: false,
+    info: 'The ground falls in under everything that stands on it, and poison hangs over the hole for 30 seconds', tip: 'Aircraft are safe. A crack runs towards the target first' },
+  android: { name: 'The Remaking', bld: 'Swarm foundry', aim: 'circle', r: 220, dur: 8, dmg: 70, vsBld: 1, air: true,
+    info: 'A swarm eats what it lands on and builds Picket squads out of it', tip: 'Leave at once: if nothing dies inside, it builds nothing' },
+  elders: { name: 'The Maw', bld: 'Feeding pit', aim: 'circle', r: 280, dur: 8, dmg: 100, vsBld: 1, air: false,
+    info: 'A pit drags ground units in, eats them and heals your army', tip: 'Fast units and aircraft get away. Slow, heavy ones do not' },
+  shards: { name: 'The Last Note', bld: 'Choir spire', aim: 'circle', r: 240, dur: 0.05, dmg: 250, vsBld: 2.4, air: true,
+    info: 'Breaks every enemy shield in the circle, then shatters whatever stands close together', tip: 'Spread out: a unit on its own takes the least' },
+  veil: { name: 'The Hunting Wind', bld: 'Wind caller', aim: 'steer', r: 120, dur: 15, dmg: 110, vsBld: 0.82, air: true,
+    info: 'A tornado you steer for 15 seconds. Your own units are hidden inside it', tip: 'Split up: it can only follow one group' },
+};
+// the numbers only one of them needs
+export const SUPER_FX = {
+  rods: 3, rodGap: 12, // ticks between the rods
+  lane: { len: 1200, rows: 8, per: 5, r: 55, gap: 37.5, stagger: 43 }, // rows of rockets, one row a second
+  fumes: 8, // damage a second to soldiers over the hole
+  remake: { per: 150, max: 6 }, // supply of enemies destroyed inside that makes one Picket squad
+  maw: { eat: 110, pull: 55, heal: 0.5 }, // it eats within this radius, pulls this many px a second, and heals this share of what it ate
+  note: { near: 80, per: 60, max: 850 }, // extra damage for every other enemy unit this close
+  wind: 110, // px a second
+};
+export const bldName = (kind: string, side: Side) => (kind === 'super' ? SUPERS[side].bld : BLDS[kind].name);

@@ -3,7 +3,7 @@
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
 // tools/models/guide-jobs.py).
 
-import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, isAlien, baseOf } from './data';
+import { SUPER, SUPERS, bldName, UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, isAlien, baseOf } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
@@ -81,6 +81,7 @@ export const TEXT: Record<string, string> = {
   turret: 'A fixed gun that guards your base. The upgrade gives it more damage, reach and health.',
   gen: `Makes as much power as ${num(BLDS.gen.pincome! / RULES.towerPower)} masts, so you can advance without holding any. One per player.`,
   bunker: `Built in the field by an APC. ${BUNKER.seats} squads inside shoot out, see further and take less damage. ${BUNKER.max} per player.`,
+  super: `Costs ${BLDS.super.s} supply and ${BLDS.super.p} power whatever your side. It charges for ${num(SUPER.first / TICK_HZ / 60)} minutes, then ${num(SUPER.again / TICK_HZ / 60)} minutes between shots, using ${SUPER.drain} power a second; with no power the countdown stops. Everyone sees where it stands, its countdown, and the target ${SUPER.delay / TICK_HZ} seconds before it lands. It never hurts your own side and takes at most a quarter of a Command base. Captured, it fires the new owner's weapon. One per player, and the lobby can switch superweapons off.`,
   trench: `Dug in the field by Sappers. ${TRENCH.seats} squads inside shoot out and take less damage. ${TRENCH.max} per player.`,
 };
 function pct(k: number) { return Math.round(k * 100) + '%'; }
@@ -97,7 +98,7 @@ export function entries(side: Side): Entry[] {
   const us = unitsOf(side).map(k => UNITS[k]);
   const field = [...new Set(us.map(u => u.field).filter(Boolean))] as string[];
   const bs = Object.values(BLDS).filter(b => b.key !== 'bonewall' && (b.key !== 'bunker' && b.key !== 'trench' || field.includes(b.key)));
-  return [...us.map(u => ({ key: u.key, name: nice(u.name), kind: u.cls as Kind, unit: u })), ...bs.map(b => ({ key: b.key, name: b.name, kind: 'bld' as Kind, bld: b }))];
+  return [...us.map(u => ({ key: u.key, name: nice(u.name), kind: u.cls as Kind, unit: u })), ...bs.map(b => ({ key: b.key, name: bldName(b.key, side), kind: 'bld' as Kind, bld: b }))];
 }
 
 // Damage multiplier of a against a class of target, or one kind of unit. Same rule as World.damageFrom / canHit in sim.ts
@@ -132,6 +133,7 @@ function ability(u: UnitDef): string {
 const joined = (l: string[]) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0] || '');
 function about(e: Entry, side: Side) {
   const t = e.bld && SIDES[side].trains[e.key];
+  if (e.key === 'super') { const d = SUPERS[side]; return `${d.name}. ${d.info}. To get away from it: ${d.tip[0].toLowerCase()}${d.tip.slice(1)}. ${TEXT.super}`; }
   return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[baseOf(e.key)] || '') + (e.unit ? ability(e.unit) : '');
 }
 

@@ -6,10 +6,10 @@ import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
+import { SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
-import { preloadSfx, thump, powerSfx } from './sfx';
+import { preloadSfx, thump, powerSfx, superSfx } from './sfx';
 import { say, sayGroup, clickedUnit, unitHurt, hush, preloadVoices } from './voice';
 import { onEvents, resetVfx } from './vfx';
 import { combatPing } from './music';
@@ -113,6 +113,7 @@ export interface Setup {
   seed: number;
   mode: string; // 'ffa', '2v2', ... (labels only: who is allied comes from teams)
   win?: WinKey; // how the match is won (default Total destruction)
+  supers?: boolean; // may superweapons be built (default yes)
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
@@ -121,7 +122,7 @@ export interface Setup {
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
   sandbox?: boolean;
 }
-export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; side?: Side; aiSides?: Side[] } = {}): Setup {
+export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, map?: string, opt: { teams?: TeamsKey; color?: number; win?: WinKey; weather?: WeatherSetting; supers?: boolean; side?: Side; aiSides?: Side[] } = {}): Setup {
   const n = level === 'passive' ? 2 : Math.max(2, Math.min(4, players));
   const preset = opt.teams && TEAM_PRESETS[opt.teams] && TEAM_PRESETS[opt.teams].n.includes(n) ? opt.teams : 'ffa';
   // seat colours from the preset, with seat 0's colour swapped for the one you picked
@@ -132,7 +133,7 @@ export function soloSetup(level: AiLevel, seed: number, speed = 1, players = 2, 
   for (let i = 1; i < n; i++) ps.push({ name: `${COLOR_NAMES[colors[i]]}${colors.filter(c => c === colors[i]).length > 1 ? ' ' + (colors.slice(0, i + 1).filter(c => c === colors[i]).length) : ''} AI`, ai: level });
   if (colors.filter(c => c === mine).length > 1) ps[0].name = COLOR_NAMES[mine] + ' 1';
   const sides = ps.map((_, i) => (i ? opt.aiSides?.[i - 1] : opt.side) || 'us');
-  return { speed, map, sides, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
+  return { speed, map, sides, players: ps, teams: colors.slice(), colors, me: 0, seed, mode: preset, win: winOf(opt.win), weather: weatherOf(opt.weather), supers: opt.supers !== false, label: level + (preset !== 'ffa' ? ' ' + preset : ''), sandbox: level === 'passive' };
 }
 // map start order: allies stand side by side. Players are listed team by team and given the map's starts in that order
 // (the map's 2v2 order puts starts 1-2 on one side and 3-4 on the other).
@@ -177,7 +178,7 @@ export class Game {
   selBld = 0; // selected building / site id
   cycleSet: number[] = []; cycleIdx = -1;
   radial: Radial | null = null;
-  targetMode: null | { label: string; run: (x: number, y: number) => void; power?: PowerKind; bunker?: number } = null; // bunker: the APC that will build it
+  targetMode: null | { label: string; run: (x: number, y: number) => void; power?: PowerKind; super?: { x: number; y: number }[]; bunker?: number } = null; // super: the rods aimed so far // bunker: the APC that will build it
   aimDir = 0; // direction of a power that falls in a line or a row (index into DIR8, world space)
   mode: InputMode = 'touch';
   fx: Fx[] = [];
@@ -212,6 +213,7 @@ export class Game {
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));
     this.win = winOf(setup.win);
     this.world.setWin(this.win, Math.round(WIN_MODES[this.win].min * 60 * TICK_HZ * this.speed)); // real minutes at the chosen game speed
+    this.world.supers = setup.supers !== false;
     this.world.setWeather(weatherOf(setup.weather), Math.round(60 * TICK_HZ * this.speed)); // spells last real minutes
     this.world.setDayNight(Math.round(60 * TICK_HZ * this.speed)); // the day runs in real minutes too
     this.session = new Session(this.world);
@@ -313,12 +315,12 @@ export class Game {
           break;
         }
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); say(e.kind!, 'select'); this.lastAlert = { x: e.x, y: e.y }; } break;
-        case 'built': if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} ready`); sfx('built_' + e.kind); } break;
+        case 'built': if (e.owner === this.me) { this.toast(`${this.bldName(e.kind!, e.owner)} ready${e.kind === 'super' ? `: ${SUPERS[this.pl.side].name} is charging` : ''}`); sfx('built_' + e.kind); } break;
         case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier, this.pl.side).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
         case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? (e.cls === 'gen' ? `Mast generator Level ${e.prev} ready` : `Mast laser Level ${e.prev} ready`) : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(e.kind === 'camo' ? `${SNIPER.camo.name} done: snipers that keep still are hidden` : `${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
-        case 'sold': if (e.owner === this.me && !e.prev) { this.toast(`${BLDS[e.kind!].name} sold`); sfx('ui_radial'); } break; // (prev: a power's turret or wall whose time is up)
+        case 'sold': if (e.owner === this.me && !e.prev) { this.toast(`${this.bldName(e.kind!, e.owner)} sold`); sfx('ui_radial'); } break; // (prev: a power's turret or wall whose time is up)
         case 'crate': {
           const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 ?? RULES.crateValue}`;
           const color = e.kind === 'power' ? '#ff6b5a' : e.kind === 'vehicle' ? '#7fc4ff' : '#ffe066';
@@ -335,8 +337,8 @@ export class Game {
         } break;
         case 'unload': if (e.owner === this.me) { sfx('ui_command', 0.6); if (this.onScreen(e.x, e.y)) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 34, y2: 0, life: 14, max: 14, color: '#9fffb0' }); } break;
         case 'captured':
-          if (e.owner === this.me) { this.toast(`${BLDS[e.kind!].name} captured`); sfx('tower_captured'); }
-          else if (e.prev === this.me) { this.toast(`The enemy captured your ${BLDS[e.kind!].name}!`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+          if (e.owner === this.me) { this.toast(`${this.bldName(e.kind!, e.owner)} captured`); sfx('tower_captured'); }
+          else if (e.prev === this.me) { this.toast(`The enemy captured your ${this.bldName(e.kind!, this.me)}!`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           else if (this.world.isAlly(this.me, e.owner) && e.kind === 'hq') this.toast(`${this.nameOf(e.owner)} captured an enemy Command base`);
           break;
         case 'breach': {
@@ -366,6 +368,7 @@ export class Game {
           if (e.kind === 'emp' || e.kind === 'stasis') sfx('drift_jam', 0.7 * this.earOf(e.x, e.y)); else if (e.kind === 'quake') { sfx('boom', this.earOf(e.x, e.y), 0, 0.55); thump(1); }
           break;
         }
+        case 'super': this.superEvent(e); break;
         case 'trap':
           if (e.kind === 'sprung') {
             if (e.owner === this.me) this.toast('Your trap went off');
@@ -613,6 +616,7 @@ export class Game {
       case 'stop': if (this.sel.size) this.issue({ t: 'stop', ids: [...this.sel] }); break;
       case 'cancel':
         if (this.targetMode) { this.targetMode = null; break; }
+        if (this.steering()) { this.windFree = true; this.toast('The wind keeps going where you last sent it'); break; }
         if (this.radial) { this.radialBack(); break; }
         this.sel.clear(); this.selBld = 0; this.cycleSet = [];
         break;
@@ -804,14 +808,14 @@ export class Game {
       : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'
       : `Supply crate: drive any ground unit over it for +${e.value || RULES.crateValue}`);
     else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`${this.whose(e.owner)} ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
-    else if (e.type === 'bld') this.toast(`${this.whose(e.owner)} ${BLDS[e.kind].name}`);
+    else if (e.type === 'bld') this.toast(`${this.whose(e.owner)} ${this.bldName(e.kind, e.owner)}`);
   }
 
   whose(o: number) { return this.world.isAlly(this.me, o) ? `${this.nameOf(o)}'s` : this.world.players.length > 2 ? `${this.nameOf(o)}'s` : 'Enemy'; }
 
   // ----- commander powers -----
   power(k: PowerKind) { return powerOf(this.pl.side, k); } // my side's version of it
-  aimTurns() { const k = this.targetMode?.power; return !!k && !!(this.power(k).line || this.power(k).turns); }
+  aimTurns() { if (this.targetMode?.super) return SUPERS[this.pl.side].aim === 'lane'; const k = this.targetMode?.power; return !!k && !!(this.power(k).line || this.power(k).turns); }
   powerReady(k: PowerKind) { const d = this.power(k), pl = this.pl; return pl.alive && pl.tier >= d.tier && pl.cp >= d.cost && (pl.pready[k] || 0) <= this.world.tick; }
   powerReason(k: PowerKind) {
     const d = this.power(k), pl = this.pl;
@@ -820,6 +824,73 @@ export class Game {
     if (wait > 0) return `Cooling down: ${Math.ceil(wait / TICK_HZ)}s`;
     if (pl.cp < d.cost) return `Need ${Math.ceil(d.cost - pl.cp)} more ★ (destroy enemies, take masts)`;
     return '';
+  }
+  // ----- the superweapon -----
+  mySuper() { return this.world.superOf(this.me); }
+  superBlock(): string {
+    const b = this.mySuper(), t = (n: number) => { const s = Math.ceil(n / this.hz); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    if (!b) return `Build your ${SUPERS[this.pl.side].bld} first (Tier 3)`;
+    if (!b.built) return `${SUPERS[this.pl.side].bld} still being built`;
+    if (b.sellT > 0) return 'Being sold';
+    if (this.world.starved(b)) return `No power: the countdown stands still at ${t(b.chg)}. Take a mast`;
+    return b.chg > 0 ? `Charging: ${t(b.chg)}` : '';
+  }
+  superItem(): RItem {
+    const d = SUPERS[this.pl.side];
+    const it: RItem = { label: d.name, info: `${d.info}. Everybody sees the target ${SUPER.delay / TICK_HZ} seconds before it lands`, enabled: () => !this.superBlock(), reason: () => this.superBlock(),
+      progress: () => { const b = this.mySuper(); return b && b.built && b.chg > 0 ? 1 - b.chg / (b.taken ? SUPER.again : SUPER.first) : 0; },
+      run: () => { this.radial = null; this.selBld = 0; this.aimDir = this.screenRightDir(); this.aimSuper([]); } };
+    liveSub(it, () => { const b = this.mySuper(); return !b ? 'not built' : !b.built ? 'building' : this.world.starved(b) ? 'no power' : b.chg > 0 ? this.superBlock().replace('Charging: ', '') : 'fire'; });
+    return it;
+  }
+  aimSuper(pts: { x: number; y: number }[]) {
+    const d = SUPERS[this.pl.side], n = d.aim === 'rods' ? SUPER_FX.rods : 1;
+    this.targetMode = { label: n > 1 ? `${d.name}, rod ${pts.length + 1} of ${n}` : d.name, super: pts, run: (x, y) => {
+      const why = this.superBlock(); if (why) { this.toast(why); sfx('ui_error'); return; }
+      if (!this.world.canStrike(this.me, x, y)) { this.toast('You can only aim where your side has seen'); sfx('ui_error'); this.aimSuper(pts); return; }
+      const all = [...pts, { x, y }];
+      this.fx.push({ t: 'ring', x, y, x2: 60, y2: 0, life: 18, max: 18, color: '#ffe066' }); sfx('ui_command', 0.8);
+      if (all.length < n) this.aimSuper(all); else this.issue({ t: 'super', pts: all, dir: this.aimDir });
+    } };
+  }
+  // the strip under the top bar: my own one that is ready fires, everything else is looked at
+  superChip(id: string) {
+    const n = +id.slice(1), b = id[0] === 'b' ? this.world.get(n) : undefined, s = id[0] === 's' ? this.world.shots.find(q => q.id === n) : undefined;
+    if (b && b.owner === this.me && !this.superBlock()) { this.radial = null; this.selBld = 0; this.aimDir = this.screenRightDir(); this.aimSuper([]); return; }
+    const at = b || s; if (!at) return;
+    this.lookAt(at.x, at.y); if (b) this.toast(b.owner === this.me ? this.superBlock() : `${this.whose(b.owner)} ${bldName('super', this.world.players[b.owner].side)}. Destroy it, capture it, or take their masts so it runs out of power`);
+  }
+  // the Hunting Wind while it listens to me (Cancel lets go of it)
+  windFree = false; steerAt = 0; steerTo = { x: -1, y: -1 };
+  steering() {
+    const t = this.world.tick, s = this.world.shots.find(q => q.side === 'veil' && q.owner === this.me && t >= q.start && t < q.end);
+    if (!s) { this.windFree = false; return null; }
+    return this.windFree || !this.pl.alive || this.over ? null : s;
+  }
+  steer(p: { x: number; y: number }) { // four orders a second at most: the wind turns slower than that
+    const t = this.world.tick; if (t < this.steerAt + 5 && t >= this.steerAt || Math.hypot(p.x - this.steerTo.x, p.y - this.steerTo.y) < 12) return;
+    this.steerAt = t; this.steerTo = p; this.issue({ t: 'steer', x: Math.round(p.x), y: Math.round(p.y) });
+  }
+  bldName(kind: string, owner: number) { return bldName(kind, this.world.players[owner]?.side || 'us'); }
+  superEvent(e: SimEvent) {
+    const side = e.kind as Side, d = SUPERS[side], mine = e.owner === this.me, ally = !mine && this.world.isAlly(this.me, e.owner), ear = this.earOf(e.x, e.y), pan = this.panOf(e.x, e.y);
+    const who = mine ? 'Your' : ally ? `${this.nameOf(e.owner)}'s` : this.world.players.length > 2 ? `${this.nameOf(e.owner)}'s` : 'The enemy';
+    const near = () => this.ownNear(e.x, e.y, d.aim === 'lane' ? SUPER_FX.lane.len / 2 : (e.x2 || 0) + 60) || this.world.shots.some(s => s.owner === e.owner && s.pts.some(p => this.ownNear(p.x, p.y, d.r + 40)));
+    switch (e.cls) {
+      case 'start': if (!mine) { this.toast(`${who} ${d.bld} is going up: ${d.name} on the way`); if (!ally) { sfx('under_attack', 0.7); this.lastAlert = { x: e.x, y: e.y }; } } break;
+      case 'ready': this.toast(mine ? `${d.name} is ready to fire` : `${who} ${d.name} is ready`); superSfx('ready', side, mine || ally ? 0.8 : 1); if (!mine && !ally) this.lastAlert = { x: e.x, y: e.y }; break;
+      case 'aim':
+        superSfx('aim', side); hush(3);
+        if (mine || ally) this.toast(`${who} ${d.name}: ${SUPER.delay / TICK_HZ} seconds`);
+        else { this.toast(near() ? `${d.name} is coming down on you! ${d.tip}` : `Enemy ${d.name} incoming. ${d.tip}`); this.lastAlert = { x: e.x, y: e.y }; }
+        break;
+      case 'hit': case 'rod':
+        if (ear > 0) superSfx(e.cls, side, ear, pan);
+        if (mine && side === 'veil') { this.steerTo = { x: -1, y: -1 }; this.steerAt = 0; if (this.mode === 'gamepad') this.lookAt(e.x, e.y); } // the middle of the screen steers it: start there
+        if (near()) combatPing();
+        break;
+      case 'built': if (ear > 0) sfx('android_rebuilt', 0.6 * ear, pan); if (mine && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ff8a7a', text: '+1 Picket' }); break;
+    }
   }
   powersRadial(): Radial {
     const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [] };
@@ -835,6 +906,7 @@ export class Game {
           this.targetMode = { label: d.name, power: k, run: (x, y) => this.castPower(k, x, y) };
         } });
     }
+    if (this.mySuper()) r.items.push(this.superItem());
     return r;
   }
   // the DIR8 direction closest to "left to right on screen", so the airstrike line starts level with the camera
@@ -874,11 +946,12 @@ export class Game {
     if (e.kind === 'hq' || e.kind === 'outpost') { this.radial = this.baseRadial(e); return; }
     if (this.isMyBunker(e) && e.built) { this.radial = this.bunkerRadial(e); return; }
     if (!e.built && FIELD[e.kind]) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [{ label: 'Info', sub: 'garrison', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } }] }; return; }
-    if (!e.built) { this.radial = { title: BLDS[e.kind].name + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
+    if (!e.built) { this.radial = { title: this.bldName(e.kind, e.owner) + ' (building)', wx: e.x, wy: e.y, hi: 0, parent: null, items: [this.cancelItem(e, 'Cancel build', '100% back')] }; return; }
     if (e.owner !== this.me) { this.radial = null; return; }
     if (BLDS[e.kind].trains) { this.radial = this.trainRadial(e.kind, e, null, e.x, e.y); this.radial.items.push(this.upgradeItem(e), this.sellItem(e, this.radial)); return; }
-    const r: Radial = { title: BLDS[e.kind].name, wx: e.x, wy: e.y, hi: 0, parent: null, items: [] };
-    r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${+((BLDS[e.kind].income || 0) * (e.lvl >= 2 ? BLD_UP.padIncome : 1) * RULES.supplyMul).toFixed(2)} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
+    const r: Radial = { title: this.bldName(e.kind, e.owner), wx: e.x, wy: e.y, hi: 0, parent: null, items: [] };
+    if (e.kind === 'super') r.items.push(this.superItem());
+    else r.items.push({ label: 'Info', sub: BLDS[e.kind].income ? `+${+((BLDS[e.kind].income || 0) * (e.lvl >= 2 ? BLD_UP.padIncome : 1) * RULES.supplyMul).toFixed(2)} supply/s` : 'defence', info: bldInfo(e.kind), enabled: () => true, run: () => { this.toast(`${BLDS[e.kind].name}: ${bldInfo(e.kind)}`); } });
     if (BLD_LEVELS[e.kind]) r.items.push(this.upgradeItem(e));
     r.items.push(this.sellItem(e, r));
     this.radial = r;
@@ -938,7 +1011,7 @@ export class Game {
   }
   confirmSell(b: Ent, parent: Radial | null): Radial {
     const v = this.sellValue(b);
-    return { title: `Sell ${BLDS[b.kind].name}?`, wx: b.x, wy: b.y, hi: 0, parent, items: [
+    return { title: `Sell ${this.bldName(b.kind, b.owner)}?`, wx: b.x, wy: b.y, hi: 0, parent, items: [
       { label: 'Confirm sell', sub: '+' + this.costText(v.s, v.p), info: 'Dismantles in 3 seconds', enabled: () => !this.sellBlock(b), reason: () => this.sellBlock(b),
         run: () => { this.sellNow(b); } },
       { label: 'Keep it', sub: 'back', enabled: () => true, run: () => { this.radial = parent; } },
@@ -949,7 +1022,7 @@ export class Game {
     if (why) { this.toast(why); sfx('ui_error'); return false; }
     this.issue(b.built ? { t: 'sell', bld: b.id } : { t: 'cancel', bld: b.id });
     this.radial = null; this.selBld = 0;
-    this.toast(b.built ? `Selling ${BLDS[b.kind].name}` : `${BLDS[b.kind].name} cancelled, full refund`);
+    this.toast(b.built ? `Selling ${this.bldName(b.kind, b.owner)}` : `${this.bldName(b.kind, b.owner)} cancelled, full refund`);
     return true;
   }
   // Delete key: sell the selected building (asks once through the confirm radial)
@@ -1050,17 +1123,18 @@ export class Game {
   atMax(k: string) { const m = BLDS[k].max; return !!m && this.world.countBlds(this.me, k) >= m; }
 
   buildRadial(base: Ent, slot: number, parent: Radial | null): Radial {
-    const items: RItem[] = SLOT_BUILDS.map(k => {
+    const builds = SLOT_BUILDS.filter(k => k !== 'super' || this.world.supers);
+    const items: RItem[] = builds.map(k => {
       const d = BLDS[k], c = this.world.costOf(k, this.me);
       return {
-        label: d.name, sub: this.costText(c.s, c.p), info: bldInfo(k, this.pl.side),
+        label: this.bldName(k, this.me), sub: this.costText(c.s, c.p), info: bldInfo(k, this.pl.side),
         badge: () => d.tier > this.pl.tier ? '🔒' : '',
         enabled: () => d.tier <= this.pl.tier && this.afford(c.s, c.p) && !base.slots[slot] && !this.atMax(k),
         reason: () => (base.slots[slot] ? 'Slot taken' : this.atMax(k) ? `Only ${d.max} each` : this.shortReason(c.s, c.p, d.tier)),
-        run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${d.name}`); },
+        run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${this.bldName(k, this.me)}`); },
       };
     });
-    items.forEach((it, i) => { const k = SLOT_BUILDS[i], d = BLDS[k], c = this.world.costOf(k, this.me); liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(c.s, c.p)); });
+    items.forEach((it, i) => { const k = builds[i], d = BLDS[k], c = this.world.costOf(k, this.me); liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(c.s, c.p)); });
     return { title: `Build (slot ${slot + 1})`, items, wx: this.world.slotPos(base, slot).x, wy: this.world.slotPos(base, slot).y, hi: 0, parent };
   }
 
@@ -1161,7 +1235,7 @@ export class Game {
       if (!b) return '';
       if (b.type === 'site') return 'Expansion site';
       if (b.type === 'tower') return `Signal mast · ${b.laser ? 'laser Level ' + b.laser : 'no laser'} · generator Level ${b.gen + 1} · +${+this.world.mastPower(b).toFixed(2)}⚡/s${b.upProg ? (b.upGen ? ' · generator upgrading…' : ' · fitting laser…') : ''}`;
-      return `${BLDS[b.kind].name}  ${Math.ceil(b.hp)}/${Math.round(b.maxHp)}${b.shMax && b.built ? `  · shield ${Math.ceil(b.sh)}/${Math.round(b.shMax)}` : ''}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${FIELD[b.kind] && b.built ? `  · ${this.world.occupants(b).length}/${FIELD[b.kind].seats} inside` : ''}${BLDS[b.kind].pincome && b.built ? `  · +${+BLDS[b.kind].pincome!.toFixed(2)}⚡/s` : ''}`;
+      return `${this.bldName(b.kind, b.owner)}  ${Math.ceil(b.hp)}/${Math.round(b.maxHp)}${b.shMax && b.built ? `  · shield ${Math.ceil(b.sh)}/${Math.round(b.shMax)}` : ''}${b.queue.length ? `  · queue ${b.queue.length}` : ''}${FIELD[b.kind] && b.built ? `  · ${this.world.occupants(b).length}/${FIELD[b.kind].seats} inside` : ''}${BLDS[b.kind].pincome && b.built ? `  · +${+BLDS[b.kind].pincome!.toFixed(2)}⚡/s` : ''}`;
     }
     if (!this.sel.size) return '';
     const counts: Record<string, number> = {};
@@ -1236,11 +1310,13 @@ export function unitInfo(k: string) {
     : k === 'apc' ? `Carries ${d.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
+const clockOf = (t: number) => `${Math.floor(t / TICK_HZ / 60)}:${String(Math.floor(t / TICK_HZ) % 60).padStart(2, '0')}`;
 export function bldInfo(k: string, side: Side = 'us') {
   const d = BLDS[k];
   if (d.income) return `+${+(d.income * RULES.supplyMul).toFixed(2)} supply per second`;
   if (d.pincome) return `+${+d.pincome.toFixed(2)}⚡/s power, as much as ${Math.round(d.pincome / RULES.towerPower)} masts, without holding any. Tech up and rush early. No supply${d.max ? `. Only ${d.max} each` : ''}`;
   if (d.trains) return `Trains ${trainsOf(k, side)!.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
+  if (k === 'super') return `${SUPERS[side].name}: ${SUPERS[side].info.toLowerCase()}. Charges ${clockOf(SUPER.first)}, then ${clockOf(SUPER.again)} between shots, on ${SUPER.drain}⚡/s. Everybody sees it. Only 1 each`;
   if (d.gun) return 'Defensive gun, hits ground and air';
   if (FIELD[k]) return `${k === 'trench' ? 'Dug by Sappers' : 'Built by an APC'}. ${fieldPerks(k)}; cannot be sold, build a new one when one is destroyed`;
   return '';
@@ -1268,7 +1344,7 @@ export function genInfo(lv: number, value = 1) {
 }
 // what a tier unlocks, by name (Tech up info and the unlock toast)
 export function tierUnlocks(t: number, side: Side = 'us') {
-  return [...Object.values(SIDES[side].trains).flat().map(k => UNITS[k]).filter(d => d.tier === t).map(d => d.name.replace(' (super unit)', '')), ...SLOT_BUILDS.filter(k => BLDS[k].tier === t).map(k => BLDS[k].name)];
+  return [...Object.values(SIDES[side].trains).flat().map(k => UNITS[k]).filter(d => d.tier === t).map(d => d.name.replace(' (super unit)', '')), ...SLOT_BUILDS.filter(k => BLDS[k].tier === t).map(k => bldName(k, side))];
 }
 // a radial sub-label that is re-read every frame (it changes with tier, money, selling)
 export function liveSub(it: RItem, f: () => string) { Object.defineProperty(it, 'sub', { get: f, configurable: true }); }

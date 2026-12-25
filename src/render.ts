@@ -5,8 +5,8 @@
 
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
-import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, PowerKind, powerOf, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, DERRICK, SIDE_POWER, RACE_SKILL, baseOf } from './data';
+import { Ent, Zone, World, Trap, Fuse, Shot } from './sim';
+import { Side, SUPER, SUPERS, SUPER_FX, UNITS, BLDS, RULES, PCOL, PDARK, PowerKind, powerOf, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, DERRICK, SIDE_POWER, RACE_SKILL, baseOf } from './data';
 import { Assets } from './assets';
 import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive, drawBroken, BREAK_STEPS } from './models';
 import { Vision } from './vision';
@@ -216,8 +216,14 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
   for (const z of g.world.zones) drawZone(ctx, z, g);
+  for (const s of g.world.shots) drawShot(ctx, s, g);
   for (const f of g.world.fuses) if (V.visibleAt(f.x, f.y) || g.world.isAlly(g.me, f.owner)) { setZ(f.x, f.y); ground(ctx); drawFuse(ctx, f, g.world.tick); clearZ(ctx); }
   if (ov.aim && g.targetMode?.bunker) { const kind = UNITS[g.world.get(g.targetMode.bunker)?.kind || '']?.field || 'bunker'; drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending(kind), kind), kind); }
+  if (g.targetMode?.super) { // the rods aimed so far, and where this one would go
+    const side = g.pl.side, v = DIR8[g.aimDir];
+    g.targetMode.super.forEach((p, i) => superMark(ctx, side, p.x, p.y, v[0], v[1], '255,224,102', 1, String(i + 1)));
+    if (ov.aim) superMark(ctx, side, ov.aim.x, ov.aim.y, v[0], v[1], g.world.canStrike(g.me, ov.aim.x, ov.aim.y) ? '255,224,102' : '255,255,255', 0.8, '');
+  }
   if (ov.aim && g.targetMode?.power) drawAim(ctx, g, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
   // bars and pips above everything
@@ -243,6 +249,11 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       }
       upright(ctx, b.x, b.y, H);
       if (b.lvl > 1) pill(ctx, b.x - b.radius - 10, b.y - (ISO ? b.radius * 0.5 : b.radius), 'L' + b.lvl, '#ffe066');
+    }
+    if (b.kind === 'super' && b.built && !b.sellT) { // its countdown, for everybody to see
+      const low = g.world.starved(b), s = Math.ceil(b.chg / g.hz);
+      if (!b.chg) { const p = 0.5 + 0.5 * Math.sin(time * 4); ground(ctx); ctx.strokeStyle = hexA(PCOL[b.owner], 0.35 + p * 0.6); ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 12 + p * 5, 0, Math.PI * 2); ctx.stroke(); }
+      upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 20 : b.radius + 22), b.chg ? `${low ? 'no power ' : ''}${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'READY', low ? '#ff8a7a' : b.chg ? '#ffffff' : '#ffe066');
     }
     if (b.dieT > 0 && b.kind !== 'bonewall') { upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 18 : b.radius + 20), `${Math.ceil(b.dieT / 20)}s`, '#ffe066'); } // a turret that will not stay
     if (b.breachBy >= 0 && g.seesEnt(b)) { // breached Command base: red ring runs down until the breach times out
@@ -1358,6 +1369,14 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     else if (e.type === 'bld') { ctx.fillStyle = PCOL[e.owner]; const k = e.kind === 'hq' ? 5 : 3; ctx.fillRect(x - k, y - k, k * 2, k * 2); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x - k, y - k, k * 2, k * 2); }
     else if (e.type === 'unit') { ctx.fillStyle = PCOL[e.owner]; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
   }
+  for (const e of g.world.ents.values()) if (e.kind === 'super') { // superweapons: a star in the owner's colour, and what is on its way
+    const x = e.x * s, y = e.y * s; ctx.fillStyle = PCOL[e.owner]; ctx.strokeStyle = e.built && !e.chg ? '#ffe066' : '#000'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 2.8 : 6.5; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  for (const q of g.world.shots) {
+    const L = SUPERS[q.side].aim === 'lane' ? SUPER_FX.lane.len / 2 : 0, now = g.world.tick >= q.start && SUPERS[q.side].aim === 'steer'; ctx.strokeStyle = q.owner === g.me ? '#ffe066' : '#ff5a3c'; ctx.lineWidth = 1.5 + (Math.sin(time * 8) > 0 ? 1 : 0);
+    for (const p of now ? [q] : q.pts) { ctx.beginPath(); if (L) { ctx.moveTo((p.x - q.dx * L) * s, (p.y - q.dy * L) * s); ctx.lineTo((p.x + q.dx * L) * s, (p.y + q.dy * L) * s); } else ctx.arc(p.x * s, p.y * s, Math.max(4, q.r * s), 0, Math.PI * 2); ctx.stroke(); }
+  }
   const cs = [g.s2w(0, 0), g.s2w(g.view.w, 0), g.s2w(g.view.w, g.view.h), g.s2w(0, g.view.h)];
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); cs.forEach((c, i) => i ? ctx.lineTo(c.x * s, c.y * s) : ctx.moveTo(c.x * s, c.y * s)); ctx.closePath(); ctx.stroke();
 }
@@ -1971,6 +1990,100 @@ function drawZone(ctx: CanvasRenderingContext2D, z: Zone, g: Game) {
   dashRing(ctx, z.x, z.y, z.r, `rgba(${col},${0.8 * fade})`, 3, [14, 8], -time * 30);
   if (z.kind === 'repair') { const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(${col},${(1 - p) * 0.5 * fade})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke(); }
   if (z.kind === 'aircover') for (const k of [0, Math.PI]) circling(ctx, z, 24, 1.8, k, z.owner);
+}
+// ---------- superweapons on the map ----------
+// the area one of them will hit: a circle, or a lane with an arrow
+function superMark(ctx: CanvasRenderingContext2D, side: Side, x: number, y: number, dx: number, dy: number, rgb: string, a: number, label: string, fill = 0.12) {
+  const d = SUPERS[side], L = SUPER_FX.lane.len;
+  setZ(x, y); ground(ctx); ctx.setLineDash([14, 9]); ctx.lineDashOffset = -time * 30; ctx.lineWidth = 3.5; ctx.strokeStyle = `rgba(${rgb},${a})`; ctx.fillStyle = `rgba(${rgb},${fill})`;
+  if (d.aim === 'lane') { ctx.beginPath(); for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) ctx.lineTo(x + dx * p * L / 2 - dy * q * d.r, y + dy * p * L / 2 + dx * q * d.r); ctx.closePath(); }
+  else { ctx.beginPath(); ctx.arc(x, y, d.r, 0, Math.PI * 2); }
+  ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  if (d.aim === 'lane') for (let i = -2; i <= 2; i++) { const k = i * L / 6 + (time * 60) % (L / 6) - L / 12, w = d.r * 0.4, X = x + dx * k, Y = y + dy * k; ctx.beginPath(); ctx.moveTo(X - dx * w - dy * w, Y - dy * w + dx * w); ctx.lineTo(X, Y); ctx.lineTo(X - dx * w + dy * w, Y - dy * w - dx * w); ctx.stroke(); }
+  if (side === 'elders') { ctx.beginPath(); ctx.arc(x, y, SUPER_FX.maw.eat, 0, Math.PI * 2); ctx.stroke(); }
+  if (label) { upright(ctx, x, y, 0); ctx.font = 'bold 30px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(label, x, y); ctx.fillStyle = `rgb(${rgb})`; ctx.fillText(label, x, y); }
+  ground(ctx); clearZ(ctx);
+}
+// a crack in the ground from a to b, as far as k (0..1); the same every frame
+function crack(ctx: CanvasRenderingContext2D, ax: number, ay: number, bx: number, by: number, k: number, a: number) {
+  const L = Math.hypot(bx - ax, by - ay) || 1, n = Math.max(3, Math.floor(L / 34)), nx = -(by - ay) / L, ny = (bx - ax) / L, m = Math.floor(n * k), off = (i: number) => (i <= 0 || i >= n ? 0 : (hash01(i * 7 + Math.floor(ax)) - 0.5) * 34);
+  const line = () => { ctx.beginPath(); for (let i = 0; i <= m; i++) { const t = i / n, o = off(i); ctx.lineTo(ax + (bx - ax) * t + nx * o, ay + (by - ay) * t + ny * o); } ctx.stroke(); };
+  ctx.lineJoin = 'round'; ctx.strokeStyle = `rgba(120,90,55,${0.6 * a})`; ctx.lineWidth = 11; line(); ctx.strokeStyle = `rgba(22,14,8,${0.95 * a})`; ctx.lineWidth = 5; line();
+  for (let i = 2; i < m; i += 3) { const t = i / n, x = ax + (bx - ax) * t + nx * off(i), y = ay + (by - ay) * t + ny * off(i), q = hash01(i * 3) < 0.5 ? -1 : 1; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + nx * q * 26 + (bx - ax) / L * 14, y + ny * q * 26 + (by - ay) / L * 14); ctx.stroke(); }
+}
+function disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, stops: [number, string][]) {
+  const gr = ctx.createRadialGradient(x, y, 0, x, y, r); for (const [k, c] of stops) gr.addColorStop(k, c); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+let windAt = { id: 0, x: 0, y: 0 };
+function drawShot(ctx: CanvasRenderingContext2D, s: Shot, g: Game) {
+  const t = g.world.tick, pend = t < s.start, mine = s.owner === g.me, friend = g.world.isAlly(s.owner, g.me), rgb = mine ? '255,224,102' : friend ? '160,220,255' : '255,90,60';
+  const k = pend ? 1 - (s.start - t) / SUPER.delay : 1, age = (t - s.start) / 20, left = (s.end - t) / 20, fade = Math.max(0, Math.min(1, age / 0.4 + 0.1, left / 1.2)), d = SUPERS[s.side];
+  if (s.side === 'ashen') crack(ctx, s.ox, s.oy, s.x, s.y, pend ? k : 1, pend ? 1 : Math.min(1, left / 6));
+  // the warning stays until the last rod or rocket is down
+  if (pend || d.aim === 'rods' || d.aim === 'lane') {
+    const secs = Math.ceil((s.start - t) / g.hz);
+    s.pts.forEach((p, i) => { if (pend || d.aim === 'lane' || i >= s.n) superMark(ctx, s.side, p.x, p.y, s.dx, s.dy, rgb, 0.7 + 0.3 * Math.sin(time * 8), pend ? String(secs) : '', 0.08 + k * 0.14); });
+  }
+  if (pend && s.side === 'shards') for (let i = 0; i < 4; i++) { const q = (time * (0.5 + k) + i / 4) % 1; setZ(s.x, s.y); ground(ctx); ctx.strokeStyle = `rgba(215,238,255,${q * 0.8 * k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.x, s.y, s.r * (1 - q), 0, Math.PI * 2); ctx.stroke(); }
+  // rods and rockets still in the air
+  if (d.aim === 'rods' || d.aim === 'lane') for (let n = s.n; n < s.n + 8; n++) {
+    const p = g.world.rodAt(s, n); if (!p) break;
+    const T = s.side === 'us' ? 10 : 16, h = (p.at - t) / T; if (h > 1 || h < 0) continue;
+    const from = s.side === 'us' ? 900 : 620, H = h * from; setZ(p.x, p.y);
+    ground(ctx); disc(ctx, p.x, p.y, 46 * (1.2 - h), [[0, `rgba(0,0,0,${0.5 * (1 - h)})`], [1, 'rgba(0,0,0,0)']]);
+    upright(ctx, p.x, p.y, 0); const y = p.y - (VIEW.iso ? H : H * 0.5), lean = s.side === 'us' ? 0 : H * 0.35;
+    const gr = ctx.createLinearGradient(0, y - 200, 0, y); gr.addColorStop(0, 'rgba(255,240,200,0)'); gr.addColorStop(1, s.side === 'us' ? 'rgba(255,255,255,0.95)' : 'rgba(255,190,110,0.9)');
+    ctx.strokeStyle = gr; ctx.lineWidth = s.side === 'us' ? 9 : 5; ctx.beginPath(); ctx.moveTo(p.x - lean - (s.side === 'us' ? 0 : 60), y - 200); ctx.lineTo(p.x - lean, y); ctx.stroke();
+    ctx.strokeStyle = s.side === 'us' ? '#3b4048' : '#5c6b46'; ctx.lineWidth = s.side === 'us' ? 6 : 4; ctx.beginPath(); ctx.moveTo(p.x - lean, y - (s.side === 'us' ? 46 : 20)); ctx.lineTo(p.x - lean, y); ctx.stroke();
+    ground(ctx); clearZ(ctx);
+  }
+  if (pend) { clearZ(ctx); return; }
+  setZ(s.x, s.y); ground(ctx);
+  switch (s.side) {
+    case 'ashen': { // the hole, and the fumes over it
+      const o = Math.min(1, left / 4);
+      disc(ctx, s.x, s.y, s.r * 0.94, [[0, `rgba(12,8,5,${0.92 * o})`], [0.62, `rgba(34,23,14,${0.85 * o})`], [0.86, `rgba(96,70,42,${0.65 * o})`], [1, 'rgba(120,90,55,0)']]);
+      for (let i = 0; i < 16; i++) { const a = i * 0.3927 + hash01(i + s.id) * 0.3, q = s.r * (0.74 + hash01(i * 3 + s.id) * 0.2), w = 9 + hash01(i * 5) * 12; ctx.fillStyle = `rgba(${i % 2 ? '110,82,52' : '78,58,38'},${o})`; poly(ctx, s.x + Math.cos(a) * q, s.y + Math.sin(a) * q, w, 5, i); ctx.fill(); }
+      dustCloud(ctx, s.x, s.y, s.r, '150,190,70', 0.26 * fade, 0.18);
+      break;
+    }
+    case 'android': { // the swarm: a grey haze full of small bright machines going round
+      disc(ctx, s.x, s.y, s.r, [[0, `rgba(30,32,36,${0.5 * fade})`], [0.7, `rgba(60,62,68,${0.42 * fade})`], [1, 'rgba(60,62,68,0)']]);
+      dashRing(ctx, s.x, s.y, s.r, `rgba(255,90,72,${0.8 * fade})`, 3, [14, 8], -time * 40);
+      for (let i = 0; i < 150; i++) {
+        const h = hash01(i + 3), a = i * 2.4 + time * (1.4 + h * 2.2) * (i % 2 ? 1 : -1), q = Math.sqrt(hash01(i * 7)) * s.r, x = s.x + Math.cos(a) * q, y = s.y + Math.sin(a) * q, hi = 10 + 50 * (0.5 + 0.5 * Math.sin(time * 5 * h + i));
+        ground(ctx, hi); ctx.fillStyle = i % 3 ? `rgba(225,228,232,${0.95 * fade})` : `rgba(255,90,72,${fade})`; ctx.fillRect(x - 2, y - 2, 4, 4);
+      }
+      break;
+    }
+    case 'elders': { // a pit with teeth; the sand runs into it in a spiral
+      disc(ctx, s.x, s.y, s.r, [[0, `rgba(20,5,30,${0.75 * fade})`], [0.45, `rgba(70,30,90,${0.4 * fade})`], [1, 'rgba(120,70,150,0)']]);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 7; i++) { ctx.strokeStyle = `rgba(${i % 2 ? '205,140,255' : '225,195,150'},${0.5 * fade})`; ctx.lineWidth = 4; ctx.beginPath(); for (let j = 0; j <= 14; j++) { const q = 1 - j / 14, a = i * 0.8976 - time * 2.2 + (1 - q) * 3.4; ctx.lineTo(s.x + Math.cos(a) * q * s.r, s.y + Math.sin(a) * q * s.r); } ctx.stroke(); }
+      const e = SUPER_FX.maw.eat * fade; disc(ctx, s.x, s.y, e, [[0, 'rgba(6,0,10,1)'], [0.75, 'rgba(24,6,34,0.97)'], [1, 'rgba(120,50,160,0.5)']]);
+      for (let i = 0; i < 16; i++) { // the teeth close and open
+        const a = i * Math.PI / 8 + time * 0.3, w = 0.16, bite = 0.5 + 0.16 * Math.sin(time * 6 + i % 2 * 3); ctx.fillStyle = i % 2 ? '#e9dcc0' : '#cbb893'; ctx.beginPath();
+        ctx.moveTo(s.x + Math.cos(a - w) * e, s.y + Math.sin(a - w) * e); ctx.lineTo(s.x + Math.cos(a) * e * bite, s.y + Math.sin(a) * e * bite); ctx.lineTo(s.x + Math.cos(a + w) * e, s.y + Math.sin(a + w) * e); ctx.fill();
+      }
+      break;
+    }
+    case 'veil': { // the funnel: rings of dust, wider the higher they are, swaying
+      const w0 = windAt.id === s.id ? windAt : (windAt = { id: s.id, x: s.x, y: s.y }); w0.x += (s.x - w0.x) * 0.25; w0.y += (s.y - w0.y) * 0.25; // glide between the ticks
+      const x0 = w0.x, y0 = w0.y;
+      disc(ctx, x0, y0, s.r, [[0, `rgba(120,95,60,${0.55 * fade})`], [0.7, `rgba(190,155,105,${0.4 * fade})`], [1, 'rgba(200,170,120,0)']]);
+      dashRing(ctx, x0, y0, s.r, `rgba(${mine || friend ? '95,240,220' : '255,110,80'},${0.75 * fade})`, 3, [18, 10], -time * 90);
+      if (mine && g.steering()) { ctx.strokeStyle = 'rgba(95,240,220,0.8)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(s.tx, s.ty); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(s.tx, s.ty, 14, 0, Math.PI * 2); ctx.stroke(); }
+      const N = 22, tall = 300;
+      for (let i = 0; i < N; i++) {
+        const q = i / (N - 1), r = s.r * (0.2 + 0.75 * q * q + 0.1 * q), sway = Math.sin(time * 2.2 - q * 3) * 26 * q; upright(ctx, x0, y0, 0);
+        const y = y0 - q * tall * (VIEW.iso ? 1 : 0.55), x = x0 + sway, a = (0.42 - q * 0.2) * fade; ctx.fillStyle = `rgba(${150 + q * 45 | 0},${122 + q * 40 | 0},${82 + q * 40 | 0},${a})`; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+        const b = time * (9 - q * 4) + i; ctx.strokeStyle = `rgba(${i % 3 ? '245,225,185' : '95,240,220'},${(0.75 - q * 0.35) * fade})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.36, 0, b, b + 1.7); ctx.stroke();
+      }
+      for (let i = 0; i < 26; i++) { const h = hash01(i * 11), q = (h + time * 0.4) % 1, a = time * (5 + h * 4) + i, r = s.r * (0.3 + 0.8 * q); upright(ctx, x0, y0, 0); ctx.fillStyle = `rgba(70,52,34,${(1 - q) * fade})`; const w = 3 + h * 5; ctx.fillRect(x0 + Math.cos(a) * r, y0 - q * tall * 0.8 + Math.sin(a) * r * 0.36, w, w); }
+      break;
+    }
+  }
+  ground(ctx); clearZ(ctx);
 }
 // what commander powers are doing to a unit: up to three coloured arcs round its feet, turning
 const MARKS: [keyof Ent, string][] = [['rallyT', '#ffc850'], ['bloodT', '#ff465a'], ['clockT', '#ff8a3c'], ['mirrorT', '#e8f4ff'], ['overT', '#7fd4ff'], ['dashT', '#5ff0dc'], ['howlT', '#b07cff'], ['quakeT', '#c79a5a'], ['dimT', '#d9a86a']];
