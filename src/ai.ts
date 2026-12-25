@@ -2,7 +2,7 @@
 // player's input would, so it slots into lockstep later without touching the sim.
 
 import { World, Command, Ent, Rng } from './sim';
-import { SUPERS, SUPER_FX, UNITS, BLDS, TIERS, sec, Cls, PowerKind, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, powerOf, powersFor, LOADOUT, LOADOUT_MAX, LOADOUT_UNTIL, forRaces, baseOf } from './data';
+import { SUPERS, SUPER_FX, UNITS, BLDS, TIERS, sec, Cls, PowerKind, DIR8, WIN_MODES, trainsOf, FIELD, Side, RULES, ANDROID, DERRICK, powerOf, LAUNCH_POWERS, LOADOUT, LOADOUT_MAX, LOADOUT_UNTIL, forRaces, baseOf } from './data';
 
 export type AiLevel = 'recruit' | 'easy' | 'normal' | 'hard' | 'passive';
 
@@ -455,11 +455,11 @@ export class AI {
     } else { const [c, v] = best(reach); if (c && v >= want) out.push({ t: 'super', pts: [at(c)], dir: 0 }); }
   }
 
-  // what it brings: half of its side's usual six, and three others for a change
+  // what it brings: three of its side's usual powers, and others for a change, all from the ones open at launch
   pickPowers(side: Side): PowerKind[] {
     const mix = (l: PowerKind[]) => { l = l.slice(); for (let i = l.length - 1; i > 0; i--) { const j = this.rng.int(i + 1); [l[i], l[j]] = [l[j], l[i]]; } return l; };
-    const usual = mix(LOADOUT[side]).slice(0, LOADOUT_MAX / 2);
-    return [...usual, ...mix(powersFor(side).filter(k => !usual.includes(k))).slice(0, LOADOUT_MAX - usual.length)];
+    const usual = mix(LOADOUT[side].filter(k => LAUNCH_POWERS[side].includes(k))).slice(0, LOADOUT_MAX / 2);
+    return [...usual, ...mix(LAUNCH_POWERS[side].filter(k => !usual.includes(k))).slice(0, LOADOUT_MAX - usual.length)];
   }
 
   // Menders put a broken unit back together, Ciphers take over a vehicle that comes close

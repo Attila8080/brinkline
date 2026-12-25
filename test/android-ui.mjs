@@ -15,7 +15,7 @@ for (const [view, side] of [['iso', 'android'], ['iso', 'us'], ['top', 'android'
   const art = new Set(), lost = new Set();
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
   p.on('pageerror', e => errs.push(e.message)); p.on('response', r => { if (r.status() === 404) lost.add(r.url().split('/').slice(3).join('/')); const m = /(?:art|mesh)\/(an|veil|elders|shards|ash)_/.exec(r.url()); if (m) art.add(m[1]); });
-  await p.addInitScript(s => { localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.aiside', s === 'us' ? 'android' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, side);
+  await p.addInitScript(s => { localStorage.setItem('brinkline.core', '1'); localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.aiside', s === 'us' ? 'android' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, side);
   await p.goto(base + '?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   if (view === 'iso' && side === 'android') { const t = await p.textContent('[data-dd=side] button'); ok(/Recast/.test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu.png` }); }
   await p.click('[data-dd=diff] button'); await p.locator('[data-dd=diff] li').first().click();

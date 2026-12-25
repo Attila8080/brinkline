@@ -1,8 +1,9 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
+import { openSides } from './unlocks';
 import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, setSlotSide, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
@@ -300,10 +301,10 @@ export class OnlineUi {
   }
   // the side of my own seat
   lobbySide(): Side { const l = this.lobby, i = l ? l.slots.findIndex(s => s.s === 'human' && s.peer === this.client?.you) : -1; return i >= 0 ? slotSides(l!)[i] : this.host.mySide(); }
-  // side button (in the order of SIDES): the host can change any seat's; everyone else only their own
+  // side button (steps through the sides open on this device): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
-    const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
+    const open = openSides(), next = open[(open.indexOf(slotSides(l)[i]) + 1) % open.length], s = l.slots[i];
     if (this.isHost) this.setSide(i, next);
     else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'side', s: next });
   }

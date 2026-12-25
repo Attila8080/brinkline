@@ -25,7 +25,7 @@ for (const [side, boss, race] of [['china', 'tortoise'], ['ashen', 'hauler'], ['
   const errs = [], files = []; page.on('pageerror', e => errs.push(e.message));
   page.on('response', r => { const m = /audio\/voice\/(.+)$/.exec(r.url()); if (m) files.push([m[1], r.status()]); });
   await page.addInitScript(s => {
-    localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.subs', '1');
+    localStorage.setItem('brinkline.core', '1'); localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.subs', '1');
     window.__starts = 0; const orig = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer && this.buffer.duration < 6 && this.buffer.duration > 0.05) window.__starts++; return orig.apply(this, a); };
   }, side);

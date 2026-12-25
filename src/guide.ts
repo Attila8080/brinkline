@@ -4,6 +4,7 @@
 // tools/models/guide-jobs.py).
 
 import { SUPER, SUPERS, bldName, UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, isAlien, baseOf } from './data';
+import { sideOpen } from './unlocks';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
@@ -206,7 +207,6 @@ export class Guide {
   private tab = -1;
 
   constructor(back: () => void) {
-    this.sides.innerHTML = [...SIDE_KEYS.map(k => SIDES[k].short), ...LATER].map((n, i) => `<button role="tab" data-i="${i}">${n}</button>`).join('');
     this.types.innerHTML = GROUPS.map(([k, n]) => `<button data-g="${k}">${n}</button>`).join('');
     const btn = (e: Event) => (e.target as HTMLElement).closest('button');
     this.sides.addEventListener('click', e => { const b = btn(e); if (b) this.pick(+b.dataset.i!); });
@@ -216,7 +216,12 @@ export class Guide {
   }
   isOpen() { return this.root.classList.contains('show'); }
   // call once the screen is showing; `pad`: a controller is in use
-  opened(pad: boolean) { this.root.classList.toggle('pad-on', pad); if (this.tab < 0) this.pick(0); else this.mark(); this.list.focus({ preventScroll: true }); }
+  opened(pad: boolean) {
+    this.root.classList.toggle('pad-on', pad);
+    // a locked side can be read about too, it just carries a lock
+    this.sides.innerHTML = [...SIDE_KEYS.map(k => (sideOpen(k) ? '' : '🔒 ') + SIDES[k].short), ...LATER].map((n, i) => `<button role="tab" data-i="${i}">${n}</button>`).join('');
+    this.pick(Math.max(0, this.tab)); this.list.focus({ preventScroll: true });
+  }
 
   pick(i: number) {
     const n = this.sides.children.length; this.tab = i = (i + n) % n;
@@ -225,7 +230,7 @@ export class Guide {
     this.types.classList.toggle('off', !side);
     if (side) {
       const es = entries(side), S = scales();
-      this.list.innerHTML = skillBox(side) + GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
+      this.list.innerHTML = (sideOpen(side) ? '' : `<p class="glock">🔒 ${SIDES[side].name} is locked for now. See the Store on the start screen.</p>`) + skillBox(side) + GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
         + `<p class="gnote">× numbers are damage: ×${num(RULES.counterMul)} is half as much again, ×${num(RULES.counteredMul)} is a third less. Power is damage a shot and fire rate is the time between shots. More blocks means more health, more damage or faster fire. Units and buildings have separate health scales. Numbers are before ranks and upgrades.</p>`;
     } else this.list.innerHTML = `<div class="gsoon"><h2>${LATER[i - SIDE_KEYS.length]}</h2><p>This side is not in the game yet. Its units will be listed here when it is.</p></div>`;
     this.list.scrollTop = 0; this.mark();

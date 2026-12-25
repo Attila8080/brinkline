@@ -16,6 +16,8 @@ import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddCon
 import { playMusic } from './assets';
 import { Guide } from './guide';
 import { PowersUi, myLoadout, isUsual } from './powers-ui';
+import { StoreUi } from './store-ui';
+import { openSides, sideOpen, onUnlock } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
@@ -59,7 +61,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -85,6 +87,9 @@ input.menuOpen = () => !!openOverlay();
 input.menuNav = (dx, dy) => {
   if (guide.isOpen()) { guide.nav(dx, dy); return; }
   if (ddNav(menuButtons()[menuIdx], dx, dy)) return;
+  if (dy && $('#store').classList.contains('show')) { // the packs are for reading: up and down scroll them, then move on to the button at that end
+    const l = $('#store .panel'), was = l.scrollTop; l.scrollTop += dy * l.clientHeight * 0.6; if (Math.abs(l.scrollTop - was) > 4) return;
+  }
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
   const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
@@ -116,6 +121,7 @@ input.menuBack = () => {
   if ($('#brief').classList.contains('show')) { openTraining(); return; }
   if ($('#training').classList.contains('show')) { closeTraining(); return; }
   if ($('#powers').classList.contains('show')) { closePowers(); return; }
+  if ($('#store').classList.contains('show')) { closeStore(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -194,12 +200,13 @@ registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; sto
   opts: () => COLOR_NAMES.map((c, i) => [String(i), c, 'allies share it'] as [string, string, string]) });
 // who you fight as (also used online) and who the AI fights as
 if (recall('brinkline.side', '', ['drift'])) store('brinkline.side', recall('brinkline.clan', 'veil', ['elders', 'shards', 'veil'])); // the Drift's clans became sides of their own
-let soloSide = recall('brinkline.side', 'us', SIDE_KEYS) as Side;
-let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
-const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
-const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info] as [string, string, string]);
-registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); powerLabels(); }, opts: SIDE_OPTS });
-registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); },
+let soloSide = recall('brinkline.side', 'us', openSides()) as Side;
+let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...openSides()]);
+const aiSide = (): Side => { const open = openSides(); return soloAiSide === 'random' ? open[Math.floor(Math.random() * open.length)] : soloAiSide as Side; };
+const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info, !sideOpen(k)] as [string, string, string, boolean]);
+const toStore = () => openStore();
+registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); powerLabels(); }, opts: SIDE_OPTS, locked: toStore });
+registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); }, locked: toStore,
   opts: () => [['random', 'Random', 'a surprise each match'], ...SIDE_OPTS()] });
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
 registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey; store('brinkline.win', v); startLabels(); },
@@ -239,7 +246,7 @@ const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMo
 // choose the powers to bring: from the Commander panel, the online screen or the lobby (there the seat decides the side)
 let powersFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
 const powersUi = new PowersUi(() => powerLabels());
-function powerLabels() { document.querySelectorAll<HTMLElement>('.pwopen').forEach(b => { b.textContent = `${isUsual(soloSide) ? 'Usual six' : 'Your own'}: ${myLoadout(soloSide).map(k => powerOf(soloSide, k).name).join(', ')}`; }); }
+function powerLabels() { document.querySelectorAll<HTMLElement>('.pwopen').forEach(b => { b.textContent = `${isUsual(soloSide) ? 'Usual set' : 'Your own'}: ${myLoadout(soloSide).map(k => powerOf(soloSide, k).name).join(', ')}`; }); }
 function openPowers(btn: HTMLElement) {
   powersFrom = { screen: '#' + openOverlay()!.id, sheet: !!btn.closest('.sh.show'), btn };
   powersUi.open(btn.dataset.powers === 'lobby' ? online.lobbySide() : soloSide);
@@ -254,6 +261,19 @@ function closePowers() {
 document.querySelectorAll<HTMLElement>('[data-powers]').forEach(b => b.addEventListener('click', () => openPowers(b)));
 $('#b-pw-done').addEventListener('click', closePowers);
 powerLabels();
+// the store, and what changes in the menus when a side opens or closes
+const storeUi = new StoreUi();
+onUnlock(() => {
+  const open = openSides();
+  soloSide = recall('brinkline.side', 'us', open) as Side;
+  if (soloAiSide !== 'random' && !open.includes(soloAiSide as Side)) soloAiSide = 'random';
+  storeUi.draw(); refreshDropdowns(); startLabels(); powerLabels();
+});
+function openStore() { storeUi.draw(); show('#store'); }
+function closeStore() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-store'))); focusMenu(); }
+$('#b-store').addEventListener('click', openStore);
+$('#b-store-back').addEventListener('click', closeStore);
+$('#b-store-train').addEventListener('click', () => openTraining());
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 

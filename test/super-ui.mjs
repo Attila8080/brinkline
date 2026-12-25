@@ -12,7 +12,7 @@ const DEV = { phone: { viewport: { width: 844, height: 390 }, hasTouch: true, is
 async function run(side, dev) {
   const ctx = await browser.newContext({ ...DEV[dev], ...(SHOTS && dev !== 'phone' ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 } : {}) }), page = await ctx.newPage(), errs = [], n = `${side}, ${dev}`;
   page.on('pageerror', e => errs.push(e.message));
-  await page.addInitScript(([s, pad]) => { localStorage.setItem('brinkline.side', s); if (pad) { window.__pad = { id: 'fake xbox', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [window.__pad]; } }, [side, dev === 'tv']);
+  await page.addInitScript(([s, pad]) => { localStorage.setItem('brinkline.core', '1'); localStorage.setItem('brinkline.side', s); if (pad) { window.__pad = { id: 'fake xbox', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [window.__pad]; } }, [side, dev === 'tv']);
   const press = async i => { await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i); await page.waitForTimeout(110); await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i); await page.waitForTimeout(110); };
   const G = (f, a) => page.evaluate(`(${f})(window.__game(), ${JSON.stringify(a ?? null)})`), shot = async k => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${side}-${dev}-${k}.png` }); };
   await page.goto(URL0); await page.waitForTimeout(400); if (dev === 'tv') await press(0);

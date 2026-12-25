@@ -40,15 +40,15 @@ await goTo('Join'); await press(0);
 await page.waitForSelector('#lobby.show', { timeout: 5000 });
 console.log('code', code, 'typed', typed, 'D-pad presses', presses);
 await page.screenshot({ path: '/tmp/pad-lobby.png' });
-// choose other powers from the lobby: take the Recon flare out, bring the Spy drone, B back to the room
-await goTo('Commander powers'); await press(0); await goTo('Recon flare'); await press(0); await goTo('Spy drone'); await press(0); await press(1);
+// choose other powers from the lobby: take the Recon flare out, bring the EMP strike, B back to the room
+await goTo('Commander powers'); await press(0); await goTo('Recon flare'); await press(0); await goTo('EMP strike'); await press(0); await press(1);
 if (!await page.evaluate(() => document.querySelector('#lobby').classList.contains('show'))) errs.push('B did not go back to the lobby');
 await host.click('#b-start');
 await page.waitForTimeout(1500);
 console.log('pad player in game:', await page.evaluate(() => { const g = window.__game(); return { me: g.me, mode: g.mode, tick: g.world.tick, players: g.world.players.map(p => p.name) }; }));
 const lo = p => p.evaluate(() => window.__game().world.players.map(p => p.loadout.join()));
 const [la, lb] = [await lo(page), await lo(host)], meP = await page.evaluate(() => window.__game().me);
-console.log('powers brought', la); if (JSON.stringify(la) !== JSON.stringify(lb) || la[meP] !== 'drop,airstrike,repair,spy,paradrop,barrage') errs.push('the powers picked in the lobby did not reach both players: ' + JSON.stringify(lb));
+console.log('powers brought', la); if (JSON.stringify(la) !== JSON.stringify(lb) || la[meP] !== 'drop,airstrike,repair,paradrop,emp,barrage') errs.push('the powers picked in the lobby did not reach both players: ' + JSON.stringify(lb));
 console.log('errors', errs);
 await browser.close();
 if (errs.length) process.exit(1);
