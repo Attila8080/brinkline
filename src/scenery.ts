@@ -155,7 +155,7 @@ let treeMap: MapDef | null = null, trees: Tree[] = [], floors: { path: Path2D; b
 export function treesOf(m: MapDef): Tree[] {
   if (treeMap === m) return trees;
   treeMap = m; trees = []; floors = [];
-  const biome = m.biome || 'desert', waste = biome === 'wasteland', pine = propsOf(waste ? 'dead' : 'pine'), oak = propsOf(waste ? 'dead' : 'oak'); // wasteland woods are dead trees
+  const biome = m.biome || 'desert', waste = biome === 'wasteland' || LOOKS.has(biome), pine = propsOf(waste ? 'dead' : 'pine'), oak = propsOf(waste ? 'dead' : 'oak'); // wasteland woods are dead trees
   for (const s of obstacles(m, 'trees')) {
     const o = treeOutline(s), bb = box(o), R = seeded(Math.round(bb.x0 * 5 + bb.y0 * 11 + 3)), pines = biome === 'desert' ? 0 : 0.35 + R() * 0.4;
     floors.push({ path: pathOf(o), bb });
@@ -174,11 +174,17 @@ export function drawWoodFloor(c: Ctx, m: MapDef, S: Space, shadow: string, sun: 
 // ---------- ground clutter: tufts, bushes, stones (nothing that looks like it could block a tank) ----------
 interface Bit { x: number; y: number; p: Prop; k: number; flip: boolean }
 let bitMap: MapDef | null = null, bits: Bit[] = [];
+const LOOKS = new Set(['salvage', 'foundry', 'living', 'crystal', 'deepdust']); // campaign terrains: their woods are dead trees too
 const CLUTTER: Record<string, [string, number][]> = {
   desert: [['dry', 0.42], ['bush', 0.24], ['rockA', 0.26], ['cactus', 0.08]],
   grassland: [['bush', 0.46], ['dry', 0.34], ['greyA', 0.2]],
   rocky: [['greyA', 0.42], ['greyB', 0.12], ['dry', 0.38], ['dead', 0.08]],
   wasteland: [['greyA', 0.36], ['greyB', 0.18], ['dry', 0.28], ['dead', 0.18]],
+  salvage: [['rockA', 0.4], ['rockB', 0.12], ['dry', 0.34], ['dead', 0.14]],
+  foundry: [['greyA', 0.62], ['greyB', 0.38]],
+  living: [['dry', 0.4], ['dead', 0.24], ['bush', 0.2], ['rockA', 0.16]],
+  crystal: [['greyA', 0.6], ['greyB', 0.34], ['dead', 0.06]],
+  deepdust: [['dry', 0.44], ['rockA', 0.36], ['dead', 0.2]],
 };
 export function clutterOf(m: MapDef, G: Grid): Bit[] {
   if (bitMap === m) return bits;
@@ -305,7 +311,7 @@ export function drawBeyond(c: Ctx, m: MapDef, pat: CanvasPattern | null, vx0: nu
   // corners: the side strips fade sideways only, so fade their far ends too
   for (const [y, y1] of [[0, -D], [m.h, m.h + D]]) for (const x of [-D, m.w]) { const gr = c.createLinearGradient(0, y, 0, y1); gr.addColorStop(0, col(0)); gr.addColorStop(0.8, col(0.95)); gr.addColorStop(1, col(1)); c.fillStyle = gr; c.fillRect(x, Math.min(y, y1), D, D); }
 }
-export const VOID: Record<string, string> = { desert: '#3f3222', grassland: '#262d1c', rocky: '#2a2b2c', wasteland: '#231f1c' };
+export const VOID: Record<string, string> = { desert: '#3f3222', grassland: '#262d1c', rocky: '#2a2b2c', wasteland: '#231f1c', salvage: '#2c211a', foundry: '#1c1d20', living: '#2a2024', crystal: '#262c36', deepdust: '#2f2c25' };
 
 // ---------- Elevated maps: plateaus with natural cliffs, and smooth ramps ----------
 interface Quad { x: number; y: number; w: number; path: Path2D; a: number; b: number; c: number; d: number; worn: number; scr: boolean }
@@ -313,7 +319,7 @@ interface Loop { pts: Pt[]; open: boolean[]; n: Pt[]; out: number[]; mid: number
 // // open: no wall on the piece from i to i + 1 (a ramp joins there)
 interface Band { top: Path2D; loops: Loop[]; rim: Path2D; quads: Quad[]; sides: { a: Pt; b: Pt; nx: number; ny: number; b0: number; b1: number; t0: number; t1: number }[];
   rot: number; walls: Face[]; back: (Quad | Face)[]; front: (Quad | Face)[]; pic: Pic | null; all: Box }
-const WORN: Record<string, string> = { desert: 'rgba(104,64,28,0.24)', grassland: 'rgba(190,158,98,0.4)', rocky: 'rgba(214,192,150,0.36)', wasteland: 'rgba(170,158,140,0.34)' };
+const WORN: Record<string, string> = { desert: 'rgba(104,64,28,0.24)', grassland: 'rgba(190,158,98,0.4)', rocky: 'rgba(214,192,150,0.36)', wasteland: 'rgba(170,158,140,0.34)', salvage: 'rgba(170,140,104,0.34)', foundry: 'rgba(160,160,164,0.3)', living: 'rgba(176,150,130,0.34)', crystal: 'rgba(214,228,240,0.34)', deepdust: 'rgba(190,176,146,0.36)' };
 let LG: Grid | null = null, bands: Band[] = [], landNoise = valueNoise(1);
 // the map's cells are square; everything drawn of the high ground goes through this same slow bend, so edges wander but still meet
 function bend(G: Grid, x: number, y: number): Pt {

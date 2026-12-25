@@ -3,7 +3,7 @@
 
 import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
-import { mapFor } from './map';
+import { mapFor, Biome } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
 import { SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
@@ -117,6 +117,7 @@ export interface Setup {
   weather?: WeatherSetting; // random spells (default), off, or one kind all match
   sides?: Side[]; // who each player fights as (default US)
   colors?: number[]; // colour (0-3) each player picked; the same colour = the same team. Default: one colour each
+  look?: Biome; // solo missions: draw the map's ground as this terrain (never changes the rules)
   label: string; // shown in the report: 'easy', 'online FFA', ...
   map?: string; // map id from MAPS (or 'random'); anything that does not fit the player count falls back to that count's first map
   speed?: number; // game speed: sim ticks per real second = TICK_HZ * speed (sim unchanged, so lockstep-safe)
@@ -212,6 +213,7 @@ export class Game {
     const n = setup.players.length;
     const ts = teamStarts(setup.teams);
     const map = mapFor(n, ts.mode, setup.map);
+    if (setup.look) map.biome = setup.look; // (mapFor hands out a fresh copy)
     const starts = map.starts.slice(); map.starts = ts.order.map(k => starts[k]);
     this.world = new World(map, n, setup.seed, setup.players.map(p => p.name), setup.teams, setup.sides);
     setPlayerColors(setup.colors && setup.colors.length === n ? setup.colors : setup.teams.map((t, i) => (setup.teams.every((x, j) => x === j) ? i : t)));

@@ -90,7 +90,7 @@ export function sayLine(f: string, text: string, tries = 0) {
   const d = soundReady() && HAVE.has(f) && vol() > 0 ? playFile(f) : 0;
   const t = now(); lastStart = t; playingUntil = t + (d || 2); quietUntil = Math.max(quietUntil, t + (d || 0));
   if (d > 0) duckMusic(d + 0.4);
-  subtitle(text, d || 3, true); // story lines always show their words
+  subtitle(text, d || Math.max(3, text.length * 0.065), true); // story lines always show their words
 }
 
 /** pick a line for this unit + event (random, never the same one twice running) and play it */

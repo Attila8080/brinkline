@@ -49,9 +49,17 @@ export function openPowers(side: Side): PowerKind[] {
 }
 // The mission that opens each locked power (a mission's `newPowers` has to match). US: Training. Other sides: their own missions 2 to 6, one each.
 const US_MISSION: Partial<Record<PowerKind, number>> = { spy: 4, screen: 6, airlift: 6, promote: 8, aircover: 8, tankdrop: 9, gunship: 9, cruise: 9 };
+const PACK_MISSION: Partial<Record<Side, Partial<Record<PowerKind, number>>>> = {
+  ashen: { flare: 2, mask: 3, repair: 4, bounty: 5, wrecks: 6 },
+  android: { takeover: 2, scrap: 3, sentry: 4, flare: 5, overclock: 6 },
+  veil: { flare: 2, blackout: 3, fade: 4, mirage: 5, airlift: 6 },
+  shards: { overcharge: 2, flare: 3, mirror: 4, barrage: 5, stasis: 6 },
+  elders: { blood: 2, flare: 3, barrage: 4, wall: 5, quake: 6 },
+};
 export function opensIn(side: Side, k: PowerKind): string {
   if (side === 'us') return `Training mission ${US_MISSION[k]}`;
-  return `${SIDES[side].short} mission ${powersFor(side).filter(p => !LAUNCH_POWERS[side].includes(p)).indexOf(k) + 2}`;
+  const own = PACK_MISSION[side]?.[k]; // the paid campaigns
+  return `${SIDES[side].short} mission ${own ?? powersFor(side).filter(p => !LAUNCH_POWERS[side].includes(p)).indexOf(k) + 2}`;
 }
 /** what a player brings who did not choose: the side's usual powers that are open, topped up to a full wheel */
 export function usualPowers(side: Side): PowerKind[] {

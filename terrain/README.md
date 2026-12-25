@@ -9,5 +9,7 @@ cliff faces are made by `tools/procterrain.py`. Named `<biome>-<layer>.jpg`:
 - `cliff`: the walls of rocks and high ground, repeated sideways
 
 The wasteland set is recoloured from the rocky set by `tools/wasteland-terrain.py` (ash tone, scorch, cracks, rust; seamless).
+The five looks of the paid campaigns (salvage, foundry, living, crystal, deepdust) are drawn by `tools/procpacks.py`. A mission lays
+one over an existing map (`look` in `src/missions.ts`), so the map itself and its rules never change.
 A biome with no `ground` file keeps the code-drawn look. How big one repeat is on the map: `TILE` in `src/terrain.ts`.
 Source images are 2048 px, made seamless (half-offset cross-fade), contrast softened a little, saved as JPEG.
