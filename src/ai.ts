@@ -37,12 +37,16 @@ const ORDER: Record<Side, string[]> = {
 // taste = how keen it is on each unit (default 1). With one it also leans harder on counters, and never waits for power
 // it does not have. bulk = armies are counted in population, and an Ashen army of the same population is worth less, so
 // it gathers more before it attacks (an alien one is worth more). tech = minutes earlier to Tier 2 (the Ashen need their explosives).
-const HABITS: Partial<Record<Side, { taste: Record<string, number>; bulk: number; tech: number }>> = {
-  ashen: { taste: { coyote: 1.3, rattler: 2.6, raider: 1.1, tube: 1.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.4, tech: 1.5 },
+// party = how many units go to take a mast together (default 3).
+export interface Habits { taste: Record<string, number>; bulk: number; tech: number; party?: number }
+const HABITS: Partial<Record<Side, Habits>> = {
+  ashen: { taste: { coyote: 1.3, rattler: 2, raider: 1.1, tube: 2.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 2, tech: 1.5, party: 5 },
+  china: { taste: {}, bulk: 1.25, tech: 0, party: 4 }, // cheap squads: more of them to a mast and to an attack
+  android: { taste: { picket: 1.2, anvil: 1.5, cipher: 0.7 }, bulk: 1.2, tech: 0, party: 4 },
   // the Elders walk in with few, heavy troops; the Shards stand behind domes and long beams; the Veil hunt in packs and from the air
   elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.15, tech: 0 },
   shards: { taste: forRaces({ hound: 0.7, piercer: 1.2, binder: 0.6, skiff: 0.5, drifter: 1.4, aegis: 1.3, manta: 1.1, needle: 1.4, strider: 1.4 }), bulk: 1, tech: 0 },
-  veil: { taste: forRaces({ hound: 1.2, piercer: 1.1, binder: 0.6, skiff: 0.9, drifter: 1.4, manta: 1.7, needle: 0.7, strider: 1.2 }), bulk: 1.1, tech: 0 },
+  veil: { taste: forRaces({ hound: 0.7, piercer: 1.1, binder: 0.6, skiff: 0.9, drifter: 1.4, manta: 1.7, needle: 0.7, strider: 1.2 }), bulk: 1.05, tech: 0, party: 4 },
 };
 
 export class AI {
@@ -58,6 +62,7 @@ export class AI {
     this.attackAt = AI_PROFILES[level].attackAt;
   }
   get prof() { return AI_PROFILES[this.level]; }
+  habits(w: World): Habits | undefined { return HABITS[w.players[this.me].side]; }
 
   // called every tick; returns orders only when its reaction time has passed, within its APM budget
   update(w: World): Command[] {
@@ -74,7 +79,7 @@ export class AI {
 
   think(w: World): Command[] {
     const out: Command[] = [];
-    const pl = w.players[this.me], own = HABITS[pl.side];
+    const pl = w.players[this.me], own = this.habits(w);
     if (!pl.alive || w.winner >= 0) return out;
     const hq = w.get(pl.hq); if (!hq) return out;
     const mine: Ent[] = [], blds: Ent[] = [], enemies: Ent[] = [], towers: Ent[] = [], sites: Ent[] = [];
@@ -402,7 +407,7 @@ export class AI {
       if (busy.size >= p.mastGroups) break;
       if (busy.has(t.id) || !idle.length) continue;
       idle.sort((a, b) => dd(a, t) - dd(b, t));
-      const group = idle.splice(0, Math.min(3, idle.length));
+      const group = idle.splice(0, Math.min(this.habits(w)?.party ?? 3, idle.length));
       for (const u of group) this.task.set(u.id, t.id);
       out.push({ t: 'amove', ids: group.map(u => u.id), x: t.x, y: t.y });
       busy.add(t.id);
