@@ -10,7 +10,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
 const RODS = { us: 3 };
 const DEV = { phone: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, tv: { viewport: { width: 1920, height: 1080 } }, pc: { viewport: { width: 1280, height: 720 } } };
 async function run(side, dev) {
-  const ctx = await browser.newContext({ ...DEV[dev], ...(SHOTS && dev !== 'phone' ? { viewport: { width: 1280, height: 720 } } : {}) }), page = await ctx.newPage(), errs = [], n = `${side}, ${dev}`;
+  const ctx = await browser.newContext({ ...DEV[dev], ...(SHOTS && dev !== 'phone' ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 } : {}) }), page = await ctx.newPage(), errs = [], n = `${side}, ${dev}`;
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(([s, pad]) => { localStorage.setItem('brinkline.side', s); if (pad) { window.__pad = { id: 'fake xbox', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [window.__pad]; } }, [side, dev === 'tv']);
   const press = async i => { await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i); await page.waitForTimeout(110); await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i); await page.waitForTimeout(110); };

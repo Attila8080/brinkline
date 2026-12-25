@@ -8,12 +8,12 @@
 //            (--n games per plan pairing, default 2 = 50 games per pair of sides; --only ashen = just the pairs with that side; --teams us,china,veil = only these; --seed 9000 = other matches than usual;
 //            --ai hard = the game's own computer player on both sides instead of the plans, --n games per pair of sides)
 // Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
-//           --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
+//           --supers off (no superweapons)   --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
 import { StratAI, STRATS, Strat } from './balance-sim';
 import { World, Cmd } from '../src/sim';
 import { mapFor, MapDef } from '../src/map';
 import { AI, AI_PROFILES, AiLevel } from '../src/ai';
-import { UNITS, RULES, sec, Side, SIDES, sideOf, ALIEN_KEYS, raceKind, Alien } from '../src/data';
+import { UNITS, BLDS, RULES, sec, Side, SIDES, sideOf, ALIEN_KEYS, raceKind, Alien } from '../src/data';
 import { fork } from 'child_process';
 import { cpus } from 'os';
 
@@ -21,6 +21,7 @@ const argv = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const MODE = argv[0], N = +opt('n', '10'), ROW = opt('row', ''), CONTROL = opt('control', '') === '1';
 const A = sideOf(opt('a', 'china')), B = sideOf(opt('b', 'us')), NA = SIDES[A].short, NB = SIDES[B].short;
+if (opt('supers', '') === 'off') BLDS.super.tier = 9;
 const cost = (k: string) => UNITS[k].s + UNITS[k].p;
 type Army = Record<string, number>;
 const value = (a: Army) => Object.keys(a).reduce((s, k) => s + a[k] * cost(k), 0);

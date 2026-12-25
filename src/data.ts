@@ -867,20 +867,20 @@ export interface SuperDef {
   air: boolean; // are aircraft hit too
 }
 export const SUPERS: Record<Side, SuperDef> = {
-  us: { name: 'Thunderhead', bld: 'Uplink dish', aim: 'rods', r: 120, dur: 1.2, dmg: 700, vsBld: 1, air: false,
+  us: { name: 'Thunderhead', bld: 'Uplink dish', aim: 'rods', r: 100, dur: 1.2, dmg: 600, vsBld: 1, air: false,
     info: 'Three metal rods fall from orbit, each on a target you pick', tip: 'The circles are small: walk out of them' },
-  china: { name: 'Marching Fire', bld: 'Rocket field', aim: 'lane', r: 130, dur: 8, dmg: 130, vsBld: 1, air: false,
+  china: { name: 'Marching Fire', bld: 'Rocket field', aim: 'lane', r: 130, dur: 8, dmg: 200, vsBld: 1, air: false,
     info: 'Forty rockets roll forward along a wide lane, for your army to follow', tip: 'Step sideways out of the lane' },
   ashen: { name: 'Undermine', bld: 'Tunnel works', aim: 'circle', r: 200, dur: 30, dmg: 650, vsBld: 1, air: false,
     info: 'The ground falls in under everything that stands on it, and poison hangs over the hole for 30 seconds', tip: 'Aircraft are safe. A crack runs towards the target first' },
-  android: { name: 'The Remaking', bld: 'Swarm foundry', aim: 'circle', r: 220, dur: 8, dmg: 70, vsBld: 1, air: true,
+  android: { name: 'The Remaking', bld: 'Swarm foundry', aim: 'circle', r: 200, dur: 8, dmg: 42, vsBld: 1, air: true,
     info: 'A swarm eats what it lands on and builds Picket squads out of it', tip: 'Leave at once: if nothing dies inside, it builds nothing' },
   elders: { name: 'The Maw', bld: 'Feeding pit', aim: 'circle', r: 280, dur: 8, dmg: 100, vsBld: 1, air: false,
     info: 'A pit drags ground units in, eats them and heals your army', tip: 'Fast units and aircraft get away. Slow, heavy ones do not' },
-  shards: { name: 'The Last Note', bld: 'Choir spire', aim: 'circle', r: 240, dur: 0.05, dmg: 250, vsBld: 2.4, air: true,
+  shards: { name: 'The Last Note', bld: 'Choir spire', aim: 'circle', r: 180, dur: 0.05, dmg: 115, vsBld: 3.9, air: true,
     info: 'Breaks every enemy shield in the circle, then shatters whatever stands close together', tip: 'Spread out: a unit on its own takes the least' },
-  veil: { name: 'The Hunting Wind', bld: 'Wind caller', aim: 'steer', r: 120, dur: 15, dmg: 110, vsBld: 0.82, air: true,
-    info: 'A tornado you steer for 15 seconds. Your own units are hidden inside it', tip: 'Split up: it can only follow one group' },
+  veil: { name: 'The Hunting Wind', bld: 'Wind caller', aim: 'steer', r: 115, dur: 12, dmg: 34, vsBld: 2.5, air: true,
+    info: 'A tornado you steer for 12 seconds. Your own units are hidden inside it', tip: 'Split up: it can only follow one group' },
 };
 // the numbers only one of them needs
 export const SUPER_FX = {
@@ -889,7 +889,7 @@ export const SUPER_FX = {
   fumes: 8, // damage a second to soldiers over the hole
   remake: { per: 150, max: 6 }, // supply of enemies destroyed inside that makes one Picket squad
   maw: { eat: 110, pull: 55, heal: 0.5 }, // it eats within this radius, pulls this many px a second, and heals this share of what it ate
-  note: { near: 80, per: 60, max: 850 }, // extra damage for every other enemy unit this close
-  wind: 110, // px a second
+  note: { near: 80, per: 32, max: 500 }, // extra damage for every other enemy unit this close
+  wind: 85, // px a second
 };
 export const bldName = (kind: string, side: Side) => (kind === 'super' ? SUPERS[side].bld : BLDS[kind].name);
