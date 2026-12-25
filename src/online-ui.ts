@@ -80,6 +80,7 @@ export class OnlineUi {
     });
     $('#b-win').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.win = WIN_KEYS[(WIN_KEYS.indexOf(winOf(l.win)) + 1) % WIN_KEYS.length]; this.pushLobby(); });
     $('#b-weather').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.weather = WEATHER_KEYS[(WEATHER_KEYS.indexOf(weatherOf(l.weather)) + 1) % WEATHER_KEYS.length]; this.pushLobby(); });
+    $('#b-supers').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.supers = l.supers === false; this.pushLobby(); });
     $('#b-start').addEventListener('click', () => this.start());
     $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
     $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#online'));
@@ -354,6 +355,8 @@ export class OnlineUi {
     $<HTMLButtonElement>('#b-win').disabled = !this.isHost;
     $('#b-weather').textContent = `Weather: ${WEATHER_SETTINGS[weatherOf(l.weather)].name}`;
     $<HTMLButtonElement>('#b-weather').disabled = !this.isHost;
+    $('#b-supers').textContent = `Superweapons: ${l.supers === false ? 'Off' : 'On'}`;
+    $<HTMLButtonElement>('#b-supers').disabled = !this.isHost;
     $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
     $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
     $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;

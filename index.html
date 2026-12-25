@@ -32,6 +32,10 @@ button{font:inherit;color:inherit}
 #r-tier-i:empty,#r-cp-i:empty{display:none}
 #c-time #wx:empty{display:none}#c-time #wx.warn{color:var(--amber)}#c-time #tod{margin-right:2px}#c-time #wx-i:empty,#c-time #tod-i:empty{display:none}
 .chip.warn{border-color:var(--amber);color:var(--amber)}
+#supers{position:absolute;left:calc(8px + var(--sal));top:calc(var(--tb,44px) + 6px);display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+#supers button{display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c,#fff);border-radius:6px;padding:3px 9px;min-height:30px;font-size:13px;cursor:pointer;white-space:nowrap}
+#supers b{font-variant-numeric:tabular-nums}#supers .low{color:var(--dim)}#supers .low b{color:#ff8a7a}#supers .rdy{border-color:var(--c);color:#ffe066;animation:sup 1.1s ease-in-out infinite alternate}#supers .hot{background:#5a1a10;border-color:#ff6a4a;color:#fff}@keyframes sup{to{background:#3a3010}}@media(prefers-reduced-motion:reduce){#supers .rdy{animation:none}}
+body[data-mode=touch] #supers{flex-wrap:wrap;max-height:104px}body.tv #supers{zoom:1.4}body[data-ui=large] #supers{zoom:1.15}body[data-ui=xl] #supers{zoom:1.35}body[data-mode=touch].rad-open #supers{opacity:0;pointer-events:none}
 #scorebar{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(340px,60vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px 4px;pointer-events:none;text-align:center}
 #scorebar.show{display:block}
 #scorebar .sbt{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
@@ -359,6 +363,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
+  <div id="supers"></div>
   <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
@@ -424,6 +429,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="sh" id="sh-rules"><div class="shp"><div class="shtop"><h2><small>Setup</small>Rules</h2><button class="mb" data-shclose>Done</button></div>
       <div class="row" id="row-win"><label>Win by</label><div class="dd" data-dd="win"></div></div>
       <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
+      <div class="row" id="row-supers"><label>Superweapons</label><div class="dd" data-dd="supers"></div></div>
   </div></div>
   <div class="sh" id="sh-settings"><div class="shp"><div class="shtop"><h2><small>Setup</small>Settings</h2><button class="mb" data-shclose>Done</button></div>
     <div class="tabs"><button class="mb tab" data-tab="display">Display</button><button class="mb tab" data-tab="effects">Effects</button><button class="mb tab" data-tab="sound">Sound</button></div>
@@ -569,6 +575,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="mb" id="b-mode">Teams</button>
     <button class="mb" id="b-win">Win by</button>
     <button class="mb" id="b-weather">Weather: Random</button>
+    <button class="mb" id="b-supers">Superweapons: On</button>
     <button class="mb" id="b-speed">Speed: Normal</button>
     <button class="mb" id="b-terrain">Terrain: Flat</button>
     <button class="mb" id="b-map">Map: Random</button>

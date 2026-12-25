@@ -49,6 +49,12 @@ const veil = {
     t.add(egg(3.5, 0.6, 3.5, 0, 0, 0, S3, 0.5, 28), flat(3.0, 0.08, 0.42, GLOW), horn([[-0.2, 0.2, 0], [-0.4, 1.4, 0], [0, 2.5, 0]], 1.2, 0.6, S1, 16)); turn(t, 5, p => p.add(horn([[2.9, 0.2, 0], [2.4, 1.2, 0], [1.2, 1.5, 0]], 0.26, 0.1, BONE), rot(egg(1.1, 0.4, 0.8, 1.7, 0.7, 0, MAG, 0.5), 0, 0, -0.5)), 0.5);
     u.add(egg(1.5, 0.95, 1.15, -0.1, 0.3, 0, S2), rot(egg(1.45, 0.85, 1.1, -0.3, 0.5, 0, MAG, 0.5), 0, 0, 0.1), egg(0.5, 0.42, 0.5, 1.15, 0.25, 0, GLOW)); both(s => u.add(horn([[0.6, 0.2, s * 0.75], [2.0, 0.3, s * 1.0], [3.8, 0.2, s * 0.35]], 0.24, 0.05, BONE), horn([[-0.6, 0.9, s * 0.4], [-1.4, 1.6, s * 0.7], [-2.3, 1.7, s * 0.7]], 0.16, 0.02, BONE))); u.position.set(0, 2.9, 0);
   },
+  super(t) { // Wind caller, the superweapon building: long ribs wind round a funnel that already turns
+    t.add(egg(7.2, 0.7, 7.2, 0, 0, 0, S3, 0.5, 36), egg(5.0, 1.8, 5.0, 0, 0.2, 0, S1, 0.5, 36), flat(6.0, 0.14, 0.6, GLOW), flat(3.2, 0.2, 1.8, BONE), egg(1.5, 1.0, 1.5, 0, 1.9, 0, GLOW));
+    t.add(at(cyl(2.7, 0.55, 8.6, 30, BEAM), 0, 6.4, 0), at(cyl(1.7, 0.3, 8.2, 26, FILM), 0, 6.2, 0)); for (let k = 0; k < 4; k++) t.add(rot(flat(0.95 + k * 0.6, 0.11, 3.6 + k * 2.1, k % 2 ? BONE : GLOW), Math.PI / 2 + 0.16 * (k % 2 ? 1 : -1), 0.12, 0));
+    turn(t, 5, p => { const w = (a, r, y) => [Math.cos(a) * r, y, Math.sin(a) * r]; p.add(horn([w(0, 5.6, 0.5), w(0.45, 5.6, 3.6), w(1.0, 4.6, 7.0), w(1.6, 3.9, 9.8), w(2.1, 4.2, 12.4)], 0.62, 0.07, BONE, 9, 28), rot(egg(2.4, 0.95, 1.9, 4.5, 1.5, 0.4, MAG, 0.5), 0, 0, -0.45), rot(egg(1.0, 1.7, 0.45, ...w(0.62, 5.5, 4.7), MAG, 1), 0, -0.6, 0.1), egg(0.42, 0.42, 0.42, ...w(1.0, 4.6, 7.4), GLOW)); });
+    turn(t, 5, p => p.add(horn([[6.3, 0.3, 0], [5.0, 1.5, 0], [3.2, 2.0, 0]], 0.13, 0.08, GLOW)), 0.5);
+  },
 };
 
 // ---------- Elders: raised stones, stacked shells, tusks, violet light ----------
@@ -88,6 +94,12 @@ const elders = {
   },
   turret(t, u) { // squat stone drum, bell-mouthed cannon
     t.add(tier(3.6, 0, 0.4, S3, 14), tier(2.6, 0.4, 1.4, S1, 12), flat(2.75, 0.1, 0.55, GLOW)); turn(t, 5, p => p.add(stone(2.75, 0, 1.7, 0.55, MAG, 0, 0.3, false)), 0.5); u.add(cyl(1.5, 1.7, 0.35, 18, S3), egg(1.85, 1.35, 1.7, -0.1, 0.15, 0, S2, 0.5), rot(egg(1.7, 1.35, 1.5, -0.25, 0.3, 0, MAG, 0.5), 0, 0, 0.1), xc(0.5, 0.42, 2.4, 2.2, 0.75, 0, S3), xc(0.75, 0.5, 0.55, 3.45, 0.75, 0, BONE), egg(0.16, 0.52, 0.52, 3.65, 0.75, 0, GLOW)); both(s => u.add(horn([[-0.2, 1.1, s * 1.2], [-1.2, 2.0, s * 2.0], [-0.6, 2.4, s * 2.7], [0.6, 1.8, s * 2.6]], 0.33, 0.05, BONE, 8, 16))); u.position.set(0, 2.0, 0);
+  },
+  super(t) { // Feeding pit, the superweapon building: a ring of teeth round a throat of violet light
+    t.add(tier(7.4, 0, 0.6, S3, 20), tier(6.6, 0.6, 0.9, S1, 18), flat(6.75, 0.13, 0.75, GLOW)); for (const [R, r, y, m] of [[5.0, 1.15, 1.7, S2], [4.7, 0.95, 2.5, MAG], [4.2, 0.7, 3.1, S1]]) t.add(flat(R, r, y, m));
+    t.add(at(cyl(3.7, 3.7, 0.1, 30, S3), 0, 2.6, 0), at(flat(2.7, 0.3, 0, GLOW), 0, 2.72, 0), egg(1.7, 0.5, 1.7, 0, 2.7, 0, GLOW), at(cyl(2.9, 1.7, 5.2, 26, BEAM), 0, 5.3, 0));
+    turn(t, 9, (p, i) => p.add(horn([[4.9, 2.6, 0], [5.4, i % 2 ? 4.6 : 5.6, 0], [4.4, i % 2 ? 6.5 : 8.2, 0], [2.4, i % 2 ? 7.2 : 9.3, 0]], 0.68, 0.05, BONE, 9, 20), egg(0.85, 0.7, 1.0, 5.0, 2.7, 0, S3))); turn(t, 9, p => p.add(horn([[3.9, 3.2, 0], [3.5, 4.1, 0], [2.6, 4.4, 0]], 0.3, 0.04, BONE)), 0.5);
+    turn(t, 4, (p, i) => p.add(stone(6.7, 0, i % 2 ? 4.2 : 5.2, 1.1, MAG, 0, 0.4)), 0.5); turn(t, 4, p => { for (const z of [-0.8, 0.8]) p.add(egg(0.55, 0.75, 0.55, 6.5, 0.9, z, S1), egg(0.2, 0.2, 0.2, 6.6, 1.6, z, GLOW)); });
   },
 };
 
@@ -136,6 +148,12 @@ const shards = {
   turret(t, u) { // a blade that floats and follows you
     t.add(slab(3.2, 3.6, 0, 0.4, F3), slab(3.4, 1.8, 0.4, 1.4, F1), slab(2.75, 2.75, 0.7, 0.82, GLOW), gem(0.5, 0.6, 0, 1.9, 0, GLOW)); turn(t, 6, (p, i) => p.add(shard([2.5, 0.3, 0], [3.0, i % 2 ? 2.0 : 2.8, 0], 0.42, i % 2 ? ICE : FM, 0.35, 5)), 0.5);
     u.add(hull3([[1.4, 0.3, 0], [-0.4, 0.3, 1.0], [-0.4, 0.3, -1.0], [-1.6, 0.4, 0], [-0.4, 1.2, 0], [-0.2, -0.4, 0]], F2), hull3([[0.9, 0.62, 0], [-0.4, 0.6, 0.85], [-0.4, 0.6, -0.85], [-1.5, 0.6, 0], [-0.5, 1.35, 0]], FM), shard([0.8, 0.3, 0], [4.0, 0.3, 0], 0.17, GLOW, 0.3, 4)); both(s => u.add(shard([0.0, 0.3, s * 0.65], [4.6, 0.3, s * 0.2], 0.32, ICE, 0.25, 4, 0.7), shard([-1.0, 0.8, s * 0.5], [-2.6, 2.0, s * 0.9], 0.24, ICE, 0.3, 4))); u.position.set(0, 2.9, 0);
+  },
+  super(t) { // Choir spire, the superweapon building: one tall note, and a ring of forks tuned to it that hang in the air
+    t.add(slab(6.8, 7.4, 0, 0.5, F3), slab(7.0, 5.0, 0.5, 1.4, F1), slab(6.2, 6.2, 0.72, 0.88, GLOW), slab(3.4, 2.0, 1.4, 2.8, F2), shard([0, 2.4, 0], [0, 15.2, 0], 1.55, ICE, 0.34, 6), slab(2.3, 2.3, 2.3, 2.45, GLOW));
+    turn(t, 6, (p, i) => p.add(shard([5.4, 0.5, 0], [4.7, i % 2 ? 4.6 : 6.6, 0], 0.95, i % 2 ? F1 : FM, 0.34, 5, 0.8), shard([2.4, 1.2, 0], [1.6, 7.0, 0], 0.55, FM, 0.3, 4)), 0.5);
+    turn(t, 6, (p, i) => { const y = i % 2 ? 8.2 : 9.4; p.add(shard([4.0, y - 1.6, 0], [4.0, y, 0], 0.3, F1, 0.4, 4)); both(s => p.add(shard([4.0, y - 0.3, s * 0.12], [4.1, y + 3.0, s * 0.62], 0.34, ICE, 0.45, 4))); p.add(gem(0.24, 0.3, 4.0, y + 1.5, 0, GLOW)); });
+    for (const [r, y] of [[2.1, 6.2], [1.6, 9.8]]) t.add(at(new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 4, 6), GLOW).rotateX(Math.PI / 2), 0, y, 0));
   },
 };
 export function build() { const tank = new THREE.Group(), turret = new THREE.Group(); tank.add(turret); ({ veil, elders, shards })[CLAN][N](tank, turret); lit(tank); return { tank, turret }; }

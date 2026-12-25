@@ -11,7 +11,7 @@ export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
 export const CODE_LEN = 5;
 export const MAX_PLAYERS = 4;
 export const NAME_MAX = 16;
-export const PROTOCOL = 12; // keep in sync with server/room.ts: the relay starts matches and picks the seed
+export const PROTOCOL = 13; // keep in sync with server/room.ts: the relay starts matches and picks the seed
 
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
@@ -23,16 +23,16 @@ export type SlotState =
   | { s: 'ai'; level: Exclude<AiLevel, 'passive'> };
 export type Mode = TeamsKey | 'custom'; // team preset, or 'custom' once someone picks a colour by hand
 
-export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; sides?: Side[]; win?: WinKey; weather?: WeatherSetting }
+export interface Lobby { slots: SlotState[]; mode: Mode; speed?: SpeedKey; map?: string; colors?: number[]; sides?: Side[]; win?: WinKey; weather?: WeatherSetting; supers?: boolean }
 
 export interface MatchPlayer { pid: number; name: string; peer?: number; ai?: AiLevel; team: number; color?: number; side?: Side }
-export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey; map?: string; win?: WinKey; weather?: WeatherSetting }
+export interface MatchCfg { seed: number; mode: Mode; players: MatchPlayer[]; delay: number; speed?: SpeedKey; map?: string; win?: WinKey; weather?: WeatherSetting; supers?: boolean }
 // any value a peer sends that is not a known speed falls back to normal
 export const speedOf = (k: unknown): number => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SPEEDS, k) ? SPEEDS[k as SpeedKey] : 1);
 
 // The host owns the lobby: it fills slots as people join and tells everyone the layout.
 export function emptyLobby(host: Peer): Lobby {
-  return { mode: 'ffa', colors: [0, 1, 2, 3], win: 'destroy', weather: 'random', slots: [{ s: 'human', peer: host.id, name: host.name }, { s: 'open' }, { s: 'ai', level: 'normal' }, { s: 'closed' }] };
+  return { mode: 'ffa', colors: [0, 1, 2, 3], win: 'destroy', weather: 'random', supers: true, slots: [{ s: 'human', peer: host.id, name: host.name }, { s: 'open' }, { s: 'ai', level: 'normal' }, { s: 'closed' }] };
 }
 export function seatPeer(l: Lobby, p: Peer): boolean {
   if (l.slots.some(s => s.s === 'human' && s.peer === p.id)) return true;
@@ -79,7 +79,7 @@ export function buildMatch(l: Lobby, seed: number, delay: number): MatchCfg {
     if (s.s === 'human') players.push({ pid, name: s.name, peer: s.peer, team, color: team, side });
     else players.push({ pid, name: `AI (${s.level})`, ai: s.level, team, color: team, side });
   });
-  return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), map: mapsFor(players.length).some(m => m.id === l.map) || isRandom(l.map) ? l.map : 'random-' + setOfChoice(l.map) });
+  return resolveMap({ seed, mode: l.mode, players, delay, speed: l.speed || 'normal', win: winOf(l.win), weather: weatherOf(l.weather), supers: l.supers !== false, map: mapsFor(players.length).some(m => m.id === l.map) || isRandom(l.map) ? l.map : 'random-' + setOfChoice(l.map) });
 }
 // The host asks for a map (or 'random'); the relay picks the seed, and every screen rolls the same
 // random map from it. A map that does not fit the player count also becomes a random one.
