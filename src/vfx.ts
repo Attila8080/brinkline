@@ -619,8 +619,9 @@ export function onEvents(w: World, evs: SimEvent[], teamCol: (o: number) => stri
         for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; add({ k: 'dust', x: e.x + Math.cos(a) * r * 0.7, y: e.y + Math.sin(a) * r * 0.7, vx: Math.cos(a) * 130, vy: Math.sin(a) * 130, life: 1.8, size: 26, grow: 60, col: '170,140,95' }); }
         stamp(c => { scorch(c, e.x, e.y, r); crater(c, e.x, e.y, r * 0.5); });
       } else if (e.cls === 'hit' && e.kind === 'shards') {
-        for (let i = 0; i < 3; i++) add({ k: 'ring', x: e.x, y: e.y, life: 0.7, size: 10, grow: r * 1.5, col: i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(190,225,255,0.95)', t: -i * 0.09 });
-        for (let i = 0; i < 90; i++) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * r; add({ k: 'spark', x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, vx: Math.cos(a) * rnd(60, 260), vy: Math.sin(a) * rnd(60, 260), life: rnd(0.3, 0.9), size: rnd(1.5, 3.2), col: i % 3 ? '#ffffff' : '#a9d4ff' }); }
+        // the note rings on for a second and a half: wave after wave, each with its burst of splinters
+        for (let i = 0; i < 7; i++) add({ k: 'ring', x: e.x, y: e.y, life: 1, size: 10, grow: r * 1.1, col: i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(190,225,255,0.95)', t: -i * 0.14 });
+        for (let i = 0; i < 260; i++) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * r, v = i % 2 ? rnd(8, 40) : rnd(80, 260); add({ k: 'spark', x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: i % 2 ? rnd(0.8, 2.2) : rnd(0.3, 0.9), size: rnd(2, 4.5), col: i % 3 ? '#ffffff' : '#a9d4ff', t: -(i % 5) * 0.24 }); }
         blast(e.x, e.y, 16, { shake: 0.8, chunks: false });
       } else if (e.cls === 'hit') blast(e.x, e.y, 18, { shake: 0.6, chunks: false });
       else if (e.cls === 'built') for (let i = 0; i < 14; i++) add({ k: 'spark', x: e.x, y: e.y, vx: rnd(-90, 90), vy: rnd(-90, 90), life: rnd(0.3, 0.6), size: 2, col: i % 2 ? '#ffffff' : ANDROID_RED });

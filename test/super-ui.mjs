@@ -39,7 +39,7 @@ async function run(side, dev) {
   await page.waitForTimeout(1500); await shot('3-warning');
   const ff = async t => G((g, t) => { const w = g.world; while (w.tick < t) w.step([]); }, t); // hurry along
   const land = await G(g => g.world.shots[0].start); const T = await G(g => g.world.tick);
-  if (land > T) await ff(land - 3); await page.waitForTimeout(side === 'us' ? 450 : side === 'shards' ? 120 : 900); await shot('4-hit'); await page.waitForTimeout(side === 'us' ? 500 : 1600); await shot('5-later');
+  if (land > T) await ff(land - 3); await page.waitForTimeout(side === 'us' ? 450 : side === 'shards' ? 400 : 900); await shot('4-hit'); await page.waitForTimeout(side === 'us' ? 500 : 1600); await shot('5-later');
   if (side === 'veil') { const a = await G(g => { const s = g.steering(); return s && { x: s.x, y: s.y }; }); check(`${n}: it can be steered`, !!a);
     if (a) { const px = DEV[dev].viewport.width; if (dev === 'phone') { const cdp = await ctx.newCDPSession(page); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: px * 0.75, y: 200 }] }); await page.waitForTimeout(1500); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); } else if (dev === 'pc') { await page.mouse.move(px * 0.8, 360); await page.waitForTimeout(1500); } else { await page.evaluate(() => { window.__pad.axes[0] = 1; }); await page.waitForTimeout(1800); await page.evaluate(() => { window.__pad.axes[0] = 0; }); }
       const c = await G(g => { const s = g.steering(); return s && { x: s.x, y: s.y, tx: g.steerTo.x, ty: g.steerTo.y }; }); check(`${n}: and it follows`, c && c.tx >= 0 && Math.hypot(c.x - a.x, c.y - a.y) > 40, JSON.stringify([a, c])); await shot('6-steer'); } }
