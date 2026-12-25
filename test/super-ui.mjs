@@ -34,6 +34,7 @@ async function run(side, dev) {
   await page.waitForTimeout(150); check(`${n}: it asks where`, await G(g => !!g.targetMode?.super)); 
   const p0 = at && isFinite(at.x) ? at : { x: cx, y: DEV[dev].viewport.height / 2 }; if (dev === 'pc') await page.mouse.move(p0.x, p0.y); await page.waitForTimeout(300); await shot('2-aim');
   for (let i = 0; i < (RODS[side] || 1); i++) { const x = p0.x + [0, 110, -110][i], y = p0.y + [0, 25, -20][i]; if (dev === 'tv') { await press(0); } else if (dev === 'phone') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); await page.waitForTimeout(180); }
+  await page.waitForFunction(() => window.__game().world.shots.length, null, { timeout: 6000 }).catch(() => {}); // the order goes through the match's queue
   const s0 = await G(g => { const s = g.world.shots[0]; return s && { x: s.x, y: s.y }; }); check(`${n}: the order goes in, and everyone is warned`, !!s0 && !(await G(g => g.targetMode)));
   if (!s0) { console.log(await G(g => JSON.stringify([g.targetMode?.label, g.world.superOf(g.me).chg]))); return ctx.close(); }
   await page.waitForTimeout(1500); await shot('3-warning');
