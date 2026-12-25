@@ -18,6 +18,7 @@ import { Guide } from './guide';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
+import { TRAINING, COMING, MissionDef, MissionRun, Diff, DIFFS as TDIFFS, DIFF_NAMES, missionSetup, loadProgress, saveWin, isOpen, nextMission, powerNames } from './missions';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 const UI_MINI: Record<string, number> = { normal: 1, large: 1.15, xl: 1.3 }; // minimap grows a little with the interface
 let uiSize = (() => { try { const v = localStorage.getItem('brinkline.uisize'); return v && ['auto', 'normal', 'large', 'xl'].includes(v) ? v : 'auto'; } catch { return 'auto'; } })();
@@ -34,6 +35,7 @@ let match: OnlineMatch | null = null;
 let reportShown = ''; // '', 'elim' (shown while the match goes on) or 'over'
 let stallFor = 0;
 let lastLevel: AiLevel = 'normal';
+let lastMission: MissionDef | null = null; // Training: the mission being played (Play again / Restart replay it)
 const input = new Input(cv, () => game);
 let dpr = 1;
 let debug = false;
@@ -56,7 +58,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -110,6 +112,8 @@ input.menuBack = () => {
   if (guide.isOpen()) { closeGuide(); return; }
   if (ddBack()) return;
   if (closeSheet(true)) return;
+  if ($('#brief').classList.contains('show')) { openTraining(); return; }
+  if ($('#training').classList.contains('show')) { closeTraining(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -133,7 +137,7 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
   }
 }
 function start(level: AiLevel) {
-  lastLevel = level;
+  lastLevel = level; lastMission = null;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
   const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
@@ -278,7 +282,7 @@ $('#b-settings').addEventListener('click', () => openSheet('settings'));
 // Start menu: mode tabs, four cards that say what is set, and a panel ("sheet") per card. Never more than two steps:
 // open a card or Settings, then change a value (left / right steps it, A or a tap shows the list).
 function setMode(v: string) { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); }
-document.querySelectorAll<HTMLButtonElement>('.segb').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode!)));
+document.querySelectorAll<HTMLButtonElement>('.segb[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode!)));
 let sheetFrom: HTMLElement | null = null;
 function openSheet(id: string) {
   closeDropdown();
@@ -321,10 +325,10 @@ function updateCards() {
 }
 // automated browser tests drive the rows directly: show the panels inline there (real players never see this)
 if (navigator.webdriver) document.body.classList.add('sheets-inline');
-$('#b-restart').addEventListener('click', () => start(lastLevel));
+$('#b-restart').addEventListener('click', again);
 $('#b-surrender').addEventListener('click', () => { if (game) { game.surrender(); show(null); } });
 $('#b-quit').addEventListener('click', toMenu);
-$('#b-again').addEventListener('click', () => start(lastLevel));
+$('#b-again').addEventListener('click', again);
 $('#b-menu').addEventListener('click', toMenu);
 $('#b-watch').addEventListener('click', () => show(null));
 document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => {
@@ -388,6 +392,7 @@ function hud() {
   setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s · ${pl.towers}/${total} masts`);
   $('#c-pow').title = `Power comes only from signal masts. You hold ${pl.towers} of ${total}. Tap one of yours to fit a laser.`;
   scoreBar(g);
+  objectives(g);
 
   // online: who we are waiting for, desyncs, lost connection
   let net = '';
@@ -450,7 +455,7 @@ function hud() {
   if (g.paused && !openOverlay()) show('#pause');
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
-  else if (g.eliminated && !g.over && !reportShown) { reportShown = 'elim'; gameOver(g); }
+  else if (g.eliminated && !g.over && !reportShown && !g.mission) { reportShown = 'elim'; gameOver(g); }
 }
 
 // Top score / Capture the flag: running totals per side and a tug-of-war bar in the sides' colours
@@ -569,7 +574,84 @@ function gameOver(g: Game) {
   for (const [k, v] of [['Enemy units destroyed', st.kills], ['Units lost', st.lost], ['Masts captured', st.towersTaken], ['Crates picked up', st.crates], ['Buildings captured', st.captures], ['Commander powers used', `${st.powers} (${Math.floor(st.cpEarned)}★ earned)`], ['Supply earned', Math.floor(st.supplyEarned)], ['Orders given', st.cmds]] as [string, any][]) {
     const row = el('div'); row.append(el('span', '', k), el('b', '', String(v))); $('#over .stats').appendChild(row);
   }
+  missionOver(g, me.absGrade);
   show('#over');
+}
+
+// ---------- Training (missions.ts): mission list, briefing, objective panel, end of a mission ----------
+let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
+let briefing: MissionDef | null = null;
+function openTraining() {
+  const p = loadProgress(), list = $('#t-list'); list.innerHTML = '';
+  document.querySelectorAll<HTMLElement>('.segt').forEach(b => b.classList.toggle('on', b.dataset.d === trainDiff));
+  let first: HTMLElement | null = null;
+  for (const m of TRAINING) {
+    const open = isOpen(m, p), best = p.done[m.id];
+    const b = el('button', 'mb tcard' + (best ? ' done' : '')) as HTMLButtonElement;
+    b.append(el('span', 'tn', `Mission ${m.num} · ${m.mapName}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', best ? `Done · best grade ${best}` : open ? `About ${m.minutes} minutes` : `Win mission ${m.num - 1} to open`));
+    b.disabled = !open; b.dataset.mission = m.id;
+    b.addEventListener('click', () => openBrief(m));
+    list.appendChild(b);
+    if (open && !best && !first) first = b;
+  }
+  for (const m of COMING) { const b = el('button', 'mb tcard') as HTMLButtonElement; b.disabled = true; b.append(el('span', 'tn', `Mission ${m.num}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', 'Coming soon')); list.appendChild(b); }
+  setText($('#t-sub'), `Camp Kestrel · you play the US · ${TRAINING.filter(m => p.done[m.id]).length} of ${TRAINING.length + COMING.length} missions done`);
+  show('#training');
+  if (first) { menuIdx = Math.max(0, menuButtons().indexOf(first)); focusMenu(); }
+}
+function closeTraining() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-training'))); focusMenu(); }
+function openBrief(m: MissionDef) {
+  briefing = m;
+  setText($('#br-kicker'), `Training · Mission ${m.num} of 9 · ${m.mapName}`); setText($('#br-title'), m.title);
+  const txt = $('#br-text'); txt.innerHTML = ''; for (const para of m.brief) txt.appendChild(el('p', '', para));
+  const goals = $('#br-goals'); goals.innerHTML = ''; for (const gl of m.goals) goals.appendChild(el('li', '', gl));
+  const pw = powerNames(m.newPowers), ul = $('#br-powers'); ul.innerHTML = ''; for (const n of pw) ul.appendChild(el('li', '', n));
+  $('#br-pw').hidden = !pw.length;
+  setText($('#br-meta'), `${DIFF_NAMES[trainDiff]} · about ${m.minutes} minutes · Tier ${m.maxTier} is the highest you can reach`);
+  show('#brief');
+}
+function startMission(m: MissionDef) {
+  const prevMode = guessMode();
+  lastMission = m;
+  const g = new Game(missionSetup(m, trainDiff, (Date.now() & 0xffff) + 1));
+  g.mode = prevMode;
+  const run = new MissionRun(m, trainDiff, g); g.mission = run; run.begin();
+  useGame(g, null);
+}
+function again() { if (lastMission) startMission(lastMission); else start(lastLevel); }
+$('#b-training').addEventListener('click', openTraining);
+$('#t-back').addEventListener('click', closeTraining);
+document.querySelectorAll<HTMLElement>('.segt').forEach(b => b.addEventListener('click', () => { trainDiff = b.dataset.d as Diff; store('brinkline.traindiff', trainDiff); document.querySelectorAll<HTMLElement>('.segt').forEach(x => x.classList.toggle('on', x === b)); }));
+$('#br-start').addEventListener('click', () => { if (briefing) startMission(briefing); });
+$('#br-back').addEventListener('click', openTraining);
+$('#b-next').addEventListener('click', () => { const n = lastMission && nextMission(lastMission); if (n) openBrief(n); });
+$('#b-trainmenu').addEventListener('click', () => { useGame(null, null); openTraining(); });
+// the objective panel: finished goals struck through, the current one with its progress
+let objKey = '';
+function objectives(g: Game) {
+  const run = g.mission as MissionRun | null, box = $('#obj');
+  box.classList.toggle('show', !!run); document.body.classList.toggle('has-obj', !!run);
+  if (!run) return;
+  const lines = run.lines(), key = JSON.stringify(lines);
+  if (key !== objKey) {
+    objKey = key; setText($('#obj-t'), `Mission ${run.def.num} · ${run.def.title}`);
+    const ul = $('#obj-l'); ul.innerHTML = '';
+    lines.forEach((l, i) => { const li = el('li', l.done ? 'done' : i === lines.length - 1 ? 'cur' : '', l.text); if (l.status) li.appendChild(el('i', '', l.status)); ul.appendChild(li); });
+  }
+  const top = Math.ceil($('#top').getBoundingClientRect().bottom) + 4;
+  if (box.style.top !== top + 'px') box.style.top = top + 'px';
+  document.body.style.setProperty('--sbb', top + box.offsetHeight + 6 + 'px');
+}
+// the end screen of a mission: its own title, Varga's debrief, Next mission, progress saved
+function missionOver(g: Game, gradeNow: string) {
+  const run = g.mission as MissionRun | null;
+  const next = run && run.won ? nextMission(run.def) : null;
+  $('#b-next').hidden = !next; $('#b-trainmenu').hidden = !run;
+  setText($('#b-again'), run ? (run.won ? 'Play it again' : 'Retry mission') : 'Play again');
+  const db = $('#over .debrief'); db.hidden = !run || !run.won;
+  if (!run) return;
+  setText($('#over h2'), run.won ? 'Mission complete' : 'Mission failed');
+  if (run.won) { saveWin(run.def.id, gradeNow); setText(db, `Major Varga: "${run.def.debrief}"`); }
 }
 
 // ---------- radial menu (DOM, so touch, mouse and pad all use the same element) ----------

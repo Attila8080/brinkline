@@ -209,6 +209,27 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 
+/* Training: mission list, briefing, objective panel */
+#b-training{color:var(--amber)}
+.tpanel{width:min(820px,100%)}.ttop{display:flex;align-items:flex-start;gap:12px}.ttop>div{flex:1}.ttop .sub{margin:2px 0 10px}
+.trow{display:flex;align-items:center;gap:10px;margin:0 0 10px;color:var(--dim);font-weight:600}
+.tlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mb.tcard{text-align:left;border-radius:12px;padding:10px 12px;min-height:104px;display:flex;flex-direction:column;justify-content:flex-start;gap:3px;background:rgba(24,31,20,.93)}
+.tcard .tn{font-size:12px;color:var(--amber);font-weight:700}.tcard b{font-size:17px;line-height:1.1}.tcard small{font-size:12px}.tcard .ts{margin-top:auto;font-size:12px;color:var(--ok);font-weight:700}
+.mb.tcard:disabled{opacity:.5;cursor:default}.tcard.done{border-color:var(--ok)}
+.bpanel{width:min(900px,100%)}.bk{margin:0;color:var(--amber);font-weight:700;font-size:13px}
+.bbody{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin:10px 0 14px}
+.bvarga{background:rgba(24,31,20,.93);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.bvarga b{color:var(--amber);font-size:13px}.bvarga p{margin:8px 0 0;font-size:16px;line-height:1.45}
+.bside h3{margin:0 0 4px;font-size:15px}.bside ol,.bside ul{margin:0 0 12px;padding-left:22px;font-size:15px;line-height:1.5}.bmeta{color:var(--dim);font-size:13px;margin:0}
+#over .debrief{font-style:italic;margin:0 0 10px}
+#obj{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(380px,62vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px 5px;pointer-events:none}
+#obj.show{display:block}#obj b{font-size:12px;color:var(--amber)}#obj ul{list-style:none;margin:2px 0 0;padding:0;font-size:14px;line-height:1.35}
+#obj li.done{color:var(--dim);text-decoration:line-through}#obj li.cur::before{content:"▸ ";color:var(--ok)}#obj li i{font-style:normal;color:var(--amber);margin-left:6px;font-size:13px}
+body.has-obj #toasts,body.has-obj #target{top:var(--sbb,110px)}
+body.tv #obj{width:min(520px,40vw)}body.tv #obj ul{font-size:19px}body.tv #obj b{font-size:15px}body.tv .bvarga p{font-size:20px}body.tv .bside ol,body.tv .bside ul{font-size:19px}
+@media(max-width:700px){.tlist{grid-template-columns:repeat(2,minmax(0,1fr))}.bbody{grid-template-columns:minmax(0,1fr)}.bvarga p{font-size:15px}}
+@media(max-width:420px){.tlist{grid-template-columns:minmax(0,1fr)}.mb.tcard{min-height:78px}}
+
 /* start menu: mode tabs, four summary cards, START; each card and Settings opens a panel (sheet) of rows */
 .menu3{width:min(1120px,100%);display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px 16px;align-content:start}
 .menu3 .logo,.menu3 .snd-status,.menu3 #rotate,.menu3 .help{grid-column:1/-1}
@@ -329,6 +350,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
+  <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
   <div id="voice-sub"></div>
@@ -362,7 +384,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
-  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button></div></div>
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" id="b-training">Training</button></div></div>
   <div class="cards">
     <button class="mb card" data-sheet="commander"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="opponents"><b>Opponents</b><span class="cs"></span><small class="cs2"></small></button>
@@ -452,6 +474,19 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   </div>
 </div></div>
 
+<div class="overlay bgart" id="training"><div class="panel tpanel">
+  <div class="ttop"><div><h2>Training</h2><p class="sub" id="t-sub">Camp Kestrel · you play the US</p></div><button class="mb" id="t-back">Back</button></div>
+  <div class="trow"><span>Difficulty</span><div class="seg" id="t-diff" role="group" aria-label="Difficulty"><button class="mb segt" data-d="easy">Easy</button><button class="mb segt" data-d="normal">Normal</button><button class="mb segt" data-d="hard">Hard</button></div></div>
+  <div class="tlist" id="t-list"></div>
+</div></div>
+<div class="overlay bgart" id="brief"><div class="panel bpanel">
+  <p class="bk" id="br-kicker"></p><h2 id="br-title"></h2>
+  <div class="bbody">
+    <div class="bvarga"><b>Major Ines Varga, Camp Kestrel</b><div id="br-text"></div></div>
+    <div class="bside"><h3>Objectives</h3><ol id="br-goals"></ol><div id="br-pw"><h3>New commander powers</h3><ul id="br-powers"></ul></div><p class="bmeta" id="br-meta"></p></div>
+  </div>
+  <div class="mbs"><button class="mb primary" id="br-start" data-autofocus>Start mission</button><button class="mb" id="br-back">Back</button></div>
+</div></div>
 <div class="overlay" id="guide"><div class="gwrap">
   <div class="ghead"><h2>Unit guide</h2><button class="gback">Back</button>
     <div class="gsides" role="tablist" aria-label="Side"></div><nav class="gtypes" aria-label="Jump to"></nav>
@@ -625,11 +660,14 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 <div class="overlay" id="over"><div class="panel scrollable">
   <h2>Victory</h2>
   <p class="why"></p>
+  <p class="debrief" hidden></p>
   <div id="report"></div>
   <div class="stats"></div>
   <div class="mbs">
     <button class="mb primary" id="b-watch">Keep watching</button>
+    <button class="mb primary" id="b-next" hidden>Next mission</button>
     <button class="mb primary solo" id="b-again">Play again</button>
+    <button class="mb" id="b-trainmenu" hidden>Training menu</button>
     <button class="mb" id="b-menu">Main menu</button>
   </div>
 </div></div>

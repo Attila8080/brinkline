@@ -13,7 +13,7 @@ const voice = existsSync('audio/voice') ? readdirSync('audio/voice').filter(f =>
 // mesh/: models drawn live in 3D, <key>.bin + <key>.webp (tools/models/bake.cjs)
 const mesh = existsSync('mesh') ? readdirSync('mesh').filter(f => /^[a-z0-9_]+\.bin$/.test(f) && existsSync('mesh/' + f.replace('.bin', '.webp'))).map(f => f.slice(0, -4)).sort() : [];
 // audio/voice/<elders|shards|veil|shared>/: the alien clans' lines, listed as <folder>/<file>
-const clans = ['elders', 'shards', 'veil', 'shared'].filter(d => existsSync('audio/voice/' + d));
+const clans = ['elders', 'shards', 'veil', 'shared', 'training'].filter(d => existsSync('audio/voice/' + d));
 for (const d of clans) voice.push(...readdirSync('audio/voice/' + d).filter(f => /^[a-z0-9]+_[a-z]+_[0-9]+\.m4a$/.test(f)).sort().map(f => d + '/' + f));
 const r = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', target: 'es2020', minify: process.argv.includes('--min'), write: false,
   define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __MESH__: JSON.stringify(mesh), __VOICE__: JSON.stringify(voice), __SFX__: JSON.stringify(sfxFiles), __TERRAIN__: JSON.stringify(terrain) } });

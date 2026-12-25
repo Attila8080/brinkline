@@ -165,6 +165,7 @@ export class World {
   timeLimit = 0; // tick the match ends at in timed modes (0 = no limit)
   crateTimer = 0; powerCrateT = 0; vehicleCrateT = 0;
   sandbox = false;
+  freePowerTier = false; // Training missions hand out powers before their tier
   incomeMul: number[] = []; // per player; AI difficulty handicap (1 = full income)
   zones: Zone[] = []; // commander powers on the map
   zoneId = 1;
@@ -399,7 +400,7 @@ export class World {
       case 'power': {
         const d = POWERS[c.kind];
         if (!d || !powersFor(pl.side).includes(c.kind) || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
-        if (pl.tier < d.tier || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
+        if ((pl.tier < d.tier && !this.freePowerTier) || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
         pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++;
         const dir = DIR8[((c.dir | 0) % 8 + 8) % 8];
         this.zones.push({ id: this.zoneId++, kind: c.kind, owner: cmd.player, x: c.x, y: c.y, r: d.r, dx: dir[0], dy: dir[1],
