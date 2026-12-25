@@ -10,7 +10,7 @@ const cut = p => p.evaluate(() => [...document.querySelectorAll('.overlay.show b
 const wide = p => p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 // fast-forward the sim (the frame loop keeps running; this just runs extra ticks)
 const run = (p, secs) => p.evaluate(s => { const g = window.__game(); for (let i = 0; i < s * g.hz && !g.over; i++) g.tick(); }, secs);
-const obj = p => p.evaluate(() => [...document.querySelectorAll('#obj li')].map(l => (l.className ? l.className + ':' : '') + l.textContent));
+const obj = async p => { await p.waitForTimeout(150); return p.evaluate(() => [...document.querySelectorAll('#obj li')].map(l => (l.className ? l.className + ':' : '') + l.textContent)); };
 
 for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1], ['phone-side', 844, 390, 1], ['tv', 1920, 1080, 0]]) {
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage(), errs = [];
@@ -37,8 +37,8 @@ for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1],
 
   // ---- mission 1, played through on PC ----
   await p.click('#br-start'); await p.waitForTimeout(500);
-  s = await p.evaluate(() => { const g = window.__game(), w = g.world; return { sb: w.sandbox, hq: [...w.ents.values()].filter(e => e.kind === 'hq').length, mine: [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0).length, foe: [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 1).length, radial: g.missionPowers, cp: w.players[0].cp }; });
-  ok(s.sb && s.hq === 0 && s.mine === 4 && s.foe === 3 && s.radial.length === 3 && s.cp > 0, `mission 1 set up: no bases, 4 of mine, ${s.foe} drill squads (easy), powers ${s.radial}, ${s.cp} stars`);
+  s = await p.evaluate(() => { const g = window.__game(), w = g.world; return { sb: w.sandbox, hq: [...w.ents.values()].filter(e => e.kind === 'hq').length, mine: [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0).length, foe: [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 1).length, radial: g.missionPowers, cp: w.players[0].cp, lo: w.players[0].loadout.join() }; });
+  ok(s.sb && s.hq === 0 && s.mine === 4 && s.foe === 3 && s.radial.length === 3 && s.cp > 0 && s.lo === 'flare,drop,airstrike', `mission 1 set up: no bases, 4 of mine, ${s.foe} drill squads (easy), powers ${s.radial}, ${s.cp} stars`);
   ok((await obj(p))[0]?.startsWith('cur:Move your squads'), `objective panel: ${await obj(p)}`);
   await run(p, 5); await p.waitForTimeout(300); await shot(p, 'pc-m1-start');
   ok(await p.evaluate(() => [...document.querySelectorAll('#toasts div')].some(d => /drag a box/i.test(d.textContent))), 'mission 1: mouse tip shown');
@@ -46,6 +46,8 @@ for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1],
   // powers: can I use the airstrike at Tier 1? (normally Tier 3)
   s = await p.evaluate(() => { const g = window.__game(); return { ready: g.powerReady('airstrike'), why: g.powerReason ? g.powerReason('airstrike') : '' }; });
   ok(s.ready, `airstrike usable in mission 1 at Tier 1 (${s.why})`);
+  s = await p.evaluate(() => { const g = window.__game(), pl = g.world.players[0], cp = pl.cp; g.issue({ t: 'power', kind: 'flare', x: 600, y: 1150, dir: 0 }); for (let i = 0; i < 5; i++) g.tick(); return { before: cp, after: pl.cp, used: pl.stats.powers }; });
+  ok(s.used === 1 && s.after < s.before, `a mission power really fires (${JSON.stringify(s)})`);
   // walk to the ford
   await p.evaluate(() => { const g = window.__game(); for (const e of g.world.ents.values()) if (e.type === 'unit' && e.owner === 0) { e.x = 1150 + Math.random() * 40; e.y = 850 + Math.random() * 40; e.path = []; e.anchorX = e.x; e.anchorY = e.y; } });
   await run(p, 2);
@@ -83,8 +85,8 @@ for (const [name, w, h, touch] of [['pc', 1280, 800, 0], ['phone', 390, 844, 1],
 
   // ---- mission 3 ----
   await p.click('#b-next'); await p.click('#br-start'); await p.waitForTimeout(500);
-  s = await p.evaluate(() => { const g = window.__game(), w = g.world; return { foeHq: w.players[1].hq > 0, ai: !!g.ais?.length || true, towers: [...w.ents.values()].filter(e => e.type === 'tower').length, max: g.missionMaxTier }; });
-  ok(s.foeHq && s.towers >= 3 && s.max === 2, `mission 3 set up: enemy base, ${s.towers} masts, max Tier ${s.max}`);
+  s = await p.evaluate(() => { const g = window.__game(), w = g.world; return { foeHq: w.players[1].hq > 0, ai: !!g.ais?.length || true, towers: [...w.ents.values()].filter(e => e.type === 'tower').length, max: g.missionMaxTier, lo: w.players[0].loadout.join() }; });
+  ok(s.foeHq && s.towers >= 3 && s.max === 2 && s.lo.includes('sentry'), `mission 3 set up: enemy base, ${s.towers} masts, max Tier ${s.max}, powers ${s.lo}`);
   await run(p, 5); await p.waitForTimeout(200); await shot(p, 'pc-m3-start');
   await p.evaluate(() => { const g = window.__game(), w = g.world, hq = w.get(w.players[0].hq); w.spawnBld('garage', 0, hq.x + 170, hq.y + 170, 0, -1, true); });
   await run(p, 2);
