@@ -9,6 +9,7 @@ const relay = process.env.RELAY || 'ws://localhost:8787';
 const withQ = q => base + '?' + [q, 'relay=' + encodeURIComponent(relay)].filter(Boolean).join('&');
 const shots = process.env.SHOTS || '';
 const errs = [];
+const toFriends = p => p.evaluate(() => document.querySelector('#b-friends').click()); // the Friends card on the start screen's Online tab
 let fails = 0;
 const ok = (c, what) => { console.log((c ? '  ok   ' : '  FAIL ') + what); if (!c) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -27,7 +28,7 @@ const B = await page('B', { viewport: { width: 844, height: 390 }, deviceScaleFa
 
 await A.goto(withQ(''));
 await A.click('#b-press'); await A.evaluate(() => document.querySelector('#b-online').click());
-await A.fill('#on-name', 'Attila'); await A.press('#on-name', 'Enter');
+await A.fill('#on-name', 'Attila'); await A.press('#on-name', 'Enter'); await toFriends(A);
 const codeTxt = await waitText(A, '#fr-code', /^[A-Z]{3}-[A-Z]{3}$/);
 ok(codeTxt, `A has a friend code (${codeTxt})`);
 const code = codeTxt.replace('-', '');
@@ -36,7 +37,7 @@ const code = codeTxt.replace('-', '');
 await B.goto(withQ('friend=' + code));
 await B.evaluate(() => { localStorage.setItem('brinkline.name', 'Bea'); });
 await B.reload(); await B.goto(withQ('friend=' + code));
-await B.tap('#b-press'); await B.evaluate(() => document.querySelector('#b-online').click());
+await B.tap('#b-press'); await B.evaluate(() => document.querySelector('#b-online').click()); await toFriends(B);
 ok(await waitText(B, '#fr-list', /Attila.*request sent/), 'B: request to Attila sent from the link');
 ok(await waitText(A, '#fr-list', /Bea.*wants to be friends/), 'A: Bea wants to be friends');
 await shot(A, 'pc-request');
@@ -47,7 +48,8 @@ ok(await waitText(A, '#fr-list', /Bea.*online/), 'A sees Bea online');
 ok(await waitText(B, '#fr-list', /Attila.*online/), 'B sees Attila online');
 await shot(B, 'phone-friends');
 
-// A makes a room and invites B
+// A makes a room and invites B (back from Friends to the Online tab)
+await A.evaluate(() => document.querySelector('#b-on-back').click()); await A.waitForSelector('#start.show');
 await A.click('#b-create');
 await A.waitForSelector('#lobby.show');
 ok(await waitText(B, '#fr-list', /Attila.*in a room · seat free/), 'B sees Attila in a room with a free seat');
@@ -68,7 +70,7 @@ await shot(A, 'pc-lobby-tick');
 
 // B leaves, then asks to join; A lets B in; B joins on its own
 await B.tap('#b-leave');
-await B.waitForSelector('#online.show');
+await B.waitForSelector('#start.show'); await toFriends(B); await B.waitForSelector('#online.show');
 await waitText(B, '#fr-list', /seat free/);
 await B.tap('#fr-list .fr');
 await B.waitForSelector('#friend.show');
@@ -80,7 +82,7 @@ await B.waitForSelector('#lobby.show', { timeout: 5000 }).catch(() => {});
 ok(await B.isVisible('#lobby.show'), 'B joined the room after A let them in');
 
 // backup screen
-await B.tap('#b-leave'); await B.waitForSelector('#online.show');
+await B.tap('#b-leave'); await B.waitForSelector('#start.show'); await toFriends(B); await B.waitForSelector('#online.show');
 await B.tap('#b-fr-me'); await B.waitForSelector('#me.show');
 await B.tap('#b-me-show');
 ok(/^[A-Z]{5} [A-Z]{5} [A-Z]{5} [A-Z]{5}$/.test(await B.textContent('#me-key')), 'backup code shows as 4 groups of 5');
@@ -91,7 +93,7 @@ await shot(B, 'phone-signin-code');
 const linkCode = (await B.textContent('#me-link')).match(/([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
 const N = await page('N', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
 await N.goto(withQ('')); await N.click('#b-press'); await N.evaluate(() => document.querySelector('#b-online').click());
-await N.fill('#on-name', 'Someone'); await N.press('#on-name', 'Enter'); await N.waitForSelector('#online.show');
+await N.fill('#on-name', 'Someone'); await N.press('#on-name', 'Enter'); await toFriends(N); await N.waitForSelector('#online.show');
 await sleep(500);
 await N.click('#b-fr-me'); await N.waitForSelector('#me.show');
 await N.click('#b-me-uselink'); await N.waitForSelector('#join.show');
@@ -102,7 +104,7 @@ await shot(N, 'pc-signed-in');
 // sign in with a phone: an "Xbox" shows a QR code, B (signed in as Bea) opens the scanned link and approves
 const X = await page('X', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' });
 await X.goto(withQ('')); await X.click('#b-press'); await X.evaluate(() => document.querySelector('#b-online').click());
-await X.fill('#on-name', 'Couch'); await X.press('#on-name', 'Enter'); await X.waitForSelector('#online.show');
+await X.fill('#on-name', 'Couch'); await X.press('#on-name', 'Enter'); await toFriends(X); await X.waitForSelector('#online.show');
 await sleep(500);
 await X.click('#b-fr-me'); await X.waitForSelector('#me.show');
 await X.click('#b-me-pair');
@@ -123,7 +125,7 @@ await shot(B, 'phone-backup');
 ok(!(await A.isVisible('#b-4way')), 'no 4-way button for ordinary players');
 const W = await page('W', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
 await W.goto(withQ('4way')); await W.click('#b-press'); await W.evaluate(() => document.querySelector('#b-online').click());
-await W.fill('#on-name', 'Wasp'); await W.press('#on-name', 'Enter'); await W.waitForSelector('#online.show');
+await W.fill('#on-name', 'Wasp'); await W.press('#on-name', 'Enter'); await toFriends(W); await W.waitForSelector('#online.show');
 ok(await W.isVisible('#b-4way'), 'opening the game once with ?4way shows the 4-way button');
 await sleep(500); await W.click('#b-4way'); await W.waitForSelector('#fourway.show');
 ok(await waitText(W, '#fw-body', /Shaolin Wasp.*looks like you/), 'Australia: Shaolin Wasp looks like you (relay GEO_C=AU)');

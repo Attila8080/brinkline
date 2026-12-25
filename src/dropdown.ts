@@ -3,8 +3,9 @@
 // Controller / keys: left-right changes the value in place, A / Enter opens, up-down moves, A picks, B / Esc closes.
 // Touch / mouse: tap opens, tap an option picks, tap elsewhere closes.
 
-export type Opt = [value: string, label: string, sub?: string];
-export interface DdSpec { opts: () => Opt[]; get: () => string; set: (v: string) => void }
+// A locked option is listed with a lock: stepping passes over it, and picking it calls `locked` instead of `set`.
+export type Opt = [value: string, label: string, sub?: string, locked?: boolean];
+export interface DdSpec { opts: () => Opt[]; get: () => string; set: (v: string) => void; locked?: (v: string) => void }
 
 interface Dd { root: HTMLElement; btn: HTMLButtonElement; list: HTMLUListElement; spec: DdSpec; hi: number }
 const all: Dd[] = [];
@@ -35,10 +36,10 @@ export function mountDropdowns() {
 function fill(d: Dd) {
   d.list.innerHTML = '';
   const cur = d.spec.get();
-  d.spec.opts().forEach(([v, label, sub], i) => {
+  d.spec.opts().forEach(([v, label, sub, locked], i) => {
     const li = document.createElement('li'); li.setAttribute('role', 'option'); li.dataset.v = v;
     li.setAttribute('aria-selected', String(v === cur));
-    li.textContent = label;
+    li.textContent = locked ? '🔒 ' + label : label; li.classList.toggle('locked', !!locked);
     if (sub) { const s = document.createElement('small'); s.textContent = sub; li.appendChild(s); }
     // pick on click (not pointerdown) so a finger can swipe the list to scroll it without picking
     li.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.pointerType === 'mouse') e.preventDefault(); });
@@ -76,12 +77,15 @@ function highlight(d: Dd, i: number) {
   lis.forEach((l, j) => l.classList.toggle('hi', j === d.hi));
   lis[d.hi].scrollIntoView({ block: 'nearest' });
 }
-function pick(d: Dd, v: string) { d.spec.set(v); close(); refreshDropdowns(); d.btn.focus({ preventScroll: true }); }
+function pick(d: Dd, v: string) {
+  if (d.spec.opts().find(o => o[0] === v)?.[3]) { close(); d.spec.locked?.(v); return; }
+  d.spec.set(v); close(); refreshDropdowns(); d.btn.focus({ preventScroll: true });
+}
 
 function ddOf(el: Element | null | undefined) { return all.find(d => d.btn === el) || null; }
 // step the value of a closed dropdown (left / right)
 function step(d: Dd, dir: number) {
-  const o = d.spec.opts(); const i = o.findIndex(x => x[0] === d.spec.get());
+  const o = d.spec.opts().filter(x => !x[3]); const i = o.findIndex(x => x[0] === d.spec.get());
   d.spec.set(o[(Math.max(0, i) + dir + o.length) % o.length][0]); refreshDropdowns();
 }
 

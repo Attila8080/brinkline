@@ -8,7 +8,7 @@ const errs = [];
 for (const view of ['iso', 'top']) for (const side of ['ashen', 'us']) {
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
   p.on('pageerror', e => errs.push(e.message));
-  await p.addInitScript(s => { localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.aiside', s === 'us' ? 'ashen' : 'us'); }, side);
+  await p.addInitScript(s => { localStorage.setItem('brinkline.core', '1'); localStorage.setItem('brinkline.side', s); localStorage.setItem('brinkline.aiside', s === 'us' ? 'ashen' : 'us'); }, side);
   await p.goto('file://' + process.cwd() + '/dist/index.html?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   if (out && view === 'iso' && side === 'ashen') await p.screenshot({ path: `${out}/menu.png` });
   await p.click('[data-dd=diff] button'); await p.locator('[data-dd=diff] li').first().click();

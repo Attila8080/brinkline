@@ -32,6 +32,10 @@ button{font:inherit;color:inherit}
 #r-tier-i:empty,#r-cp-i:empty{display:none}
 #c-time #wx:empty{display:none}#c-time #wx.warn{color:var(--amber)}#c-time #tod{margin-right:2px}#c-time #wx-i:empty,#c-time #tod-i:empty{display:none}
 .chip.warn{border-color:var(--amber);color:var(--amber)}
+#supers{position:absolute;left:calc(8px + var(--sal));top:calc(var(--tb,44px) + 6px);display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+#supers button{display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c,#fff);border-radius:6px;padding:3px 9px;min-height:30px;font-size:13px;cursor:pointer;white-space:nowrap}
+#supers b{font-variant-numeric:tabular-nums}#supers .low{color:var(--dim)}#supers .low b{color:#ff8a7a}#supers .rdy{border-color:var(--c);color:#ffe066;animation:sup 1.1s ease-in-out infinite alternate}#supers .hot{background:#5a1a10;border-color:#ff6a4a;color:#fff}@keyframes sup{to{background:#3a3010}}@media(prefers-reduced-motion:reduce){#supers .rdy{animation:none}}
+body[data-mode=touch] #supers{flex-wrap:wrap;max-height:104px}body.tv #supers{zoom:1.4}body[data-ui=large] #supers{zoom:1.15}body[data-ui=xl] #supers{zoom:1.35}body[data-mode=touch].rad-open #supers{opacity:0;pointer-events:none}
 #scorebar{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(340px,60vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px 4px;pointer-events:none;text-align:center}
 #scorebar.show{display:block}
 #scorebar .sbt{font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
@@ -170,8 +174,17 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .seats{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px;margin:4px 0 14px;max-width:580px}
 #row-onside,#row-onpowers{display:flex;align-items:center;gap:10px;max-width:420px;margin:0 0 12px}#row-onside .dd,#row-onpowers .mb{flex:1}
 .pwopen{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.storebtn{display:flex;align-items:center;justify-content:space-between;gap:10px;border-color:var(--amber);text-align:left}.storebtn b{color:var(--amber);font-size:16px}.mb.storebtn small{margin:0;text-align:right}
+#store .panel{width:min(980px,100%);max-width:none}#store .shtop{position:sticky;top:0;z-index:2;background:#141a11;padding:6px 0}#store .sub{margin:0 0 10px}
+.pack{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:10px 16px;align-items:center;background:rgba(24,31,20,.95);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.pack h3{margin:0;font-size:19px;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}.pack h3 em{font-style:normal;color:var(--amber);font-size:16px}.pack p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.pack.own{border-color:var(--ok)}.pack .pst{text-align:center;font-weight:700;color:var(--dim)}.pack.own .pst{color:var(--ok)}.pack.own h3 em{color:var(--ok)}.pack>.mb{min-height:58px}
+.pwr.locked{opacity:.62;border-style:dashed}.pwr.locked::after{content:""}.dd li.locked{color:var(--dim)}.glock{margin:12px 0 0;padding:10px 12px;border:1px dashed var(--amber);border-radius:10px;color:var(--amber)}
+.ppics{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}.ppics figure{margin:0;background:#0d100a;border-radius:8px;padding:6px 8px 8px;text-align:center}.ppics img{display:block;width:100%;height:clamp(90px,24vh,170px);object-fit:contain}.ppics b{display:block;font-size:15px}.ppics small{color:var(--dim);font-size:12px;line-height:1.3;display:block}
+.pack.n1{grid-template-columns:200px minmax(0,1fr) 190px}.n1 .ppics{grid-column:auto;grid-template-columns:minmax(0,1fr)}.n1 .ppics img{height:clamp(80px,18vh,120px)}
+@media(max-width:620px){.pack{grid-template-columns:minmax(0,1fr)}.pack.n1{grid-template-columns:120px minmax(0,1fr)}.n1 .pst{grid-column:1/-1}.ppics small{display:none}}
 #powers .shtop{position:sticky;top:0;z-index:2;background:#141a11;padding:6px 0}#pw-count{color:var(--amber);font-size:.8em;white-space:nowrap}#pw-note{margin:0 0 8px}#pw-note.warn{color:#ff8a6a}
-#powers .panel{width:min(1120px,100%);max-width:none}@media(min-width:1500px) and (min-height:800px){#powers .panel{zoom:1.35}}
+#powers .panel{width:min(1120px,100%);max-width:none}
 #pw-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .pwr{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 34px 9px 12px;min-height:84px;position:relative}
 .pwr em{font-style:normal;color:var(--amber);font-size:13px;font-weight:600}.pwr small{color:var(--dim);font-size:12.5px;font-weight:500;line-height:1.3;white-space:normal}
@@ -262,10 +275,36 @@ body.tv #obj{width:min(520px,40vw)}body.tv #obj ul{font-size:19px}body.tv #obj b
 .tabp{display:none}.tabp.on{display:block}
 @media(max-width:700px){.menu3{grid-template-columns:minmax(0,1fr)}.shp .row{grid-template-columns:104px minmax(0,1fr)}.shp .dd ul{margin-left:-112px}}
 @media(max-height:460px){.menu3{gap:8px 12px}.menu3 .logo h1{font-size:26px}.seg .mb{min-height:36px}.mb.card{min-height:70px;padding:6px 28px 6px 10px}.go-col .bigstart{min-height:76px;font-size:22px}.shp .row{margin:5px 0}}
-@media(min-width:1500px) and (min-height:800px){.menu3,.shp{zoom:1.35}}
+/* one size for every menu: larger on big screens, larger still on a TV played from the sofa */
+@media(min-width:1500px) and (min-height:800px){.overlay>.panel,.shp{zoom:1.35}}
+body.tv .overlay>.panel,body.tv .shp{zoom:1.6}
+.ico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.85;flex:none}
+.startmore.ib4{grid-template-columns:repeat(4,minmax(0,1fr))}.startmore.ib3{grid-template-columns:repeat(3,minmax(0,1fr))}.startmore.ib2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mb.ibx{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding:6px 4px;margin:0}
+.mb.ibx b{font-size:13px;font-weight:600;line-height:1.15}
+.go-col .startmore{margin-top:0}
+.tcards,.ocards{display:none}
+#start.m-training .cards:not(.tcards),#start.m-online .cards:not(.ocards){display:none}
+#start.m-training .tcards,#start.m-online .ocards{display:grid}
+#start:not(.m-online) .onlrow{display:none}
+.mb.card.wide{grid-column:1/-1}
+#row-onname input{width:100%;min-height:42px;font-size:16px;padding:0 12px;text-align:left}
+.seatcard{grid-column:1/-1;background:rgba(24,31,20,.93);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
+.seatcard>b{font-size:16px}.seatcard .seats{margin:6px 0 2px;max-width:none}
+#lobby .logo .sub{margin:0;flex:1 1 260px;font-size:12px}
+#lobby .bigstart small{display:block}
+.mb.val{width:100%;min-height:42px;text-align:left;padding:0 12px;font-size:15px}
+.lbfine{margin-top:8px}
+#pause .acts{margin-bottom:8px}#pause .acts .mb{min-height:58px;font-size:17px}
+.pmeta{color:var(--dim);font-size:12px;margin:10px 0 0;text-align:center}
+.mypw{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.mypw div{background:rgba(24,31,20,.93);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+.mypw b{display:block;font-size:15px}.mypw small{color:var(--dim)}
+#sh-controls .tabp.card{margin-top:4px}
+body.sheets-inline #start.show,body.sheets-inline #lobby.show,body.sheets-inline #pause.show{display:block}body.sheets-inline #start.show>.panel,body.sheets-inline #lobby.show>.panel,body.sheets-inline #pause.show>.panel{max-height:none;margin:0 auto}
 body.sheets-inline .sh{display:block;position:static;background:none;padding:0;grid-column:1/-1}body.sheets-inline .tabp{display:block}
 /* menus: grouped settings with dropdowns */
-#start.bgart{background:linear-gradient(90deg,rgba(10,12,8,.93) 0%,rgba(10,12,8,.8) 50%,rgba(10,12,8,.35) 100%),url(ui/start-bg.jpg) center 40%/cover no-repeat,#20180e}
+#start.bgart,.overlay.bgart{background:linear-gradient(90deg,rgba(10,12,8,.93) 0%,rgba(10,12,8,.8) 50%,rgba(10,12,8,.35) 100%),url(ui/start-bg.jpg) center 40%/cover no-repeat,#20180e}
 .menu2{width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px 18px;align-content:start}
 .menu2 .logo,.menu2 .snd-status,.menu2 #rotate,.menu2 .help{grid-column:1/-1}
 .menu2 .logo h1{margin:0}.menu2 .logo .sub{margin:4px 0 2px}
@@ -359,6 +398,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
+  <div id="supers"></div>
   <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
@@ -386,26 +426,41 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers · <b>Esc</b> back</div>
 </div>
 
-<div class="overlay" id="press"><div class="panel press">
+<div class="overlay bgart" id="press"><div class="panel press">
   <h1>BRINK<span>LINE</span></h1>
   <div class="mbs"><button class="mb primary" id="b-press">Press A to start<small>or tap, click, or press Enter</small></button></div>
   <p class="sub snd-status"></p>
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
-  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" id="b-training">Training</button></div></div>
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Training</button></div></div>
   <div class="cards">
     <button class="mb card" data-sheet="commander"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="opponents"><b>Opponents</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="battlefield"><b>Battlefield</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="rules"><b>Rules</b><span class="cs"></span><small class="cs2"></small></button>
   </div>
+  <div class="cards tcards">
+    <button class="mb card wide" id="t-next"><b>Next mission</b><span class="cs"></span><small class="cs2"></small></button>
+    <button class="mb card" id="t-diffc"><b>Difficulty</b><span class="cs"></span><small class="cs2">Easy · Normal · Hard</small></button>
+    <button class="mb card" id="t-all"><b>All missions</b><span class="cs"></span><small class="cs2">Camp Kestrel · you play the US</small></button>
+  </div>
+  <div class="cards ocards">
+    <button class="mb card" data-sheet="commander" id="o-cmd"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
+    <button class="mb card" id="b-friends"><b>Friends</b><span class="cs" id="o-fr"></span><small class="cs2" id="o-fr2"></small></button>
+  </div>
   <div class="go-col">
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
     <button class="mb" id="b-online" hidden>Play online</button>
-    <div class="mbs startmore"><button class="mb" id="b-settings">Settings<small>saved on this device</small></button><button class="mb" data-help>Controls and rules</button><button class="mb" id="b-guide">About<small>units and buildings</small></button></div>
+    <button class="mb" id="b-quick" hidden>Quick Match</button>
+    <div class="mbs startmore ib2 onlrow"><button class="mb ibx" id="b-create"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>Create room</b></button><button class="mb ibx" id="b-join"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg><b>Join with code</b></button></div>
+    <div class="mbs startmore ib4"><button class="mb ibx" id="b-settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><b>Settings</b></button><button class="mb ibx" id="b-help" data-help><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="14" r="1"/></svg><b>Controls</b></button><button class="mb ibx" id="b-guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6a3 3 0 013 3v12a2 2 0 00-2-2H3zM21 5h-6a3 3 0 00-3 3v12a2 2 0 012-2h7z"/></svg><b>About</b></button><button class="mb ibx" id="b-store"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg><b>Store</b></button><small id="store-sub" hidden></small></div>
   </div>
+  <p class="sub snd-status"></p>
+  <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
+</div>
   <div class="sh" id="sh-commander"><div class="shp"><div class="shtop"><h2><small>Setup</small>Commander</h2><button class="mb" data-shclose>Done</button></div>
+      <div class="row" id="row-onname"><label for="on-name">Your name</label><input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
       <div class="row" id="row-side"><label>Your side</label><div class="dd" data-dd="side"></div></div>
       <div class="row" id="row-powers"><label>Powers</label><button class="mb pwopen" data-powers></button></div>
       <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
@@ -424,6 +479,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="sh" id="sh-rules"><div class="shp"><div class="shtop"><h2><small>Setup</small>Rules</h2><button class="mb" data-shclose>Done</button></div>
       <div class="row" id="row-win"><label>Win by</label><div class="dd" data-dd="win"></div></div>
       <div class="row" id="row-speed"><label>Game speed</label><div class="dd" data-dd="speed"></div></div>
+      <div class="row" id="row-supers"><label>Superweapons</label><div class="dd" data-dd="supers"></div></div>
   </div></div>
   <div class="sh" id="sh-settings"><div class="shp"><div class="shtop"><h2><small>Setup</small>Settings</h2><button class="mb" data-shclose>Done</button></div>
     <div class="tabs"><button class="mb tab" data-tab="display">Display</button><button class="mb tab" data-tab="effects">Effects</button><button class="mb tab" data-tab="sound">Sound</button></div>
@@ -450,29 +506,25 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <p class="fine">Saved on this device and used in every match until you change them.</p>
   </div></div>
-  <p class="sub snd-status"></p>
-  <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
-  <div class="help scrollable">
-    <div class="cols">
-      <div class="card"><h3>Touch (phone)</h3><dl>
+  <div class="sh" id="sh-controls"><div class="shp"><div class="shtop"><h2><small>Help</small>Controls and rules</h2><button class="mb" data-shclose>Done</button></div>
+    <div class="tabs"><button class="mb tab" data-tab="touch">Touch</button><button class="mb tab" data-tab="pad">Controller</button><button class="mb tab" data-tab="keys">Keyboard</button><button class="mb tab" data-tab="rules">How it works</button></div>
+    <div class="tabp card" data-tab="touch"><dl>
         <dt>Tap unit</dt><dd>Select it</dd><dt>Double-tap</dt><dd>All of that type on screen</dd>
         <dt>Hold + drag</dt><dd>Box select</dd><dt>Tap map</dt><dd>Move, or attack an enemy</dd>
         <dt>Drag</dt><dd>Pan · pinch to zoom · twist to turn</dd><dt>Tap base</dt><dd>Build and train menu</dd>
         <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd></dl></div>
-      <div class="card"><h3>Xbox controller</h3><dl>
+    <div class="tabp card" data-tab="pad"><dl>
         <dt>Left stick</dt><dd>Move cursor and camera</dd><dt>Right stick</dt><dd>Up/down zoom · left/right turn (click: reset zoom)</dd><dt>Left stick click</dt><dd>Face north</dd>
         <dt>A</dt><dd>Select · hold to paint · on a base opens the radial</dd><dt>X</dt><dd>Move or attack at cursor</dd>
         <dt>Y</dt><dd>Unit ability</dd><dt>B</dt><dd>Back / deselect</dd><dt>RB / LB</dt><dd>All on screen / all units</dd>
         <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd>
         <dt>View / Menu</dt><dd>Overview / pause</dd></dl></div>
-      <div class="card"><h3>Keyboard + mouse</h3><dl>
+    <div class="tabp card" data-tab="keys"><dl>
         <dt>Left click</dt><dd>Select · drag for box · Shift adds</dd><dt>Right click</dt><dd>Move or attack</dd>
         <dt>WASD</dt><dd>Pan · wheel zooms</dd><dt>Q / E</dt><dd>Screen / all units</dd><dt>Tab</dt><dd>Cycle type</dd>
         <dt>F</dt><dd>Ability · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
         <dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
-    </div>
-    <div class="card rules">
-      <h3>How it works</h3>
+    <div class="tabp card rules" data-tab="rules">
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
@@ -482,7 +534,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
-  </div>
+  </div></div>
 </div></div>
 
 <div class="overlay bgart" id="training"><div class="panel tpanel">
@@ -505,19 +557,9 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="glist" tabindex="-1"></div>
 </div></div>
 
-<div class="overlay" id="online"><div class="panel scrollable">
-  <h2>Play online</h2>
-  <p class="sub" id="on-status">Quick Match finds you a game with anyone online. Or make a room and share its code, or join a friend's room.</p>
-  <label class="namerow">Your name <input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
-  <div class="row" id="row-onside"><label>Your side</label><div class="dd" data-dd="side"></div></div>
-  <div class="row" id="row-onpowers"><label>Powers</label><button class="mb pwopen" data-powers></button></div>
-  <div class="mbs">
-    <button class="mb primary" id="b-quick">Quick Match</button>
-    <button class="mb" id="b-create">Create room</button>
-    <button class="mb" id="b-join">Join with code</button>
-    <button class="mb" id="b-4way" hidden>4-way</button>
-    <button class="mb" id="b-on-back">Back</button>
-  </div>
+<div class="overlay bgart" id="online"><div class="panel scrollable">
+  <div class="shtop"><h2><small>Online</small>Friends</h2><button class="mb" id="b-4way" hidden>4-way</button><button class="mb" id="b-on-back">Back</button></div>
+  <p class="sub" id="on-status">Your friends, your friend code, and how to keep this profile safe.</p>
   <div class="grp frbox" id="fr-box" hidden>
     <h3>Friends · your code <b id="fr-code">…</b></h3>
     <div class="frlist" id="fr-list"></div>
@@ -531,7 +573,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your friend code and your friends list.</p>
 </div></div>
 
-<div class="overlay" id="join"><div class="panel">
+<div class="overlay bgart" id="join"><div class="panel">
   <h2 id="join-title">Join a room</h2>
   <p class="sub" id="join-sub">Type the 5-letter code, or pick the letters below.</p>
   <div class="code" id="code-boxes"><i></i><i></i><i></i><i></i><i></i></div>
@@ -544,13 +586,21 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="err" id="join-err"></p>
 </div></div>
 
+<div class="overlay" id="store"><div class="panel scrollable">
+  <div class="shtop"><h2>Store</h2><button class="mb" id="b-store-back">Back</button></div>
+  <p class="sub">Never more than £9.99 for everything. A friend can bring a side you don't have to any match.</p>
+  <div id="store-list"></div>
+  <section class="pack"><div class="ptxt"><h3>More commander powers<em>Never for sale</em></h3><p>Half of each side's powers are open from the start. Solo missions open the rest, for multiplayer too.</p><p id="store-powers"></p></div>
+    <button class="mb" id="b-store-train">Play Training</button></section>
+</div></div>
+
 <div class="overlay" id="powers"><div class="panel scrollable">
-  <div class="shtop"><h2><small id="pw-side"></small>Commander powers <span id="pw-count"></span></h2><button class="mb" id="b-pw-usual">Usual six</button><button class="mb primary" id="b-pw-done">Done</button></div>
+  <div class="shtop"><h2><small id="pw-side"></small>Commander powers <span id="pw-count"></span></h2><button class="mb" id="b-pw-usual">Usual set</button><button class="mb primary" id="b-pw-done">Done</button></div>
   <p class="sub" id="pw-note"></p>
   <div id="pw-list"></div>
 </div></div>
 
-<div class="overlay" id="quick"><div class="panel scrollable">
+<div class="overlay bgart" id="quick"><div class="panel scrollable">
   <h2>Quick Match</h2>
   <p class="sub" id="qm-status">Looking for players…</p>
   <div class="qmseats" id="qm-seats"></div>
@@ -561,32 +611,40 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="fine">Free for all, up to 4 players, random map, total destruction. With two or more people in, the match starts after 45 seconds and any empty seats go to the AI (Normal). Your name, side and powers are the ones on the Play online screen.</p>
 </div></div>
 
-<div class="overlay" id="lobby"><div class="panel">
-  <h2>Room <span id="lb-code" class="bigcode"></span></h2>
-  <p class="sub" id="lb-share"></p>
-  <div class="seats" id="lb-seats"></div>
-  <div class="mbs">
-    <button class="mb" id="b-mode">Teams</button>
-    <button class="mb" id="b-win">Win by</button>
-    <button class="mb" id="b-weather">Weather: Random</button>
-    <button class="mb" id="b-speed">Speed: Normal</button>
-    <button class="mb" id="b-terrain">Terrain: Flat</button>
-    <button class="mb" id="b-map">Map: Random</button>
-    <button class="mb" id="b-invite" hidden>Invite friends<small>Y · I</small></button>
-    <button class="mb primary" id="b-start">Start match</button>
-    <button class="mb" data-powers="lobby">Commander powers</button>
-    <button class="mb" id="b-leave">Leave room</button>
+<div class="overlay bgart" id="lobby"><div class="panel menu3">
+  <div class="logo"><h1>ROOM <span id="lb-code" class="bigcode"></span></h1><p class="sub" id="lb-share"></p></div>
+  <div class="cards">
+    <div class="seatcard"><b>Seats</b><div class="seats" id="lb-seats"></div></div>
+    <button class="mb card" data-sheet="lbattle" id="lc-bf"><b>Battlefield</b><span class="cs"></span><small class="cs2"></small></button>
+    <button class="mb card" data-sheet="lrules" id="lc-rules"><b>Rules</b><span class="cs"></span><small class="cs2"></small></button>
   </div>
-  <p class="sub" id="lb-note"></p>
-</div></div>
+  <div class="go-col">
+    <button class="mb primary bigstart" id="b-start">START MATCH<small id="lb-note"></small></button>
+    <div class="mbs startmore ib3"><button class="mb ibx" id="b-invite" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0122 19"/></svg><b>Invite friends</b></button><button class="mb ibx" data-powers="lobby"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><b>Your powers</b></button><button class="mb ibx" id="b-leave"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h9M10 12h11M17 8l4 4-4 4"/></svg><b>Leave room</b></button></div>
+  </div>
+</div>
+  <div class="sh" id="sh-lbattle"><div class="shp"><div class="shtop"><h2><small>Room</small>Battlefield</h2><button class="mb" data-shclose>Done</button></div>
+      <div class="row"><label>Map pack</label><button class="mb val" id="b-terrain">Flat</button></div>
+      <div class="row"><label>Map</label><button class="mb val" id="b-map">Random</button></div>
+      <div class="row"><label>Weather</label><button class="mb val" id="b-weather">Random</button></div>
+      <p class="fine lbfine">Only the host can change these. Press a value to step to the next one.</p>
+  </div></div>
+  <div class="sh" id="sh-lrules"><div class="shp"><div class="shtop"><h2><small>Room</small>Rules</h2><button class="mb" data-shclose>Done</button></div>
+      <div class="row"><label>Teams</label><button class="mb val" id="b-mode">Free for all</button></div>
+      <div class="row"><label>Win by</label><button class="mb val" id="b-win">Total destruction</button></div>
+      <div class="row"><label>Game speed</label><button class="mb val" id="b-speed">Normal</button></div>
+      <div class="row"><label>Superweapons</label><button class="mb val" id="b-supers">On</button></div>
+      <p class="fine lbfine">Only the host can change these. Press a value to step to the next one.</p>
+  </div></div>
+</div>
 
-<div class="overlay" id="friend"><div class="panel">
+<div class="overlay bgart" id="friend"><div class="panel">
   <h2 id="fd-name"></h2>
   <p class="sub" id="fd-text"></p>
   <div class="mbs" id="fd-acts"></div>
 </div></div>
 
-<div class="overlay" id="invite"><div class="panel scrollable">
+<div class="overlay bgart" id="invite"><div class="panel scrollable">
   <h2>Invite friends</h2>
   <p class="sub">Online friends get a message and join this room with one press. An invite lasts 2 minutes.</p>
   <div class="frlist" id="iv-list"></div>
@@ -600,7 +658,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="mbs"><button class="mb primary" id="b-in-yes" data-autofocus></button><button class="mb" id="b-in-no"></button></div>
 </div></div>
 
-<div class="overlay" id="fourway"><div class="panel scrollable">
+<div class="overlay bgart" id="fourway"><div class="panel scrollable">
   <h2>4-way</h2>
   <p class="sub" id="fw-sub"></p>
   <p class="fine" id="fw-me"></p>
@@ -610,13 +668,13 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="fine">Only the four original players can use this area. Your location only suggests a profile and is never stored.</p>
 </div></div>
 
-<div class="overlay" id="pairq"><div class="panel">
+<div class="overlay bgart" id="pairq"><div class="panel">
   <h2 id="pq-title"></h2>
   <p class="sub" id="pq-text"></p>
   <div class="mbs"><button class="mb primary" id="b-pq-yes">Yes, sign it in</button><button class="mb" id="b-pq-no" data-autofocus>No</button></div>
 </div></div>
 
-<div class="overlay" id="me"><div class="panel scrollable">
+<div class="overlay bgart" id="me"><div class="panel scrollable">
   <h2>Your friend code <span id="me-code" class="bigcode"></span></h2>
   <p class="sub">Friends add you with this code. It is safe to share.</p>
   <p class="sub">Backup code: <b id="me-key">hidden</b></p>
@@ -645,7 +703,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="mbs"><button class="mb primary" id="b-msg-ok">OK</button></div>
 </div></div>
 
-<div class="overlay" id="pause"><div class="panel menu1 scrollable">
+<div class="overlay" id="pause"><div class="panel menu1">
   <h2>Paused</h2>
   <div class="acts">
     <button class="mb primary" id="b-resume" data-autofocus>Resume</button>
@@ -653,28 +711,14 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="mb" id="b-surrender">Surrender<small>end match, see report</small></button>
     <button class="mb" id="b-quit">Main menu<small class="onl">leave the match, an AI takes over</small></button>
   </div>
-  <div class="grp ctl-grp">
-    <h3>Controls</h3>
-    <p class="ctl ctl-pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back · <b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers</p>
-    <p class="ctl ctl-keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom · <b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers · <b>Esc</b> back</p>
-    <p class="ctl ctl-touch"><b>Tap</b> select · <b>double-tap</b> all of a type · <b>hold + drag</b> box · <b>tap map</b> move/attack · <b>drag</b> pan · <b>pinch</b> zoom · <b>twist</b> turn · <b>tap base</b> build menu</p>
-  </div>
-  <div class="grp">
-    <h3>Visual</h3>
-    <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
-    <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div><div class="row"><label>Blood</label><div class="dd" data-dd="blood"></div></div><div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div><div class="row"><label>Screen shake</label><div class="dd" data-dd="fxshake"></div></div><div class="row"><label>Battle effects</label><div class="dd" data-dd="fxq"></div></div>
-    <div class="row"><label>Game speed</label><span class="ro" id="pause-speed">Normal</span></div>
-  </div>
-  <div class="grp">
-    <h3>Sound</h3>
-    <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
-    <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
-    <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
-      <div class="row"><label>Voices</label><div class="dd" data-dd="voice"></div></div>
-      <div class="row"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div><div class="tracks"></div>
-  </div>
-</div></div>
+  <div class="mbs startmore ib3"><button class="mb ibx" id="b-p-settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><b>Settings</b></button><button class="mb ibx" id="b-p-help"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="14" r="1"/></svg><b>Controls</b></button><button class="mb ibx" id="b-p-powers"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><b>Your powers</b></button></div>
+  <p class="pmeta" id="p-meta"></p>
+</div>
+  <div class="sh" id="sh-mypowers"><div class="shp"><div class="shtop"><h2><small>This match</small>Your powers</h2><button class="mb" data-shclose>Done</button></div>
+    <div class="mypw" id="mypw"></div>
+    <p class="fine">You picked these before the match. Hold LT, press T or tap the ★ chip to use them.</p>
+  </div></div>
+</div>
 
 <div class="overlay" id="over"><div class="panel scrollable">
   <h2>Victory</h2>

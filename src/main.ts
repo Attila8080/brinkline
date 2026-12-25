@@ -8,7 +8,7 @@ import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
 import { render, renderMinimap } from './render';
-import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS } from './data';
+import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS, SUPERS, BLDS } from './data';
 import { FOG, setDustMotion } from './vision';
 import { AiLevel } from './ai';
 import { MAPS, mapsFor, pickMap, MapSet, isRandom } from './map';
@@ -16,6 +16,8 @@ import { registerDropdown, mountDropdowns, refreshDropdowns, ddNav, ddKey, ddCon
 import { playMusic } from './assets';
 import { Guide } from './guide';
 import { PowersUi, myLoadout, isUsual } from './powers-ui';
+import { StoreUi } from './store-ui';
+import { openSides, sideOpen, onUnlock } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
@@ -57,9 +59,11 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+// TV size (larger HUD and menus): a controller on a wide screen. In a match the HUD decides it; in the menus a controller press does.
+setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -67,7 +71,7 @@ function show(id: string | null) {
   closeSheet(false);
   menuIdx = 0;
   const bs = menuButtons(); const af = bs.findIndex(b => b.hasAttribute('data-autofocus')); if (af >= 0) menuIdx = af;
-  if (id === '#pause' && game) $('#pause-speed').textContent = game.speed < 1 ? 'Slow (set before the match)' : game.speed > 1 ? 'Fast (set before the match)' : 'Normal (set before the match)';
+  if (id === '#pause' && game) setText($('#p-meta'), `${game.world.map.name} · ${$('#clock').textContent || '0:00'} · ${game.speed < 1 ? 'slow' : game.speed > 1 ? 'fast' : 'normal'} speed`);
   focusMenu();
 }
 function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
@@ -85,10 +89,14 @@ input.menuOpen = () => !!openOverlay();
 input.menuNav = (dx, dy) => {
   if (guide.isOpen()) { guide.nav(dx, dy); return; }
   if (ddNav(menuButtons()[menuIdx], dx, dy)) return;
+  if (dy && $('#store').classList.contains('show')) { // the packs are for reading: up and down scroll them, then move on to the button at that end
+    const l = $('#store .panel'), was = l.scrollTop; l.scrollTop += dy * l.clientHeight * 0.6; if (Math.abs(l.scrollTop - was) > 4) return;
+  }
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
   const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
-  let best = -1, bs2 = 1e18;
+  // nearest button in that direction, preferring one that lies beyond this one's edge and roughly in line (so left from START goes to the cards, not the box below)
+  let best = -1, bs2 = 1e18, cone = -1, bc = 1e18;
   bs.forEach((b, i) => {
     if (i === menuIdx) return;
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2 - cx, y = r.y + r.height / 2 - cy;
@@ -96,7 +104,12 @@ input.menuNav = (dx, dy) => {
     const across = Math.abs(dx ? y : x);
     const score = along + across * 3;
     if (score < bs2) { bs2 = score; best = i; }
+    // edge to edge: the gap in that direction, and how far it sits off to the side (0 when they line up)
+    const gap = dx > 0 ? r.left - r0.right : dx < 0 ? r0.left - r.right : dy > 0 ? r.top - r0.bottom : r0.top - r.bottom;
+    const side = dx ? Math.max(0, r.top - r0.bottom, r0.top - r.bottom) : Math.max(0, r.left - r0.right, r0.left - r.right);
+    if (gap >= -4 && side <= gap + 40 && gap + side * 2 < bc) { bc = gap + side * 2; cone = i; }
   });
+  if (cone >= 0) best = cone;
   if (best < 0) best = (menuIdx + (dx + dy > 0 ? 1 : -1) + n) % n; // wrap around at the edges
   menuIdx = best; focusMenu();
 };
@@ -113,9 +126,10 @@ input.menuBack = () => {
   if (guide.isOpen()) { closeGuide(); return; }
   if (ddBack()) return;
   if (closeSheet(true)) return;
-  if ($('#brief').classList.contains('show')) { openTraining(); return; }
+  if ($('#brief').classList.contains('show')) { if (briefFromList) openTraining(); else closeTraining(); return; }
   if ($('#training').classList.contains('show')) { closeTraining(); return; }
   if ($('#powers').classList.contains('show')) { closePowers(); return; }
+  if ($('#store').classList.contains('show')) { closeStore(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -143,7 +157,7 @@ function start(level: AiLevel) {
   lastLevel = level; lastMission = null;
   const prevMode = guessMode();
   const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
-  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather }));
+  const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather, supers: soloSupers !== 'off' }));
   g.mode = prevMode;
   useGame(g, null);
 }
@@ -158,9 +172,10 @@ registerDropdown('uisize', { get: () => uiSize, set: v => { uiSize = v; store(UI
   opts: () => [['auto', 'Auto', isPhone() ? 'Large on this phone' : 'Normal on this screen'], ['normal', 'Normal'], ['large', 'Large', 'bigger top bar and text'], ['xl', 'Extra large']] });
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const recall = (k: string, def: string, ok: string[]) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : def; } catch { return def; } };
-const MODES = ['ai', 'sandbox', 'online'];
+const MODES = ['ai', 'sandbox', 'online', 'training'];
 const DIFFS: AiLevel[] = ['recruit', 'easy', 'normal', 'hard'];
 let soloMode = recall('brinkline.mode', 'ai', MODES);
+let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
 let soloDiff = recall('brinkline.diff', 'easy', DIFFS) as AiLevel;
 registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); },
   opts: () => [['ai', 'Vs AI'], ['sandbox', 'Sandbox', 'passive AI, 5000 supply'], ['online', 'Online', '2-4 players, room code']] });
@@ -194,12 +209,13 @@ registerDropdown('color', { get: () => soloColor, set: v => { soloColor = v; sto
   opts: () => COLOR_NAMES.map((c, i) => [String(i), c, 'allies share it'] as [string, string, string]) });
 // who you fight as (also used online) and who the AI fights as
 if (recall('brinkline.side', '', ['drift'])) store('brinkline.side', recall('brinkline.clan', 'veil', ['elders', 'shards', 'veil'])); // the Drift's clans became sides of their own
-let soloSide = recall('brinkline.side', 'us', SIDE_KEYS) as Side;
-let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...SIDE_KEYS]);
-const aiSide = (): Side => (soloAiSide === 'random' ? SIDE_KEYS[Math.floor(Math.random() * SIDE_KEYS.length)] : soloAiSide as Side);
-const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info] as [string, string, string]);
-registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); powerLabels(); }, opts: SIDE_OPTS });
-registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); },
+let soloSide = recall('brinkline.side', 'us', openSides()) as Side;
+let soloAiSide = recall('brinkline.aiside', 'random', ['random', ...openSides()]);
+const aiSide = (): Side => { const open = openSides(); return soloAiSide === 'random' ? open[Math.floor(Math.random() * open.length)] : soloAiSide as Side; };
+const SIDE_OPTS = () => SIDE_KEYS.map(k => [k, SIDES[k].name, SIDES[k].skill ? `${SIDES[k].skill!.name}: ${SIDES[k].info}` : SIDES[k].info, !sideOpen(k)] as [string, string, string, boolean]);
+const toStore = () => openStore();
+registerDropdown('side', { get: () => soloSide, set: v => { soloSide = v as Side; store('brinkline.side', v); refreshDropdowns(); startLabels(); powerLabels(); }, opts: SIDE_OPTS, locked: toStore });
+registerDropdown('aiside', { get: () => soloAiSide, set: v => { soloAiSide = v; store('brinkline.aiside', v); startLabels(); }, locked: toStore,
   opts: () => [['random', 'Random', 'a surprise each match'], ...SIDE_OPTS()] });
 let soloWin = recall('brinkline.win', 'destroy', WIN_KEYS) as WinKey;
 registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey; store('brinkline.win', v); startLabels(); },
@@ -207,6 +223,8 @@ registerDropdown('win', { get: () => soloWin, set: v => { soloWin = v as WinKey;
 let soloWeather = recall('brinkline.weather', 'random', WEATHER_KEYS) as WeatherSetting;
 registerDropdown('weather', { get: () => soloWeather, set: v => { soloWeather = v as WeatherSetting; store('brinkline.weather', v); startLabels(); },
   opts: () => WEATHER_KEYS.map(k => [k, WEATHER_SETTINGS[k].name, WEATHER_SETTINGS[k].info]) });
+let soloSupers = recall('brinkline.supers', 'on', ['on', 'off']);
+registerDropdown('supers', { get: () => soloSupers, set: v => { soloSupers = v; store('brinkline.supers', v); startLabels(); }, opts: () => [['on', 'On', 'Tier 3, one per player'], ['off', 'Off']] });
 registerDropdown('speed', { get: () => soloSpeed, set: v => { soloSpeed = v as SpeedKey; store(SPEED_KEY, v); startLabels(); },
   opts: () => (Object.keys(SPEEDS) as SpeedKey[]).map(k => [k, SPEED_NAMES[k].replace(/ \(.*\)/, ''), SPEEDS[k] === 1 ? undefined : SPEEDS[k] + '×']) });
 function startLabels() {
@@ -215,28 +233,35 @@ function startLabels() {
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
   $('#row-color').style.display = online ? 'none' : '';
+  $('#row-onname').style.display = online ? '' : 'none';
   $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
+  $('#row-supers').style.display = online ? 'none' : '';
   $('#row-map').style.display = online ? 'none' : '';
   $('#row-terrain').style.display = online ? 'none' : '';
   $('#row-weather').style.display = online ? 'none' : '';
   const mp = soloMapFor(curN()), mapName = (isRandom(mp) ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map') + (soloSet === 'elev' ? ' (elevated)' : soloSet === 'large' ? ' (large)' : '');
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
-  $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
-  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
+  $('#b-go').firstChild!.textContent = online ? 'QUICK MATCH' : 'START';
+  const tm = soloMode === 'training' ? nextTraining() : null;
+  $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `Mission ${tm.num} · ${tm.title} · ${DIFF_NAMES[trainDiff]}` : 'every mission done · pick one to replay') : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
   updateCards();
 }
 $('#b-go').addEventListener('click', () => {
-  if (soloMode === 'online') $('#b-online').click();
+  if (soloMode === 'online') $('#b-quick').click();
+  else if (soloMode === 'training') { const m = nextTraining(); if (m) openBrief(m); else openTraining(); }
   else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
+// the hidden "Play online" button (links and older tests): the Online tab of the start screen
+$('#b-online').addEventListener('click', () => { setMode('online'); show('#start'); });
+$('#b-friends').addEventListener('click', () => show('#online'));
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
 // choose the powers to bring: from the Commander panel, the online screen or the lobby (there the seat decides the side)
 let powersFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
 const powersUi = new PowersUi(() => powerLabels());
-function powerLabels() { document.querySelectorAll<HTMLElement>('.pwopen').forEach(b => { b.textContent = `${isUsual(soloSide) ? 'Usual six' : 'Your own'}: ${myLoadout(soloSide).map(k => powerOf(soloSide, k).name).join(', ')}`; }); }
+function powerLabels() { document.querySelectorAll<HTMLElement>('.pwopen').forEach(b => { b.textContent = `${isUsual(soloSide) ? 'Usual set' : 'Your own'}: ${myLoadout(soloSide).map(k => powerOf(soloSide, k).name).join(', ')}`; }); }
 function openPowers(btn: HTMLElement) {
   powersFrom = { screen: '#' + openOverlay()!.id, sheet: !!btn.closest('.sh.show'), btn };
   powersUi.open(btn.dataset.powers === 'lobby' ? online.lobbySide() : soloSide);
@@ -251,6 +276,19 @@ function closePowers() {
 document.querySelectorAll<HTMLElement>('[data-powers]').forEach(b => b.addEventListener('click', () => openPowers(b)));
 $('#b-pw-done').addEventListener('click', closePowers);
 powerLabels();
+// the store, and what changes in the menus when a side opens or closes
+const storeUi = new StoreUi();
+onUnlock(() => {
+  const open = openSides();
+  soloSide = recall('brinkline.side', 'us', open) as Side;
+  if (soloAiSide !== 'random' && !open.includes(soloAiSide as Side)) soloAiSide = 'random';
+  storeUi.draw(); refreshDropdowns(); startLabels(); powerLabels();
+});
+function openStore() { storeUi.draw(); show('#store'); }
+function closeStore() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-store'))); focusMenu(); }
+$('#b-store').addEventListener('click', openStore);
+$('#b-store-back').addEventListener('click', closeStore);
+$('#b-store-train').addEventListener('click', () => openTraining());
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 
@@ -299,47 +337,75 @@ function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().inde
 $('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
 input.menuTab = d => { if (guide.isOpen()) guide.side(d); };
 input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
-$('#b-settings').addEventListener('click', () => openSheet('settings'));
+$('#b-settings').addEventListener('click', () => openSheet('settings', $('#b-settings')));
+// pause menu: the same Settings and Controls panels as the start screen, and the powers brought into this match
+$('#b-p-settings').addEventListener('click', () => openSheet('settings', $('#b-p-settings')));
+$('#b-p-help').addEventListener('click', () => openSheet('controls', $('#b-p-help')));
+$('#b-p-powers').addEventListener('click', () => {
+  if (!game) return; const side = game.pl.side, box = $('#mypw'); box.innerHTML = '';
+  for (const k of game.pl.loadout) { const d = powerOf(side, k), c = el('div'); c.append(el('b', '', d.name), el('small', '', `${d.cost}★ · Tier ${d.tier} · ${d.cd}s wait`), el('p', '', d.info)); box.appendChild(c); }
+  openSheet('mypowers', $('#b-p-powers'));
+});
 // Start menu: mode tabs, four cards that say what is set, and a panel ("sheet") per card. Never more than two steps:
 // open a card or Settings, then change a value (left / right steps it, A or a tap shows the list).
 function setMode(v: string) { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); }
 document.querySelectorAll<HTMLButtonElement>('.segb[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode!)));
+// A panel opens over whichever screen is showing (Settings and Controls also open from the pause menu) and goes home when it closes.
 let sheetFrom: HTMLElement | null = null;
-function openSheet(id: string) {
+const sheetHome = new Map<Element, Element>();
+document.querySelectorAll('.sh').forEach(sh => sheetHome.set(sh, sh.parentElement!));
+function openSheet(id: string, from?: HTMLElement) {
   closeDropdown();
   const sh = $('#sh-' + id); if (!sh) return;
-  sheetFrom = document.querySelector<HTMLElement>(`[data-sheet="${id}"]`) || (id === 'settings' ? $('#b-settings') : null);
-  if (id === 'settings') setTab(settingsTab);
+  const ov = openOverlay(); if (ov && sh.parentElement !== ov) ov.appendChild(sh);
+  sheetFrom = from || [...document.querySelectorAll<HTMLElement>(`[data-sheet="${id}"]`)].find(b => b.offsetParent) || null;
+  if (id === 'settings') setTab('settings', settingsTab);
+  if (id === 'controls') { const m = guessMode(); setTab('controls', m === 'gamepad' ? 'pad' : m === 'touch' ? 'touch' : 'keys'); }
   sh.classList.add('show');
   const bs = menuButtons(); menuIdx = Math.max(0, bs.findIndex(b => b.classList.contains('ddb') || b.classList.contains('tab'))); focusMenu();
 }
 function closeSheet(refocusCard: boolean) {
-  const sh = document.querySelector('#start .sh.show'); if (!sh) return false;
-  closeDropdown(); sh.classList.remove('show'); startLabels();
+  const sh = document.querySelector('.sh.show'); if (!sh) return false;
+  closeDropdown(); sh.classList.remove('show');
+  const home = sheetHome.get(sh); if (home && sh.parentElement !== home) home.appendChild(sh);
+  startLabels();
   if (refocusCard && sheetFrom) { const i = menuButtons().indexOf(sheetFrom); if (i >= 0) { menuIdx = i; focusMenu(); } }
   return true;
 }
 let settingsTab = recall('brinkline.settab', 'display', ['display', 'effects', 'sound']);
-function setTab(t: string) {
-  settingsTab = t; store('brinkline.settab', t);
-  document.querySelectorAll<HTMLElement>('#sh-settings [data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === t));
+function setTab(sheet: string, t: string) {
+  if (sheet === 'settings') { settingsTab = t; store('brinkline.settab', t); }
+  document.querySelectorAll<HTMLElement>(`#sh-${sheet} [data-tab]`).forEach(e => e.classList.toggle('on', e.dataset.tab === t));
 }
-document.querySelectorAll<HTMLButtonElement>('#sh-settings .tab').forEach(b => b.addEventListener('click', () => { setTab(b.dataset.tab!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
+document.querySelectorAll<HTMLButtonElement>('.sh .tab').forEach(b => b.addEventListener('click', () => { setTab(b.closest('.sh')!.id.slice(3), b.dataset.tab!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
 document.querySelectorAll<HTMLButtonElement>('[data-sheet]').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet!)));
 document.querySelectorAll<HTMLButtonElement>('[data-shclose]').forEach(b => b.addEventListener('click', () => closeSheet(true)));
-document.querySelectorAll<HTMLElement>('#start .sh').forEach(sh => sh.addEventListener('pointerdown', e => { if (e.target === sh) { e.preventDefault(); closeSheet(true); } }));
+document.querySelectorAll<HTMLElement>('.sh').forEach(sh => sh.addEventListener('pointerdown', e => { if (e.target === sh) { e.preventDefault(); closeSheet(true); } }));
 const ddText = (k: string) => document.querySelector(`#start .dd[data-dd="${k}"] .v`)?.textContent || '';
 const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#start .dd[data-dd="${k}"]`)?.closest<HTMLElement>('.row'); return !!r && r.style.display !== 'none'; };
 function updateCards() {
   document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
+  const st = $('#start'); st.classList.toggle('m-training', soloMode === 'training'); st.classList.toggle('m-online', soloMode === 'online');
+  const sideName = document.body.classList.contains('portrait') ? SIDES[soloSide]?.short || ddText('side') : ddText('side');
   const sum: Record<string, [string, string]> = {
-    commander: [[ddText('side'), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
+    commander: [[sideName, ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
     opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
     battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
-    rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed`],
+    rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed · superweapons ${ddText('supers').toLowerCase()}`],
   };
-  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed'] };
-  document.querySelectorAll<HTMLElement>('[data-sheet]').forEach(c => {
+  const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed', 'supers'] };
+  const card = (c: Element, a: string, b: string) => { for (const [sel, t] of [['.cs', a], ['.cs2', b]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; } };
+  // Online tab: who you are, and your friends
+  const name = $<HTMLInputElement>('#on-name').value || 'Commander';
+  card($('#o-cmd'), `${name} · ${sideName}`, 'name, side and powers; colour and team in the room');
+  const frOn = !$('#fr-box').hidden, code = $('#fr-code').textContent || '';
+  card($('#b-friends'), frOn ? `Your code ${code}` : 'Friends list', frOn ? 'friends, invites, backup and privacy' : 'add friends, backup and privacy');
+  // Training tab: the next mission, the difficulty, the list
+  const tm = nextTraining(), pr = loadProgress();
+  card($('#t-next'), tm ? `Mission ${tm.num} · ${tm.title}` : 'Every mission done', tm ? `${tm.mapName} · about ${tm.minutes} minutes · ${tm.teaches}` : 'pick any mission to replay it');
+  card($('#t-diffc'), DIFF_NAMES[trainDiff], 'press to change');
+  card($('#t-all'), `${TRAINING.filter(m => pr.done[m.id]).length} of ${TRAINING.length + COMING.length} done`, 'Camp Kestrel · you play the US');
+  document.querySelectorAll<HTMLElement>('#start .cards:not(.ocards):not(.tcards) [data-sheet]').forEach(c => {
     const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
     for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }
   });
@@ -352,9 +418,7 @@ $('#b-quit').addEventListener('click', toMenu);
 $('#b-again').addEventListener('click', again);
 $('#b-menu').addEventListener('click', toMenu);
 $('#b-watch').addEventListener('click', () => show(null));
-document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => {
-  const p = b.closest('.panel')!.querySelector('.help') as HTMLElement; p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Hide controls' : 'Controls and rules';
-}));
+document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => openSheet('controls', b)));
 $('#btn-pause').addEventListener('click', () => game?.act({ a: 'pause' }));
 
 // touch buttons: fire on pointerdown so they feel instant on iPhone
@@ -410,7 +474,7 @@ function hud() {
   setText($('#r-tier'), `${pl.tier}`);
   setText($('#r-tier-i'), pl.tier < 3 && pl.tierProg ? `→${pl.tier + 1} ${Math.floor(100 * pl.tierProg / sec(nt!.time))}%` : '');
   $('#c-tier').title = pl.tier >= 3 ? 'Tier 3: everything unlocked' : `Tier ${pl.tier}. Tier ${pl.tier + 1}: ${nt!.s} supply${nt!.p ? ' + ' + nt!.p + ' power' : ''} (Tech up at your Command base)`;
-  setText($('#r-pow-i'), `+${r.p.toFixed(1)}/s · ${pl.towers}/${total} masts`);
+  setText($('#r-pow-i'), `${r.p >= r.drain ? '+' : ''}${(r.p - r.drain).toFixed(1)}/s · ${pl.towers}/${total} masts`);
   $('#c-pow').title = `Power comes only from signal masts. You hold ${pl.towers} of ${total}. Tap one of yours to fit a laser.`;
   scoreBar(g);
   objectives(g);
@@ -455,7 +519,16 @@ function hud() {
   $('#target').classList.toggle('show', !!g.targetMode);
   const turn = g.aimTurns();
   $('#target').classList.toggle('turn', turn);
-  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
+  if (g.targetMode) setText($('#target span'), g.targetMode.label + (g.mode === 'gamepad' ? (g.targetMode.power || g.targetMode.super ? ': aim, A or X to call in' : g.targetMode.bunker ? ': aim, A or X to build here' : ': aim and press X') + (turn ? ' · LB/RB turn' : '') : g.mode === 'touch' ? ': tap the map' : ': click the map' + (turn ? ' · Q/E turn' : '')));
+
+  // steering the Hunting Wind
+  const wind = g.steering();
+  setText($('#target-cancel'), wind && !g.targetMode ? 'Let go' : 'Cancel');
+  if (wind && !g.targetMode) {
+    $('#target').classList.add('show');
+    setText($('#target span'), `${SUPERS.veil.name}: steer with ${g.mode === 'gamepad' ? 'the left stick' : g.mode === 'touch' ? 'your finger' : 'the mouse'} · ${Math.ceil((wind.end - g.world.tick) / g.hz)}s`);
+  }
+  superBar(g);
 
   // info line: radial item details, else selection summary
   let info = g.selectionSummary();
@@ -477,6 +550,29 @@ function hud() {
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
   else if (g.eliminated && !g.over && !reportShown && !g.mission) { reportShown = 'elim'; gameOver(g); }
+}
+
+// every superweapon on the map with its countdown, and what is on its way down. Tap one to look at it, or to fire your own.
+let superKey = '';
+function superBar(g: Game) {
+  const w = g.world, box = $('#supers'), clock = (t: number) => { const s = Math.ceil(t / g.hz); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const rows: { id: string; col: string; cls: string; name: string; t: string; x: number; y: number; own: boolean }[] = [];
+  for (const s of w.shots) if (w.tick < s.start) rows.push({ id: 's' + s.id, col: PCOL[s.owner], cls: s.owner === g.me || w.isAlly(g.me, s.owner) ? '' : 'hot', name: SUPERS[s.side].name, t: `lands in ${Math.ceil((s.start - w.tick) / g.hz)}s`, x: s.x, y: s.y, own: false });
+  for (const e of w.ents.values()) if (e.type === 'bld' && e.kind === 'super') {
+    const low = w.starved(e), left = e.built ? e.chg : BLDS.super.time * TICK_HZ - e.prog;
+    rows.push({ id: 'b' + e.id, col: PCOL[e.owner], cls: !e.built || e.sellT ? '' : low ? 'low' : e.chg ? '' : 'rdy', name: SUPERS[w.players[e.owner].side].name, t: e.sellT ? 'selling' : low ? `no power ${clock(left)}` : !e.built ? `building ${clock(left)}` : e.chg ? clock(left) : e.owner === g.me ? 'READY: fire' : 'READY', x: e.x, y: e.y, own: e.owner === g.me && e.built && !e.chg });
+  }
+  const key = rows.map(r => r.id + r.cls + r.t).join(); if (key === superKey) return;
+  const same = superKey && box.children.length === rows.length && rows.every((r, i) => (box.children[i] as HTMLElement).dataset.id === r.id); superKey = key;
+  if (!same) box.innerHTML = '';
+  rows.forEach((r, i) => {
+    let b = box.children[i] as HTMLElement | undefined;
+    if (!b) {
+      b = document.createElement('button'); b.dataset.id = r.id; b.append(document.createElement('span'), document.createElement('b')); box.appendChild(b);
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.superChip(b!.dataset.id!); });
+    }
+    b.className = r.cls; b.style.setProperty('--c', r.col); setText(b.children[0] as HTMLElement, r.name); setText(b.children[1] as HTMLElement, r.t);
+  });
 }
 
 // Top score / Capture the flag: running totals per side and a tug-of-war bar in the sides' colours
@@ -600,7 +696,6 @@ function gameOver(g: Game) {
 }
 
 // ---------- Training (missions.ts): mission list, briefing, objective panel, end of a mission ----------
-let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
 let briefing: MissionDef | null = null;
 function openTraining() {
   const p = loadProgress(), list = $('#t-list'); list.innerHTML = '';
@@ -611,7 +706,7 @@ function openTraining() {
     const b = el('button', 'mb tcard' + (best ? ' done' : '')) as HTMLButtonElement;
     b.append(el('span', 'tn', `Mission ${m.num} · ${m.mapName}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', best ? `Done · best grade ${best}` : open ? `About ${m.minutes} minutes` : `Win mission ${m.num - 1} to open`));
     b.disabled = !open; b.dataset.mission = m.id;
-    b.addEventListener('click', () => openBrief(m));
+    b.addEventListener('click', () => openBrief(m, true));
     list.appendChild(b);
     if (open && !best && !first) first = b;
   }
@@ -620,9 +715,12 @@ function openTraining() {
   show('#training');
   if (first) { menuIdx = Math.max(0, menuButtons().indexOf(first)); focusMenu(); }
 }
-function closeTraining() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-training'))); focusMenu(); }
-function openBrief(m: MissionDef) {
-  briefing = m;
+function closeTraining() { setMode('training'); show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#t-all'))); focusMenu(); }
+// the mission START plays from the Training tab: the first open one not yet won
+function nextTraining(): MissionDef | null { const p = loadProgress(); return TRAINING.find(m => isOpen(m, p) && !p.done[m.id]) || null; }
+let briefFromList = false; // Back from a briefing: to the mission list, or to the Training tab
+function openBrief(m: MissionDef, fromList = false) {
+  briefing = m; briefFromList = fromList;
   setText($('#br-kicker'), `Training · Mission ${m.num} of 9 · ${m.mapName}`); setText($('#br-title'), m.title);
   const txt = $('#br-text'); txt.innerHTML = ''; for (const para of m.brief) txt.appendChild(el('p', '', para));
   const goals = $('#br-goals'); goals.innerHTML = ''; for (const gl of m.goals) goals.appendChild(el('li', '', gl));
@@ -640,11 +738,13 @@ function startMission(m: MissionDef) {
   useGame(g, null);
 }
 function again() { if (lastMission) startMission(lastMission); else start(lastLevel); }
-$('#b-training').addEventListener('click', openTraining);
+$('#t-all').addEventListener('click', openTraining);
+$('#t-next').addEventListener('click', () => { const m = nextTraining(); if (m) openBrief(m); else openTraining(); });
+$('#t-diffc').addEventListener('click', () => { trainDiff = TDIFFS[(TDIFFS.indexOf(trainDiff) + 1) % TDIFFS.length] as Diff; store('brinkline.traindiff', trainDiff); document.querySelectorAll<HTMLElement>('.segt').forEach(x => x.classList.toggle('on', x.dataset.d === trainDiff)); startLabels(); });
 $('#t-back').addEventListener('click', closeTraining);
 document.querySelectorAll<HTMLElement>('.segt').forEach(b => b.addEventListener('click', () => { trainDiff = b.dataset.d as Diff; store('brinkline.traindiff', trainDiff); document.querySelectorAll<HTMLElement>('.segt').forEach(x => x.classList.toggle('on', x === b)); }));
 $('#br-start').addEventListener('click', () => { if (briefing) startMission(briefing); });
-$('#br-back').addEventListener('click', openTraining);
+$('#br-back').addEventListener('click', () => { if (briefFromList) openTraining(); else closeTraining(); });
 $('#b-next').addEventListener('click', () => { const n = lastMission && nextMission(lastMission); if (n) openBrief(n); });
 $('#b-trainmenu').addEventListener('click', () => { useGame(null, null); openTraining(); });
 // the objective panel: finished goals struck through, the current one with its progress
@@ -765,7 +865,8 @@ function frame(now: number) {
     }
     for (const f of g.fx) f.life -= dt * 60;
     g.fx = g.fx.filter(f => f.life > 0);
-    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
+    if (g.steering()) { const p = g.mode === 'gamepad' ? { x: g.view.w / 2, y: g.view.h / 2 } : g.mode === 'mouse' ? input.hover : input.steerPt; if (p) g.steer(g.s2w(p.x, p.y)); }
+    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.super || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }

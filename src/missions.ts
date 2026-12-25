@@ -6,7 +6,7 @@
 // never rename or reuse one, or saved progress points at the wrong mission.
 import type { Game, Setup } from './game';
 import type { Ent, World } from './sim';
-import { POWERS, PowerKind, UNITS, TICK_HZ, Side } from './data';
+import { PowerKind, UNITS, TICK_HZ, Side, powersFor, powerOf } from './data';
 import { AiLevel } from './ai';
 import { sayLine } from './voice';
 import { unlockPowers } from './unlocks';
@@ -135,7 +135,7 @@ export const TRAINING: MissionDef[] = [
     ],
     goals: ['Build a Garage', 'Capture 3 signal masts', 'Hold 3 masts for 2 minutes'],
     debrief: 'Masts held, power flowing. Tomorrow the Dust comes in, and you won\'t see a thing.',
-    powers: ['flare', 'drop', 'airstrike', 'repair', 'sentry' as PowerKind], newPowers: ['sentry' as PowerKind], maxTier: 2,
+    powers: ['flare', 'drop', 'airstrike', 'repair', 'sentry'], newPowers: ['sentry'], maxTier: 2,
     enemy: { name: 'Drill crew', side: 'us', ai: d => (d === 'hard' ? 'recruit' : 'passive') },
     setup: r => {
       if (r.diff === 'easy') r.w.incomeMul[1] = 0.7;
@@ -146,7 +146,8 @@ export const TRAINING: MissionDef[] = [
         at: r => { const t = [...r.w.ents.values()].filter(e => e.type === 'tower' && e.owner !== 0); const hq = r.w.get(r.w.players[0].hq); if (!hq || !t.length) return null; t.sort((a, b) => (a.x - hq.x) ** 2 + (a.y - hq.y) ** 2 - ((b.x - hq.x) ** 2 + (b.y - hq.y) ** 2)); return t[0]; },
         tip: 'Move any unit next to a mast and keep it there to capture it.' },
       { goal: 'Hold 3 masts', start: r => { r.holdT = 0; }, status: r => (towersOf(r.w, 0).length >= 3 ? `${fmt(Math.max(0, 120 - r.holdT / r.hz))} to go` : 'Take back a third mast!'),
-        done: r => { if (towersOf(r.w, 0).length >= 3) r.holdT += r.every; else r.holdT = 0; return r.holdT >= 120 * r.hz; } },
+        done: r => { if (towersOf(r.w, 0).length >= 3) r.holdT += r.every; else r.holdT = 0; return r.holdT >= 120 * r.hz; },
+        tip: 'Sentry drop is new: aim it by a mast and a gun turret holds the spot for 60 seconds.' },
     ],
     lost: r => (!r.w.players[0].alive ? 'Your Command base was destroyed' : ''),
   },
@@ -180,13 +181,13 @@ export function isOpen(def: MissionDef, p = loadProgress()) { const i = TRAINING
 export const missionById = (id: string) => TRAINING.find(m => m.id === id);
 export const nextMission = (def: MissionDef) => TRAINING[TRAINING.indexOf(def) + 1] || null;
 /** powers that exist in this build (newer ones in the plan may not be built yet) */
-export const builtPowers = (ks: PowerKind[]) => ks.filter(k => !!POWERS[k]);
+export const builtPowers = (ks: PowerKind[]) => ks.filter(k => powersFor('us').includes(k)); // the US powers that exist
 
 /** the match a mission is played on: you (blue) against one enemy seat, normal speed, no random weather */
 export function missionSetup(def: MissionDef, diff: Diff, seed: number): Setup {
   const ai = def.enemy.ai?.(diff);
-  return { players: [{ name: 'Kestrel', human: true }, { name: def.enemy.name, ai }], teams: [0, 1], colors: [0, 1], me: 0, seed, mode: 'ffa', win: 'destroy', weather: 'off',
-    sides: ['us', def.enemy.side], label: `Training ${def.num} · ${DIFF_NAMES[diff]}`, map: def.map, speed: 1 };
+  return { players: [{ name: 'Kestrel', human: true }, { name: def.enemy.name, ai }], teams: [0, 1], colors: [0, 1], me: 0, seed, mode: 'ffa', win: 'destroy', weather: 'off', supers: false,
+    sides: ['us', def.enemy.side], label: `Training ${def.num} · ${DIFF_NAMES[diff]}`, map: def.map, speed: 1, loadout: builtPowers(def.powers) };
 }
 
 // ---------- the runner ----------
@@ -209,8 +210,8 @@ export class MissionRun {
     w.sandbox = true; // the normal win check is off: the mission decides
     w.freePowerTier = true;
     this.def.setup(this);
-    pl.cp = Math.min(30, builtPowers(this.def.newPowers).reduce((a, k) => a + POWERS[k].cost, 0)); // enough stars to try each new power once
-    this.g.missionPowers = builtPowers(this.def.powers);
+    pl.cp = Math.min(30, builtPowers(this.def.newPowers).reduce((a, k) => a + powerOf('us', k).cost, 0)); // enough stars to try each new power once
+    this.g.missionPowers = pl.loadout = builtPowers(this.def.powers); // the radial in this mission; their tier locks don't apply
     this.g.missionMaxTier = this.def.maxTier;
     this.enterStage();
   }
@@ -255,4 +256,4 @@ export class MissionRun {
 }
 
 /** the briefing's list of new powers, by name */
-export const powerNames = (ks: PowerKind[]) => builtPowers(ks).map(k => POWERS[k].name);
+export const powerNames = (ks: PowerKind[]) => builtPowers(ks).map(k => powerOf('us', k).name);

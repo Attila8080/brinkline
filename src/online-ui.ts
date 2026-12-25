@@ -1,8 +1,9 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
-import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side } from './data';
+import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
+import { openSides } from './unlocks';
 import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, setSlotSide, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
@@ -32,7 +33,7 @@ export class OnlineUi {
   welcomed = false;
   friends: FriendsUi | null = null;
   pick: 'room' | 'friend' | 'restore' | 'link' = 'room'; // what the letter picker is for
-  pickBack = '#online';
+  pickBack = '#start';
 
   get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' || this.pick === 'link' ? FC_LEN : KEY_LEN; }
 
@@ -49,11 +50,10 @@ export class OnlineUi {
     name.value = this.savedName();
     name.addEventListener('change', () => this.friends?.fc.rename(this.saveName(name.value)));
     name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
-    $('#b-online').addEventListener('click', () => this.open());
     $('#b-on-back').addEventListener('click', () => host.show('#start'));
     $('#b-create').addEventListener('click', () => this.connect({ create: true }));
     $('#b-quick').addEventListener('click', () => this.connect({ quick: true }));
-    $('#b-qm-cancel').addEventListener('click', () => { this.leave(); host.show('#online'); });
+    $('#b-qm-cancel').addEventListener('click', () => { this.leave(); host.show('#start'); });
     $('#b-qm-ai').addEventListener('click', () => { this.client?.send({ k: 'qgo' }); $<HTMLButtonElement>('#b-qm-ai').disabled = true; });
     $('#b-join').addEventListener('click', () => this.openJoin(''));
     $('#b-del').addEventListener('click', () => { this.code = this.code.slice(0, -1); this.renderCode(); });
@@ -80,9 +80,10 @@ export class OnlineUi {
     });
     $('#b-win').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.win = WIN_KEYS[(WIN_KEYS.indexOf(winOf(l.win)) + 1) % WIN_KEYS.length]; this.pushLobby(); });
     $('#b-weather').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.weather = WEATHER_KEYS[(WEATHER_KEYS.indexOf(weatherOf(l.weather)) + 1) % WEATHER_KEYS.length]; this.pushLobby(); });
+    $('#b-supers').addEventListener('click', () => { const l = this.lobby; if (!l || !this.isHost) return; l.supers = l.supers === false; this.pushLobby(); });
     $('#b-start').addEventListener('click', () => this.start());
-    $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#online'); });
-    $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#online'));
+    $('#b-leave').addEventListener('click', () => { this.leave(); host.show('#start'); });
+    $('#b-msg-ok').addEventListener('click', () => host.show(this.client ? '#lobby' : '#start'));
     if (!url) {
       $('#on-status').textContent = 'Online play is not switched on yet: the game server has not been set up. Playing against the AI works as normal.';
       for (const id of ['#b-quick', '#b-create', '#b-join']) $<HTMLButtonElement>(id).disabled = true;
@@ -103,7 +104,7 @@ export class OnlineUi {
   // one letter picker for room codes (5), friend codes (6) and backup codes (20)
   openPicker(kind: OnlineUi['pick'], code = '') {
     this.pick = kind;
-    this.pickBack = kind === 'restore' || kind === 'link' ? '#me' : '#online';
+    this.pickBack = kind === 'restore' || kind === 'link' ? '#me' : kind === 'room' ? '#start' : '#online';
     this.code = cleanCode(code).slice(0, this.pickLen);
     $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : kind === 'link' ? 'Sign in with a code' : 'Use a backup code';
     $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
@@ -134,7 +135,7 @@ export class OnlineUi {
     if (cur === '#join') { this.host.show(this.pickBack); return true; }
     if (cur === '#friend' || cur === '#me' || cur === '#pairq' || cur === '#fourway') { this.host.show('#online'); return true; }
     if (cur === '#invite') { this.host.show('#lobby'); return true; }
-    if (cur === '#quick') { this.leave(); this.host.show('#online'); return true; }
+    if (cur === '#quick') { this.leave(); this.host.show('#start'); return true; }
     if (cur === '#incoming') { this.friends?.answer(false); return true; }
     return false;
   }
@@ -299,10 +300,10 @@ export class OnlineUi {
   }
   // the side of my own seat
   lobbySide(): Side { const l = this.lobby, i = l ? l.slots.findIndex(s => s.s === 'human' && s.peer === this.client?.you) : -1; return i >= 0 ? slotSides(l!)[i] : this.host.mySide(); }
-  // side button (in the order of SIDES): the host can change any seat's; everyone else only their own
+  // side button (steps through the sides open on this device): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
-    const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
+    const open = openSides(), next = open[(open.indexOf(slotSides(l)[i]) + 1) % open.length], s = l.slots[i];
     if (this.isHost) this.setSide(i, next);
     else if (s.s === 'human' && s.peer === c.you) c.send({ k: 'side', s: next });
   }
@@ -312,7 +313,7 @@ export class OnlineUi {
     if (!c) return;
     $('#lb-code').textContent = c.code;
     const link = location.origin + location.pathname + '?room=' + c.code;
-    $('#lb-share').textContent = (this.friends ? 'Press Invite friends, or share the code: ' : '') + `friends join with code ${c.code} (Play online → Join with code), or open ${link}`;
+    $('#lb-share').textContent = (this.friends ? 'Press Invite friends, or share the code: ' : '') + `friends join with code ${c.code} (Online → Join with code), or open ${link}`;
     const box = $('#lb-seats');
     const focused = [...box.children].indexOf(document.activeElement as Element);
     box.innerHTML = '';
@@ -349,22 +350,22 @@ export class OnlineUi {
       if (this.isHost) b.addEventListener('click', () => this.cycleSeat(i)); else b.disabled = true;
       box.appendChild(b);
     });
-    $('#b-mode').textContent = `Teams: ${teamsLabel(playerColors(l))}`;
-    $('#b-win').textContent = `Win by: ${WIN_MODES[winOf(l.win)].name}`;
-    $<HTMLButtonElement>('#b-win').disabled = !this.isHost;
-    $('#b-weather').textContent = `Weather: ${WEATHER_SETTINGS[weatherOf(l.weather)].name}`;
-    $<HTMLButtonElement>('#b-weather').disabled = !this.isHost;
-    $<HTMLButtonElement>('#b-mode').disabled = !this.isHost;
-    $('#b-speed').textContent = `Speed: ${SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey]}`;
-    $<HTMLButtonElement>('#b-speed').disabled = !this.isHost;
+    // values only: the labels are on the rows of the Battlefield and Rules panels
+    const teams = teamsLabel(playerColors(l)), win = WIN_MODES[winOf(l.win)].name, weather = WEATHER_SETTINGS[weatherOf(l.weather)].name;
+    const supers = l.supers === false ? 'Off' : 'On', speed = SPEED_NAMES[(l.speed && Object.prototype.hasOwnProperty.call(SPEEDS, l.speed) ? l.speed : 'normal') as SpeedKey];
     const mapId = typeof l.map === 'string' ? l.map : 'random-flat', set = setOfChoice(mapId), fit = mapsFor(lobbyPlayers(l), set).find(m => m.id === mapId);
-    $('#b-map').textContent = `Map: ${fit ? fit.name : 'Random'}`;
-    $<HTMLButtonElement>('#b-map').disabled = !this.isHost;
-    $('#b-terrain').textContent = `Terrain: ${({ flat: 'Flat', elev: 'Elevated', large: 'Large' } as const)[set]}`;
-    $<HTMLButtonElement>('#b-terrain').disabled = !this.isHost;
+    const pack = ({ flat: 'Flat', elev: 'Elevated', large: 'Large' } as const)[set], map = fit ? fit.name : 'Random';
+    for (const [id, t] of [['#b-mode', teams], ['#b-win', win], ['#b-weather', weather], ['#b-supers', supers], ['#b-speed', speed], ['#b-map', map], ['#b-terrain', pack]]) {
+      const b = $<HTMLButtonElement>(id); if (b.textContent !== t) b.textContent = t; b.disabled = !this.isHost;
+    }
+    const card = (id: string, a: string, b: string) => { const c = $(id); c.querySelector('.cs')!.textContent = a; c.querySelector('.cs2')!.textContent = b; };
+    card('#lc-bf', `${map} · ${pack.toLowerCase()}`, `weather ${weather.toLowerCase()}${this.isHost ? '' : ' · set by the host'}`);
+    card('#lc-rules', win, `${teams} · ${speed.toLowerCase().replace(/ \(.*\)/, '')} speed · superweapons ${supers.toLowerCase()}`);
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;
-    $('#lb-note').textContent = !this.isHost ? 'Waiting for the host to start the match.' : why || 'Empty seats stay empty. AI seats play on every screen. Press a seat to change it. Same colour = same team. The side button (US, China, Ashen) = which units you get.';
+    // a short line under START MATCH; how seats work is on the seats themselves (press a seat to change it)
+    const filled = l.slots.filter(x => x.s === 'human' || x.s === 'ai').length;
+    $('#lb-note').textContent = !this.isHost ? 'waiting for the host to start' : why || `${filled} of ${l.slots.length} seats filled · you are the host · press a seat to change it`;
     if (focused >= 0 && box.children[focused]) (box.children[focused] as HTMLElement).focus({ preventScroll: true });
     this.host.refocus();
   }

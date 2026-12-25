@@ -21,7 +21,7 @@ import { AudioSettings } from './music';
 import { MODELS } from './models-data';
 import { playSfx } from './sfx';
 
-const LATER_ART = /^(veil|elders|shards|ash|an)_/; // <race>_<unit> and <look>_<building> (tools/models/gen_jobs.py): the alien races', the Ashen's and the androids' own sheets, fetched only when a match needs them
+const LATER_ART = /^(veil|elders|shards|ash|an|cn)_/; // <race>_<unit> and <look>_<building> (tools/models/gen_jobs.py): the alien races', the Ashen's and the androids' own sheets, fetched only when a match needs them
 export const Assets = {
   later: {} as Record<string, string[]>, // look -> its files, not fetched yet
   loadLook(look: string) { for (const f of this.later[look] || []) this.sprite(f.replace(/\.(png|webp)$/, ''), 'art/' + f); delete this.later[look]; },

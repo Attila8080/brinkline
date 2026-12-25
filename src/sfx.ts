@@ -116,3 +116,24 @@ export function powerSfx(kind: string, hostile: boolean, volume = 1, pan = 0) {
     o.connect(g); node.connect(out!); o.start(t0); o.stop(t0 + len + 0.03);
   }
 }
+
+// ---------- superweapons ----------
+// ready: a slow three-note call; aim: a long siren everybody hears; hit and rod: the landing. Made on the fly, like the powers' cues,
+// with the recordings the game already has on top.
+const SUPER_LIKE: Record<string, [string, number]> = { android: ['android_override', 0.6], elders: ['shot_hound', 0.4], shards: ['drift_shielddown', 0.5], veil: ['thunder', 0.8], ashen: ['thunder', 0.6] };
+export function superSfx(what: 'ready' | 'aim' | 'hit' | 'rod', side: string, volume = 1, pan = 0) {
+  if (what === 'rod' || what === 'hit') {
+    if (what === 'rod' || side === 'ashen') { playSfx('boom', (side === 'china' ? 0.6 : 0.95) * volume, pan, side === 'china' ? 0.95 : 0.55, 0.05); thump((side === 'china' ? 0.5 : 1) * volume, pan); }
+    const like = SUPER_LIKE[side]; if (like) playSfx(like[0], volume, pan, like[1], 0.05);
+    return;
+  }
+  const ac = sharedAudio(); if (!ac || AudioSettings.muted || AudioSettings.sfx <= 0) return;
+  if (outCtx !== ac) { out = ac.createGain(); out.gain.value = 0.9; out.connect(ac.destination); outCtx = ac; }
+  const notes = what === 'ready' ? [[392, 0, 0.22, 392], [523, 0.24, 0.22, 523], [659, 0.48, 0.6, 659]] : [[220, 0, 1.1, 520], [520, 1.1, 1.1, 220], [220, 2.2, 1.1, 520], [520, 3.3, 1.4, 180]];
+  for (const [f, at, len, to] of notes) {
+    const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + at;
+    o.type = what === 'aim' ? 'sawtooth' : 'triangle'; o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(to, t0 + len);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime((what === 'aim' ? 0.06 : 0.16) * volume * AudioSettings.sfx, t0 + 0.05); g.gain.setValueAtTime((what === 'aim' ? 0.06 : 0.16) * volume * AudioSettings.sfx, t0 + len * 0.8); g.gain.linearRampToValueAtTime(0.0001, t0 + len + 0.02);
+    o.connect(g); g.connect(out!); o.start(t0); o.stop(t0 + len + 0.04);
+  }
+}

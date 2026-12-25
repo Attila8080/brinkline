@@ -4,6 +4,7 @@
 
 import type { FriendsUi } from './friends-ui';
 import { hasPasskeys, type FwView } from './friends';
+import { setCore } from './unlocks';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const FLAG = 'brinkline.4way';
@@ -36,6 +37,7 @@ export class FourwayUi {
 
   // the button on the Play online screen
   sync() {
+    if (this.f.fc.fw) setCore(!!this.f.fc.fw.member); // the four have every side open
     $('#b-4way').hidden = !(this.f.fc.fw?.member || flagSet());
     if ($('#fourway').classList.contains('show')) this.render();
   }

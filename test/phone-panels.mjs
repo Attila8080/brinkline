@@ -30,10 +30,10 @@ for (const dev of ['iPhone 13 landscape', 'iPhone 13', 'iPhone SE landscape']) {
   check(await reach(() => { const r = document.querySelector('#start .panel').getBoundingClientRect(); return [r.top, r.bottom]; },
     () => document.querySelector('#start .startmore').getBoundingClientRect().bottom), `${dev}: start screen reaches the boxes under START`);
   const shp = () => { const r = document.querySelector('#start .sh.show .shp').getBoundingClientRect(); return [r.top, r.bottom]; };
-  const sheets = await page.evaluate(() => [...document.querySelectorAll('[data-sheet]')].map(c => c.dataset.sheet));
+  const sheets = await page.evaluate(() => [...document.querySelectorAll('#start .cards:not(.ocards):not(.tcards) [data-sheet]')].map(c => c.dataset.sheet));
   for (const id of [...sheets, 'settings']) {
     await page.evaluate(() => document.querySelector('#start .panel').scrollTop = 0);
-    await page.tap(id === 'settings' ? '#b-settings' : `[data-sheet=${id}]`); await page.waitForTimeout(250);
+    await page.tap(id === 'settings' ? '#b-settings' : `#start .cards [data-sheet=${id}]`); await page.waitForTimeout(250);
     for (const tab of id === 'settings' ? ['display', 'effects', 'sound'] : [null]) {
       if (tab) { await page.tap(`#sh-settings .tab[data-tab=${tab}]`); await page.waitForTimeout(150); }
       await page.evaluate(() => document.querySelector('#start .sh.show .shp').scrollTop = 0);
@@ -52,6 +52,12 @@ for (const dev of ['iPhone 13 landscape', 'iPhone 13', 'iPhone SE landscape']) {
         const pick = await page.evaluate(() => { const li = document.querySelector('.dd.open ul')?.lastElementChild; if (!li) return null; const r = li.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, v: li.dataset.v }; });
         if (pick) { await page.touchscreen.tap(pick.x, pick.y); await page.waitForTimeout(150); }
         check(pick && !(await page.evaluate(() => !!document.querySelector('.dd.open'))), `${dev}: ${id} ${dd} last option picked by a tap`);
+        // a locked side opens the Store: come back and open the panel again
+        if (await page.evaluate(() => document.querySelector('#store').classList.contains('show'))) {
+          await page.tap('#b-store-back'); await page.waitForTimeout(200);
+          await page.tap(id === 'settings' ? '#b-settings' : `#start .cards [data-sheet=${id}]`); await page.waitForTimeout(200);
+          if (tab) { await page.tap(`#sh-settings .tab[data-tab=${tab}]`); await page.waitForTimeout(150); }
+        }
       }
     }
     await page.tap('#start .sh.show [data-shclose]'); await page.waitForTimeout(200);

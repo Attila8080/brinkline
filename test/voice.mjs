@@ -84,6 +84,7 @@ check('under fire line', st.text === 'Hull hit, keep going!', JSON.stringify(st)
 // voices off: nothing plays
 await page.waitForTimeout(2500);
 await page.click('#btn-pause'); await page.waitForTimeout(300);
+await page.click('#b-p-settings'); await page.waitForTimeout(150); // the pause menu opens the same Settings panel
 await pick('voice', /^\s*0%/); await page.click('#b-resume'); await page.waitForTimeout(300);
 s1 = await starts();
 await g(() => { const g = window.__game(); g.setSel([window.__ids.t]); });
