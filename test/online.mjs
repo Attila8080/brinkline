@@ -21,7 +21,7 @@ const phone = await page('phone', { viewport: { width: 844, height: 390 }, devic
 const pc = await page('pc', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 
 // the host plays the Elders: everyone must see it in the lobby and load their art for the match
-await host.addInitScript(() => { localStorage.setItem('brinkline.side', 'elders'); });
+await host.addInitScript(() => { localStorage.setItem('brinkline.core', '1'); localStorage.setItem('brinkline.side', 'elders'); });
 const raceArt = {}; for (const [n, p] of [['host', host], ['phone', phone], ['pc', pc]]) p.on('request', r => { const m = /art\/(elders|shards)_/.exec(r.url()); if (m) (raceArt[n] ||= new Set()).add(m[1]); });
 await host.goto(url);
 await host.click('#b-press'); await host.evaluate(() => document.querySelector('#b-online').click());

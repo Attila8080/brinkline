@@ -677,9 +677,9 @@ export const HEIGHT = { dmg: 1.15, range: 1.15, sight: 1.15 };
 // ---------- Commander powers ----------
 // Command points (★): earned in battle, spent on powers from one menu (LT / T / ★ button).
 export const CP = {
-  perValue: 1 / 25, // ★ per supply+power worth of enemy destroyed (rifle ~3★, tank ~10★)
-  mast: 4, // ★ for capturing a signal mast
-  trickle: 1 / 20, // ★ per second, so a defender still earns
+  perValue: 1 / 80, // ★ per supply+power worth of enemy destroyed (rifle ~1★, tank ~3★)
+  mast: 2, // ★ for capturing a signal mast
+  trickle: 1 / 30, // ★ per second, so a defender still earns
   max: 30, // bank cap
   start: 0,
 };
@@ -821,6 +821,17 @@ export function loadoutOf(side: Side, want: unknown): PowerKind[] {
   return l.length ? l : LOADOUT[side].slice();
 }
 // numbers that belong to one power
+// Launch: half of each side's powers are open from the start, the rest open in the solo missions (src/unlocks.ts). The computer always
+// picks from these, whatever the players own, because it has to choose the same on every screen of an online match.
+export const LAUNCH_POWERS: Record<Side, PowerKind[]> = {
+  us: ['flare', 'drop', 'airstrike', 'repair', 'sentry', 'paradrop', 'emp', 'barrage'],
+  china: ['drop', 'airstrike', 'repair', 'rally', 'wave'],
+  ashen: ['drop', 'ambush', 'minefield', 'paradrop', 'rockets'],
+  android: ['drop', 'reboot', 'emp', 'assemble', 'airstrike'],
+  elders: ['drop', 'repair', 'howl', 'warp', 'cruise'],
+  shards: ['drop', 'surge', 'warp', 'dome', 'airstrike'],
+  veil: ['drop', 'warp', 'storm', 'pounce', 'airstrike'],
+};
 export const SIDE_POWER = {
   empStun: 8, stasisStun: 3, // seconds
   rallySpeed: 1.25, rallyDmg: 1.2,

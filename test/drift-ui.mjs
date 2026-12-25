@@ -18,7 +18,7 @@ for (const [view, side] of ['iso', 'top'].flatMap(v => [...RACES, 'us'].map(s =>
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
   p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { const m = /art\/(veil|elders|shards|ash)_/.exec(r.url()); if (m && !art.includes(m[1])) art.push(m[1]); const v = /audio\/voice\/(.+)\//.exec(r.url()); if (v) voices.add(v[1]); });
   await p.addInitScript(s => { // a save from before the split says 'drift' and a clan: it must come back as that race
-    if (s === 'shards') { if (!localStorage.getItem('brinkline.clan')) localStorage.setItem('brinkline.side', 'drift'); localStorage.setItem('brinkline.clan', s); } else localStorage.setItem('brinkline.side', s);
+    localStorage.setItem('brinkline.core', '1'); if (s === 'shards') { if (!localStorage.getItem('brinkline.clan')) localStorage.setItem('brinkline.side', 'drift'); localStorage.setItem('brinkline.clan', s); } else localStorage.setItem('brinkline.side', s);
     localStorage.setItem('brinkline.aiside', s === 'us' ? 'elders' : 'us'); localStorage.setItem('brinkline.weather', 'off'); }, side);
   await p.goto(base + '?view=' + view); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   if (view === 'iso' && alien) { const t = await p.textContent('[data-dd=side] button'); ok(new RegExp(name).test(t), `side picker: ${t.trim()}`); if (out) await p.screenshot({ path: `${out}/menu-${who}.png` }); }

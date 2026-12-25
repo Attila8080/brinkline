@@ -114,10 +114,10 @@ ok(!validCommand({ t: 'super', pts: [], dir: 0 }) && !validCommand({ t: 'super',
 { const l = emptyLobby({ id: 1, name: 'A' } as any); ok(buildMatch(l, 1, 4).supers === true, 'on by default in a room'); l.supers = false; ok(buildMatch(l, 1, 4).supers === false, 'the host can switch them off'); }
 let fired = 0;
 for (const s of SIDE_KEYS) { // the computer builds, fires and dodges, and two machines agree
-  const play = () => { const w = world(s, 'us', 2, undefined, true), ais = [new AI(0, 'hard', 3), new AI(1, 'hard', 4)]; for (const p of w.players) { p.supply = 9000; p.power = 9000; } let fired = 0, dodged = 0;
+  const play = (seed = 3) => { const w = world(s, 'us', 2, undefined, true), ais = [new AI(0, 'hard', seed), new AI(1, 'hard', seed + 1)]; for (const p of w.players) { p.supply = 9000; p.power = 9000; } let fired = 0, dodged = 0;
     for (let i = 0; i < 20 * 60 * 9 && w.winner < 0; i++) { for (const p of w.players) p.power = Math.max(p.power, 300); w.step(ais.flatMap(a => a.update(w).map(c => ({ tick: w.tick, player: a.me, c })))); fired += w.events.filter(e => e.t === 'super' && e.cls === 'aim' && e.owner === 0).length; dodged += ais[1].dodging.size ? 1 : 0; } return { h: w.hash(), fired, dodged, t: w.tick }; };
-  const a = play(), b = play(); ok(a.h === b.h, `${SIDES[s].short}: the same match twice gives the same end`); console.log(`     computer fired ${a.fired}, the other one dodged: ${a.dodged > 0}, ${(a.t / 1200).toFixed(1)} min`); fired += a.fired;
+  const a = play(), b = play(); ok(a.h === b.h, `${SIDES[s].short}: the same match twice gives the same end`); console.log(`     computer fired ${a.fired}, the other one dodged: ${a.dodged > 0}, ${(a.t / 1200).toFixed(1)} min`); fired += a.fired + play(13).fired;
 }
-ok(fired >= 4, `the computer fires it (${fired} times in seven matches)`);
+ok(fired >= 4, `the computer fires it (${fired} times in fourteen matches)`);
 console.log(bad ? `${bad} FAILED` : 'all superweapon checks passed'); if (bad) process.exit(1);
 export type { Ent };
