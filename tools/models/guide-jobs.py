@@ -13,6 +13,18 @@ one('sniper', 4.7, 1.0, [('prone', 0, 14)])
 for u in 'runner guard lance lance_crew mortar mortar_crew sapper'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'cn')
 for u in 'skiff drifter aegis manta needle strider'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'al')
 for u in 'hound trooper piercer binder'.split(): one(u, 4.6 if u == 'hound' else 4.2, 1.15, [AIM, IDLE, WALK], 'al')
+for c in 'elders', 'shards': # the other two alien races, <race>_<unit>
+    for u in 'skiff drifter aegis manta needle strider'.split(): one(f'{c}_{u}', m[f'{c}_{u}']['span'] * 1.12, m[f'{c}_{u}']['cy'], [('idle', 0, 12)], 'al')
+    for u in 'hound trooper piercer binder'.split(): one(f'{c}_{u}', 4.6 if u == 'hound' else 4.2, 1.15, [AIM, IDLE, WALK], 'al')
+    for u in 'skiff drifter aegis manta needle strider hound trooper piercer binder'.split():
+        for j in J[f'{c}_{u}']: j.update(n=u, clan=c, **(dict(gem=.3) if c == 'shards' else {}))
 for u in 'coyote mole rattler flak crow drumfire hauler'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'ash')
 for u in 'raider tube tube_crew rigger saboteur'.split(): one(u, 4, 1.1, [AIM, IDLE, WALK], 'ash')
+for u in 'roller mule anvil relay quiver kite paragon'.split(): one(u, m[u]['span'] * 1.12, m[u]['cy'], [('idle', 0, 12)], 'an')
+for u in 'picket riveter mender cipher'.split(): one(u, 4.2, 1.15, [AIM, IDLE, WALK], 'an')
+# the Ashen's, the Recast's and the Drift's own buildings, <look>_<building> (gen_jobs.py LOOKS)
+for l, mod, clan in (('ash', 'ash-bld', None), ('an', 'an-bld', None), ('veil', 'al-bld', 'veil'), ('elders', 'al-bld', 'elders'), ('shards', 'al-bld', 'shards')):
+    for b in 'hq outpost pad barracks garage airpad turret gen'.split():
+        k = f'{l}_{b}'; one(k, m[k]['span'] * 1.12, m[k]['cy'], [('idle', 0, 12)], mod)
+        for j in J[k]: j.update(n='hq' if b == 'outpost' else b, **(dict(clan=clan) if clan else {}))
 json.dump(J, open('jobs-guide.json', 'w'))

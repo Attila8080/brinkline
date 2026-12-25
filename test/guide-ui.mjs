@@ -13,7 +13,8 @@ for (const [name, w, h, touch] of [['phone', 390, 844, 1], ['phone-side', 844, 3
   if (name === 'tv') await p.addInitScript(() => { window.__b = Array(17).fill(0); window.__a = [0, 0, 0, 0]; navigator.getGamepads = () => [{ connected: true, buttons: window.__b.map(v => ({ pressed: !!v, value: v })), axes: window.__a }]; });
   await p.goto(url); await p.waitForTimeout(300); await p.click('#b-press'); await p.waitForTimeout(200);
   if (out) { await p.locator('#b-guide').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/menu-${name}.png` }); }
-  if (name === 'tv') {
+  if (name === 'tv') { // the controller walks the menu as players see it, not the inline test layout
+    await p.evaluate(() => document.body.classList.remove('sheets-inline'));
     const press = async i => { await p.evaluate(i => { window.__b[i] = 1; }, i); await p.waitForTimeout(80); await p.evaluate(i => { window.__b[i] = 0; }, i); await p.waitForTimeout(80); };
     let found = false; for (let i = 0; i < 25 && !found; i++) { await press(13); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); // the three boxes under START sit in one row (Settings, Controls and rules, About): step right along it
       for (let r = 0; r < 2 && !found && await p.evaluate(() => !!document.activeElement?.closest('.startmore')); r++) { await press(15); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); } }
@@ -34,7 +35,8 @@ for (const [name, w, h, touch] of [['phone', 390, 844, 1], ['phone-side', 844, 3
     for (const k of ['bld', 'air', 'veh', 'inf']) { await p.click(`.gtypes [data-g=${k}]`); await p.waitForTimeout(80); ok((await st(p)).type === k, `${name}: ${k} box jumps and lights up`); }
     await p.click('.gsides button:nth-child(2)'); await p.waitForTimeout(200); s = await st(p); ok(s.side === 'China' && s.n === 20 && !s.wide && !s.cut.length, `${name}: China list ${s.cut}`);
     if (out) await p.screenshot({ path: `${out}/${name}-china.png` });
-    await p.click('.gsides button:nth-child(5)'); ok((await st(p)).n === 0, `${name}: a side that is not ready shows a note`);
+    await p.click('.gsides button:nth-child(4)'); await p.waitForTimeout(200); s = await st(p); ok(s.side === 'Recast' && s.n === 19 && !s.wide && !s.cut.length, `${name}: Recast list ${s.side} ${s.n} ${s.cut}`);
+    if (out) await p.screenshot({ path: `${out}/${name}-android.png` });
     await p.click('.gsides button:nth-child(1)');
     if (name === 'phone') { // a real swipe
       const cdp = await c.newCDPSession(p); const t = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y }] });

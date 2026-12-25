@@ -3,7 +3,7 @@
 
 import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, SIDE_KEYS, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
-import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
+import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPeer, canStart, buildMatch, lobbyPlayers, slotColors, slotSides, setSlotSide, playerColors, applyPreset, cleanCode, cleanName, relayUrl, CODE_ALPHABET, CODE_LEN, MatchCfg } from './net';
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { FriendsUi } from './friends-ui';
@@ -66,10 +66,10 @@ export class OnlineUi {
       const cur = ids.indexOf(this.lobby.map || 'random-flat');
       this.lobby.map = ids[(cur + 1) % ids.length]; this.pushLobby();
     });
-    // Terrain: Flat (the first 9 maps) or Elevated (high ground, iso view only); switching sets picks a random map of the set
+    // Terrain: Flat (the first 9 maps), Elevated (high ground, iso view only) or Large (Frontier maps); switching sets picks a random map of the set
     $('#b-terrain').addEventListener('click', () => {
       if (!this.lobby || !this.isHost) return;
-      this.lobby.map = setOfChoice(this.lobby.map) === 'elev' ? 'random-flat' : 'random-elev'; this.pushLobby();
+      this.lobby.map = 'random-' + ({ flat: 'elev', elev: 'large', large: 'flat' } as const)[setOfChoice(this.lobby.map)]; this.pushLobby();
     });
     // Teams: cycles the presets that fit the number of players (free for all, 2v2, 1v2, 1v3, ...)
     $('#b-mode').addEventListener('click', () => {
@@ -294,10 +294,10 @@ export class OnlineUi {
 
   setSide(i: number, s: unknown) {
     const l = this.lobby; if (!l) return;
-    l.sides = slotSides(l); l.sides[i] = sideOf(s);
+    setSlotSide(l, i, s);
     this.pushLobby();
   }
-  // side button (US, China, Ashen): the host can change any seat's; everyone else only their own
+  // side button (in the order of SIDES): the host can change any seat's; everyone else only their own
   cycleSide(i: number) {
     const l = this.lobby, c = this.client; if (!l || !c) return;
     const next = SIDE_KEYS[(SIDE_KEYS.indexOf(slotSides(l)[i]) + 1) % SIDE_KEYS.length], s = l.slots[i];
@@ -358,7 +358,7 @@ export class OnlineUi {
     const mapId = typeof l.map === 'string' ? l.map : 'random-flat', set = setOfChoice(mapId), fit = mapsFor(lobbyPlayers(l), set).find(m => m.id === mapId);
     $('#b-map').textContent = `Map: ${fit ? fit.name : 'Random'}`;
     $<HTMLButtonElement>('#b-map').disabled = !this.isHost;
-    $('#b-terrain').textContent = `Terrain: ${set === 'elev' ? 'Elevated' : 'Flat'}`;
+    $('#b-terrain').textContent = `Terrain: ${({ flat: 'Flat', elev: 'Elevated', large: 'Large' } as const)[set]}`;
     $<HTMLButtonElement>('#b-terrain').disabled = !this.isHost;
     const why = canStart(l);
     $<HTMLButtonElement>('#b-start').disabled = !this.isHost || !!why;

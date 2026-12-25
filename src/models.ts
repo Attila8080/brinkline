@@ -6,15 +6,32 @@
 
 import { VIEW } from './game';
 import { Assets } from './assets';
-import { PCOL } from './data';
+import { PCOL, UNITS, Side, isAlien } from './data';
 import { MODELS, PROPS, Prop } from './models-data';
+import { hasLive, fetchLive, liveCell, prepare, Want } from './live3d';
 
 export { MODELS, PROPS };
 const N = 32, STEP = (Math.PI * 2) / N;
 const NEUTRAL: [number, number, number] = [185, 185, 173];
 const ELEV_COS = Math.cos(Math.PI / 6); // render camera looks down 30 degrees (VIEW.tilt 0.5)
 
-export function hasModel(key: string) { const m = MODELS[key]; return !!m && !!Assets.getSprite(key); }
+// the model a unit is drawn with: its own, or while an alien race's sheets are still loading, the Veil's
+export function skinOf(key: string) {
+  const base = UNITS[key]?.base; return !base || (MODELS[key] && Assets.getSprite(key) && Assets.getSprite(key + '_top')) ? key : base;
+}
+export function hasModel(key: string) { key = skinOf(key); return !!MODELS[key] && !!Assets.getSprite(key); }
+
+// ---------- buildings per side ----------
+// The Ashen, the Recast and each alien race have buildings of their own, <look>_<building>; the US and China share the plain ones.
+const lookOf = (side: Side | undefined) => (side === 'ashen' ? 'ash' : side === 'android' ? 'an' : isAlien(side) ? side : '');
+const fetched = new Set<string>();
+// the model for a building put up by this side. ready: false while its sheets are on their way
+export function bldModel(kind: string, side: Side | undefined): { key: string; ready: boolean } {
+  const look = lookOf(side), key = look + '_' + kind; if (!look || !MODELS[key]) return { key: kind, ready: true };
+  if (!fetched.has(look)) { fetched.add(look); Assets.loadLook(look); fetchLive(look); }
+  const img = Assets.sprites[key]; if (!img || (img.complete && !img.naturalWidth)) return { key: kind, ready: true }; // not there: the plain one
+  return { key, ready: img.complete };
+}
 
 function hexRgb(h: string): [number, number, number] {
   const v = h.replace('#', ''); const f = v.length === 3 ? v.split('').map(c => c + c).join('') : v;
@@ -66,6 +83,7 @@ const dirOf = (a: number) => ((Math.round(a / STEP) % N) + N) % N;
 
 export interface ModelDraw { ang: number; tur?: number; lift?: number; pose?: number; flash?: number; scale?: number;
   char?: boolean; // burnt-out wreck: the same art, charred
+  seed?: number; // sets the rhythm of the glints (Shards), so two units never flash together
   walk?: number; // step of a walking machine's walk (only models with a _walk sheet); leave out when it stands still
   rise?: number } // 0..1: only the lower part has been built so far
 
@@ -75,10 +93,56 @@ function blend(a: number) {
   return VIEW.turning && k > 0.06 && k < 0.94 ? { d, d1: (d + 1) % N, k } : { d: dirOf(a), d1: -1, k: 0 };
 }
 
+// The Shards glitter like cut diamonds: small stars flash at the brightest facets, on their own rhythm and quicker as the thing turns.
+let stars: HTMLCanvasElement[] | null = null; // drawn on first use
+const makeStars = () => ['190,225,255', '225,205,255', '255,236,200'].map(rgb => { // white fire with a cold, violet or golden edge
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.translate(32, 32);
+  const h = x.createRadialGradient(0, 0, 0, 0, 0, 20); h.addColorStop(0, `rgba(${rgb},0.9)`); h.addColorStop(0.3, `rgba(${rgb},0.35)`); h.addColorStop(1, `rgba(${rgb},0)`);
+  x.fillStyle = h; x.fillRect(-32, -32, 64, 64); x.fillStyle = '#fff'; x.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, r = i % 2 ? 3 : 31; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  x.fill(); return c;
+});
+const G = 40, spots = new Map<string, [number, number][]>(); // brightest facets of a frame, 0..1 across it
+let scratch: CanvasRenderingContext2D | null = null;
+function spotsOf(sheet: string, col: number, row: number, px: number) {
+  const k = sheet + '|' + col + '|' + row; let s = spots.get(k); if (s) return s;
+  const img = Assets.getSprite(sheet); if (!img) return [];
+  s = []; spots.set(k, s);
+  if (!scratch) { const c = document.createElement('canvas'); c.width = c.height = G; scratch = c.getContext('2d', { willReadFrequently: true })!; }
+  scratch.clearRect(0, 0, G, G); scratch.drawImage(img, col * px, row * px, px, px, 0, 0, G, G);
+  let d: Uint8ClampedArray; try { d = scratch.getImageData(0, 0, G, G).data; } catch { scratch = null; return s; } // file:// pages can't read pixels: no glints
+  const lit: [number, number][] = []; // brightness, cell
+  for (let i = 0; i < G * G; i++) if (d[i * 4 + 3] > 150) lit.push([d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2], i]);
+  lit.sort((a, b) => b[0] - a[0]);
+  for (const [, i] of lit) {
+    const x = ((i % G) + 0.5) / G, y = (Math.floor(i / G) + 0.5) / G;
+    if (s.every(([a, b]) => Math.hypot(a - x, b - y) > 0.1)) { s.push([x, y]); if (s.length === 6) break; }
+  }
+  return s;
+}
+// call right after drawing cell col,row of a sheet W wide with its corner at x,y; n = how many facets, size = of a full flash
+export function glint(ctx: CanvasRenderingContext2D, sheet: string, col: number, row: number, px: number, x: number, y: number, W: number, seed: number, turn: number, n: number, size: number) {
+  const S = (stars ||= makeStars()), t = performance.now() / 1000, a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
+  spotsOf(sheet, col, row, px).slice(0, n).forEach(([sx, sy], i) => {
+    const f = (t * (0.32 + 0.07 * i) + seed * 0.377 + i * 0.29 + turn * 0.9) % 1, k = ((f + 1) % 1) / 0.2; if (k >= 1) return; // lit a fifth of the time
+    const b = Math.sin(k * Math.PI), z = size * (0.45 + 0.55 * b);
+    ctx.globalAlpha = a * b; ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(S[(i + Math.floor(seed)) % S.length], x + sx * W - z / 2, y + sy * W - z / 2, z, z);
+  });
+  ctx.globalAlpha = a; ctx.globalCompositeOperation = op;
+}
+const glitters = (key: string, owner: number, o: ModelDraw) => owner >= 0 && !o.char && key.startsWith('shards_');
+
 // Iso: ctx transform is replaced (screen-upright at the projected point). Caller restores with ground().
 export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
+  key = skinOf(key);
   const m = MODELS[key]; if (!m) return false;
   const pick = (sheet: string, d: number) => m.inf && sheet === key ? frame(sheet, owner, o.pose ?? 6, d, m.px) : frame(sheet, owner, d % 8, d >> 3, sheet === key ? m.px : m.tur!.px, o.char);
+  if (hasLive(key) && drawLive(ctx, key, owner, x, y, o, at)) {
+    const S = m.S * (o.scale || 1), W = m.span * S, d = dirOf(o.ang + VIEW.rot);
+    if (glitters(key, owner, o) && o.rise === undefined) { at(x, y, o.lift || 0); glint(ctx, key, d % 8, d >> 3, m.px, x - W / 2, y - ELEV_COS * S * m.cy - W / 2, W, o.seed || 0, o.ang + VIEW.rot, 6, 17); }
+    return true;
+  }
   const hb = blend(o.ang + VIEW.rot);
   const body = (d: number) => (m.walk && o.walk !== undefined && !o.char && frame(key + '_walk', owner, Math.floor(o.walk) % m.walk, d, m.px)) || pick(key, d);
   const hull = body(hb.d);
@@ -92,6 +156,7 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   at(x, y, o.lift || 0);
   blit(ctx, hull, x - W / 2, y - up - W / 2, W, o.flash);
   if (hb.d1 >= 0) { const h2 = body(hb.d1); if (h2) { const a = ctx.globalAlpha; ctx.globalAlpha = a * hb.k; blit(ctx, h2, x - W / 2, y - up - W / 2, W, o.flash); ctx.globalAlpha = a; } }
+  if (glitters(key, owner, o)) m.inf ? glint(ctx, key, o.pose ?? 6, hb.d, m.px, x - W / 2, y - up - W / 2, W, o.seed || 0, o.ang, 2, 9) : glint(ctx, key, hb.d % 8, hb.d >> 3, m.px, x - W / 2, y - up - W / 2, W, o.seed || 0, o.ang, 6, 17);
   if (m.tur && o.tur !== undefined) {
     const tb = blend(o.tur + VIEW.rot), top = pick(key + '_turret', tb.d);
     if (top) {
@@ -105,14 +170,43 @@ export function drawModelIso(ctx: CanvasRenderingContext2D, key: string, owner: 
   return true;
 }
 
+// ---------- live 3D (live3d.ts): the same picture as the sheets, but at the exact angle ----------
+const tintOf = (owner: number) => (owner >= 0 && PCOL[owner] ? hexRgb(PCOL[owner]) : NEUTRAL);
+let livePx = 1; // device px per game px, set once a frame
+function wants(key: string, owner: number, o: ModelDraw): [Want, Want | null] {
+  const m = MODELS[key], S = m.S * (o.scale || 1) * livePx, base = { tint: tintOf(owner), char: !!o.char, rimA: key === 'mast' ? 0.12 : 0.4 };
+  return [{ ...base, key, ang: o.ang + VIEW.rot, span: m.span, cy: m.cy, px: m.span * S, rim: 1 / m.px },
+    m.tur && o.tur !== undefined ? { ...base, key: key + '_turret', ang: o.tur + VIEW.rot, span: m.tur.span, cy: m.tur.cy, px: m.tur.span * S, rim: 1 / m.tur.px } : null];
+}
+// once a frame, before drawing: everything standing in view
+export function prepareLive(scale: number, list: { key: string; owner: number; o: ModelDraw }[]) {
+  livePx = scale; prepare(list.filter(q => hasLive(q.key)).flatMap(q => wants(q.key, q.owner, q.o)).filter((w): w is Want => !!w));
+}
+function drawLive(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key], [w, wt] = wants(key, owner, o), hull = liveCell(w), top = wt && liveCell(wt); if (!hull || (wt && !top)) return false;
+  const S = m.S * (o.scale || 1), W = m.span * S, up = ELEV_COS * S * m.cy;
+  at(x, y, o.lift || 0);
+  if (o.rise !== undefined && o.rise < 1) { // under construction: rising from the ground up
+    const k = 0.3 + 0.7 * o.rise, sh = hull.px * k; ctx.drawImage(hull.cv, 0, hull.px - sh, hull.px, sh, x - W / 2, y - up - W / 2 + W * (1 - k), W, W * k); return true;
+  }
+  blit(ctx, hull.cv, x - W / 2, y - up - W / 2, W, o.flash);
+  if (top) {
+    const c = Math.cos(o.ang), s = Math.sin(o.ang), px = m.pivot[0] * S, pz = m.pivot[1] * S, T = m.tur!, TW = T.span * S, wx = x + px * c - pz * s, wy = y + px * s + pz * c;
+    at(wx, wy, o.lift || 0); blit(ctx, top.cv, wx - TW / 2, wy - ELEV_COS * S * T.cy - TW / 2, TW, o.flash);
+  }
+  return true;
+}
+
 // Top-down: ctx is in world space (ground transform). One frame, turned to the heading.
 export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, o: ModelDraw) {
+  key = skinOf(key);
   const m = MODELS[key]; if (!m) return false;
   const hull = m.inf ? frame(key + '_top', owner, o.pose ?? 6, 0, m.px) : (m.walk && o.walk !== undefined && !o.char && frame(key + '_top_walk', owner, Math.floor(o.walk) % m.walk, 0, m.px)) || frame(key + '_top', owner, 0, 0, m.px, o.char);
   if (!hull) return false;
   const S = m.S * (o.scale || 1), W = m.span * S;
   ctx.save(); ctx.translate(x, y); ctx.rotate(o.ang);
   blit(ctx, hull, -W / 2, -W / 2, W, o.flash);
+  if (glitters(key, owner, o)) glint(ctx, key + '_top', m.inf ? o.pose ?? 6 : 0, 0, m.px, -W / 2, -W / 2, W, o.seed || 0, o.ang, m.inf ? 2 : 6, m.inf ? 9 : 17);
   if (m.tur && o.tur !== undefined) {
     const top = frame(key + '_top_turret', owner, 0, 0, m.tur.px, o.char), TW = m.tur.span * S;
     if (top) { ctx.translate(m.pivot[0] * S, m.pivot[1] * S); ctx.rotate(o.tur - o.ang); blit(ctx, top, -TW / 2, -TW / 2, TW, o.flash); }
@@ -123,6 +217,7 @@ export function drawModelTop(ctx: CanvasRenderingContext2D, key: string, owner: 
 
 // A fallen soldier: the standing frame toppled sideways about its feet (k = 0 standing .. 1 down), fading with `a`.
 export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number, at: (x: number, y: number, lift: number) => void) {
+  key = skinOf(key);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key, owner, 6, dirOf(ang + VIEW.rot), m.px); if (!img) return;
   const W = m.span * m.S, up = ELEV_COS * m.S * m.cy, ea = k * k; // falls slowly first, then fast
@@ -133,6 +228,7 @@ export function drawFallenIso(ctx: CanvasRenderingContext2D, key: string, owner:
   ctx.restore(); ctx.globalAlpha = g;
 }
 export function drawFallenTop(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, k: number, side: number, a: number) {
+  key = skinOf(key);
   const m = MODELS[key]; if (!m || !m.inf) return;
   const img = frame(key + '_top', owner, 6, 0, m.px); if (!img) return;
   const W = m.span * m.S, g = ctx.globalAlpha;
@@ -159,6 +255,20 @@ export function infPose(moving: boolean, track: number, recoil: number, aimT: nu
   return 6;
 }
 
+
+// ---------- androids in pieces ----------
+// step 0 = lying on the ground, BREAK_STEPS - 1 = whole again (the <key>_broken sheet: 8 directions, one column per step)
+export const BREAK_STEPS = 8;
+export function drawBroken(ctx: CanvasRenderingContext2D, key: string, owner: number, x: number, y: number, ang: number, step: number, o: { flash?: number; char?: boolean }, at: (x: number, y: number, lift: number) => void) {
+  const m = MODELS[key], b = m?.brk; if (!b) return false;
+  const i = Math.max(0, Math.min(BREAK_STEPS - 1, Math.floor(step))), W = b.span * m.S;
+  if (VIEW.iso) {
+    const d = ((Math.round((ang + VIEW.rot) / (Math.PI / 4)) % 8) + 8) % 8, img = frame(key + '_broken', owner, i, d, b.px, o.char); if (!img) return false;
+    at(x, y, 0); blit(ctx, img, x - W / 2, y - ELEV_COS * m.S * b.cy - W / 2, W, o.flash); return true;
+  }
+  const img = frame(key + '_top_broken', owner, i, 0, b.px, o.char); if (!img) return false;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); blit(ctx, img, -W / 2, -W / 2, W, o.flash); ctx.restore(); return true;
+}
 
 // ---------- ground shadows from the models' real shape ----------
 // Every model ships the points of its few biggest solids (models-data.ts). Each solid is thrown along the sun and

@@ -10,7 +10,7 @@ export const MSG_RATE = 60;        // messages per second allowed per connection
 export const MSG_BURST = 200;
 export const IDLE_MS = 10 * 60 * 1000;   // a room nobody talks in for 10 minutes closes
 export const MAX_AGE_MS = 4 * 60 * 60 * 1000; // no room lives longer than 4 hours
-export const PROTOCOL = 5;          // clients older than this are asked to reload (5: the Drift)
+export const PROTOCOL = 11;          // clients older than this are asked to reload (6: clan skills, 7: shields on Drift buildings, 8: derricks, side powers, Large maps, 9: the androids, 10: the three alien races are sides of their own, 11: balance round 4)
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
@@ -30,7 +30,7 @@ export function cleanName(s: string | null) {
 }
 
 const AI_LEVELS = ['recruit', 'easy', 'normal', 'hard'];
-export const SIDES = ['us', 'china', 'ashen', 'drift']; // keep in sync with src/data.ts
+export const SIDES = ['us', 'china', 'ashen', 'android', 'elders', 'shards', 'veil']; // keep in sync with src/data.ts
 const sideOf = (v: unknown) => (SIDES.includes(v as string) ? v as string : 'us');
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;

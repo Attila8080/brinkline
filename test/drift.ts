@@ -1,19 +1,24 @@
-// The Drift: roster, shields, the Aegis's dome, hovering over water, dogs that find hidden units, special moves, relay
+// The three alien races: roster, shields, the Aegis's dome, hovering over water, dogs that find hidden units, special moves, relay
 // rules, and full matches that run the same twice.
 // Run: npm run drifttest
 import { World, Command, Cmd, Ent, SimEvent } from '../src/sim';
 import { MapDef, mapFor } from '../src/map';
 import { AI } from '../src/ai';
-import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, DOME, DRIFT, TICK_HZ, RULES } from '../src/data';
+import { UNITS, SIDES, SIDE_KEYS, Side, sec, sideOf, SHIELD, BLD_SHIELD, BLDS, FACTORY, DOME, DRIFT, TICK_HZ, RULES, RACES, RACE_SKILL, ALIEN_KEYS, raceKind, isAlien, Alien } from '../src/data';
 import { validCommand } from '../src/lockstep';
 import { checkStart, SIDES as RELAY_SIDES } from '../server/room';
+import { quickStartCfg } from '../server/quick';
+import { emptyLobby, seatPeer, setSlotSide, buildMatch } from '../src/net';
+import { MODELS } from '../src/models-data';
+import { VOICE_LINES, SHARED } from '../src/voice-lines';
+import { existsSync } from 'fs';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const near = (a: number, b: number, e = 0.01) => Math.abs(a - b) <= e;
 const step = (w: World, p: number, c: Command) => w.step([{ tick: w.tick, player: p, c }]);
 const idle = (w: World, n: number) => { for (let i = 0; i < n; i++) w.step([]); };
 const field: MapDef = { name: 'Field', w: 3200, h: 1600, starts: [{ x: 300, y: 300 }, { x: 2900, y: 1300 }], sites: [], towers: [{ x: 1600, y: 1200, value: 1 }], crateSpots: [{ x: 1600, y: 80 }], rocks: [] };
-function fresh(sides: Side[] = ['drift', 'us'], map = field) {
+function fresh(sides: Side[] = ['veil', 'us'], map = field) {
   const w = new World(map, 2, 9, ['A', 'B'], [0, 1], sides); w.sandbox = true; w.incomeMul = [0, 0];
   for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.removeEnt(e, false);
   for (const p of w.players) { p.supply = 5000; p.power = 3000; p.tier = 3; }
@@ -24,13 +29,13 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
 
 // ---------- roster ----------
 {
-  const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['drift', 'us']);
-  ok([...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0).map(e => e.kind).sort().join() === 'hound,skiff,trooper', 'the Drift start with troopers, Hounds and a Skiff');
-  const mine = Object.values(SIDES.drift.trains).flat(), rest = SIDE_KEYS.filter(s => s !== 'drift').flatMap(s => Object.values(SIDES[s].trains).flat());
+  const w = new World(field, 2, 9, ['A', 'B'], [0, 1], ['veil', 'us']);
+  ok([...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0).map(e => e.kind).sort().join() === 'hound,skiff,trooper', 'the Veil start with troopers, Hounds and a Skiff');
+  const mine = Object.values(SIDES.veil.trains).flat(), rest = SIDE_KEYS.filter(s => s !== 'veil').flatMap(s => Object.values(SIDES[s].trains).flat());
   ok(mine.length === 10 && !mine.some(k => rest.includes(k)), '10 units, none shared with another side');
-  for (const [f, list] of Object.entries(SIDES.drift.trains)) for (const k of list) if (!UNITS[k] || UNITS[k].from !== f) ok(false, `${k} is trained at ${f}`);
-  ok(new Set(Object.values(UNITS).map(u => u.short)).size === Object.keys(UNITS).length, 'every unit has its own short name');
-  ok(SIDES.drift.popCap! < (SIDES.us.popCap ?? RULES.popCap), 'they field fewer troops');
+  for (const [f, list] of Object.entries(SIDES.veil.trains)) for (const k of list) if (!UNITS[k] || UNITS[k].from !== f) ok(false, `${k} is trained at ${f}`);
+  { const us = Object.values(UNITS).filter(u => !u.base || u.base === u.key); ok(new Set(us.map(u => u.short)).size === us.length, 'every unit has its own short name'); }
+  ok(SIDES.elders.popCap! < SIDES.shards.popCap! && SIDES.shards.popCap! < (SIDES.us.popCap ?? RULES.popCap), 'Elders field the fewest troops, then the Shards');
 }
 
 // ---------- shields ----------
@@ -44,6 +49,48 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
   const hp = t.hp; idle(w, sec(14)); ok(t.sh === S && t.hp === hp, 'all the way, and health does not');
   w.hurt(t, 80, null, 1, true); ok(near(t.sh, S - 40), 'explosions do half damage to it');
   t.sh = 5; press(w, t); ok(t.sh === S && t.abilCd > 0, 'Surge fills it at once');
+}
+
+// ---------- buildings: shields, less health ----------
+{
+  const w = fresh(), D = BLDS.barracks, hq = w.get(w.players[0].hq)!, foe = w.get(w.players[1].hq)!, HP = Math.round(D.hp * 0.7), S = Math.round(D.hp * 0.4);
+  ok(hq.maxHp === BLDS.hq.hp * 0.7 && hq.sh === BLDS.hq.hp * 0.4 && foe.maxHp === BLDS.hq.hp && !foe.shMax && !foe.sh, 'the Command base too: 70% health and a shield worth 40%; the other side has neither');
+  step(w, 0, { t: 'build', base: hq.id, slot: 0, kind: 'barracks' }); const b = [...w.ents.values()].find(e => e.kind === 'barracks')!;
+  ok(!!b && !b.built && b.sh === 0, 'no shield while it goes up');
+  idle(w, sec(D.time) + 1); ok(b.built && b.maxHp === HP && near(b.hp, HP) && b.sh === S, 'finished: full health, full shield');
+  w.hurt(b, 100, null, 1); ok(near(b.sh, S - 100) && near(b.hp, HP), 'hits come off the shield first');
+  w.hurt(b, 100, null, 1, true); ok(near(b.sh, S - 200), 'explosions at full strength');
+  w.hurt(b, S, null, 1); ok(b.sh === 0 && near(b.hp, HP - 200) && w.events.some(e => e.t === 'shieldDown' && e.kind === 'barracks'), 'then the rest off its health');
+  idle(w, BLD_SHIELD.delay - 1); ok(b.sh === 0, 'hit lately, it stays down');
+  idle(w, TICK_HZ + 2); ok(near(b.sh, S * BLD_SHIELD.rate, S * BLD_SHIELD.rate * 0.15), `then it comes back at ${BLD_SHIELD.rate * 100}% a second`);
+  const hp = b.hp; idle(w, sec(26)); ok(b.sh === S && b.hp === hp, 'all the way, and health does not');
+  step(w, 0, { t: 'upgrade', bld: b.id } as any); idle(w, sec(120)); ok(b.lvl === 2 ? near(b.shMax, S * FACTORY.hpMul) && near(b.sh, b.shMax) : false, 'a factory upgrade strengthens the shield as well');
+  w.takeBld(b, 1); w.hurt(b, 50, null, 0); ok(b.owner === 1 && near(b.sh, b.shMax - 50), 'captured, it keeps its shield'); ok(b.maker === 0, 'and the look of the side that built it');
+}
+{ // new troops are announced with their id, so the light can find them
+  const w = fresh(), hq = w.get(w.players[0].hq)!, b = w.spawnBld('barracks', 0, hq.x + 150, hq.y, hq.id, 0, true); hq.slots[0] = b.id;
+  step(w, 0, { t: 'train', bld: b.id, kind: 'trooper' } as any); let e: SimEvent | undefined; for (let i = 0; i < sec(60) && !e; i++) { w.step([]); e = w.events.find(v => v.t === 'ready'); }
+  ok(!!e && w.get(e.id!)?.kind === 'trooper', 'a finished unit is announced with its id');
+}
+
+// ---------- one native skill per race ----------
+{
+  const arena = (c: Alien, foe: Side = 'us') => { const w = new World(field, 2, 9, ['A', 'B'], [0, 1], [c, foe]); w.sandbox = true; w.incomeMul = [0, 0]; for (const e of [...w.ents.values()]) if (e.type === 'unit' || e.type === 'crate') w.removeEnt(e, false); return w; };
+  // Elders
+  const hitBy = (c: Alien, foe: string, side: Side = 'us', from = 50) => { const w = arena(c, side), t = w.spawnUnit(raceKind(w.players[0].side as Alien, 'trooper'), 0, 1000, 800), v = w.spawnUnit(foe, 1, 1080, 800); t.hp = from; t.sh = 0; v.maxHp = v.hp = 1000; v.sh = 0; w.events = []; w.hurt(v, 100, t); return { got: t.hp - from, w, t, v }; };
+  const D = 100 * RACE_SKILL.drain;
+  ok(near(hitBy('elders', 'rifle', 'us', 40).got, D), 'an Elder heals from the soldiers it hurts');
+  { const w = arena('elders'), t = w.spawnUnit(raceKind(w.players[0].side as Alien, 'trooper'), 0, 1000, 800), v = w.spawnUnit('rifle', 1, 1080, 800); t.sh = 0; w.hurt(t, t.maxHp * 0.66, null, 1); v.hp = v.maxHp = 1e4; w.hurt(v, 5000, t); ok(t.men === 1 && near(t.hp, t.maxHp / 2), 'but never past what the soldiers left can carry: the dead stay dead'); }
+  { const r = hitBy('elders', 'rifle', 'us', 40), e = r.w.events.find(x => x.t === 'drain'); ok(!!e && e.id === r.t.id && e.owner === 0, 'and it shows'); }
+  ok(near(hitBy('elders', 'hound', 'veil', 40).got, D), 'dogs count as living');
+  ok(['tank', 'gunship'].every(k => hitBy('elders', k, 'us', 40).got === 0), 'vehicles and aircraft give nothing');
+  ok(hitBy('shards', 'rifle', 'us', 40).got === 0 && hitBy('veil', 'rifle', 'us', 40).got === 0, 'the other races do not drain');
+  { const w = arena('elders', 'veil'), t = w.spawnUnit(raceKind(w.players[0].side as Alien, 'trooper'), 0, 1000, 800), v = w.spawnUnit('trooper', 1, 1080, 800); t.hp = 40; w.hurt(v, 50, t); ok(t.hp === 40, 'damage a shield soaks up gives nothing'); }
+  { const w = arena('elders'), t = w.spawnUnit(raceKind(w.players[0].side as Alien, 'trooper'), 0, 1000, 800), v = w.spawnUnit('rifle', 1, 1080, 800); t.hp = 40; v.hp = 10; w.hurt(v, 100, t); ok(near(t.hp, 40 + 10 * RACE_SKILL.drain), 'nor does overkill'); }
+  // Shards
+  const refill = (c: Alien, k = 'trooper') => { const w = arena(c), t = w.spawnUnit(raceKind(c, k), 0, 1000, 800); w.hurt(t, 1, null, 1); t.sh = 0; let n = 0; while (t.sh < UNITS[raceKind(c, k)].shield! && n < 2000) { w.step([]); n++; } return n / TICK_HZ; };
+  const a = refill('veil'), b = refill('shards'); ok(near(a, 18.5, 0.2) && near(b, 8, 0.2), `an empty shield is full in ${b.toFixed(1)} s for the Shards, ${a.toFixed(1)} s for others`);
+  ok(refill('elders') === a, 'only for the Shards'); ok(refill('shards', 'aegis') < refill('veil', 'aegis'), 'domes too');
 }
 
 // ---------- the Aegis ----------
@@ -61,19 +108,19 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
 // ---------- hovering ----------
 {
   const wall = (kind?: 'water', look?: 'chasm'): MapDef => ({ ...field, rocks: [{ x: 1500, y: 0, w: 200, h: 1300, kind, look } as any] }); // a gap at the bottom
-  const low = (m: MapDef, k: string) => { const w = fresh(['drift', 'us'], m), u = w.spawnUnit(k, 0, 1300, 500); step(w, 0, { t: 'move', ids: [u.id], x: 1900, y: 500 }); let y = 0; for (let i = 0; i < sec(50); i++) { w.step([]); y = Math.max(y, u.y); } return Math.abs(u.x - 1900) < 30 ? y : -1; };
+  const low = (m: MapDef, k: string) => { const w = fresh(['veil', 'us'], m), u = w.spawnUnit(k, 0, 1300, 500); step(w, 0, { t: 'move', ids: [u.id], x: 1900, y: 500 }); let y = 0; for (let i = 0; i < sec(50); i++) { w.step([]); y = Math.max(y, u.y); } return Math.abs(u.x - 1900) < 30 ? y : -1; };
   ok(['skiff', 'drifter', 'aegis', 'needle'].every(k => { const y = low(wall('water'), k); return y > 0 && y < 700; }), 'hover vehicles cross a river in a straight line');
   const y = low(wall(undefined, 'chasm'), 'drifter'); ok(y > 0 && y < 700, 'and a crevasse');
   ok(low(wall('water'), 'strider') > 1300 && low(wall('water'), 'trooper') > 1300 && low(wall('water'), 'tank') > 1300, 'the Strider, troopers and other sides go round');
   ok(low(wall(), 'drifter') > 1300, 'round rock, hover vehicles do too');
-  const w = fresh(['drift', 'us'], wall('water')), sk = w.spawnUnit('skiff', 0, 1300, 500), t = w.spawnUnit('trooper', 0, 1300, 540);
+  const w = fresh(['veil', 'us'], wall('water')), sk = w.spawnUnit('skiff', 0, 1300, 500), t = w.spawnUnit('trooper', 0, 1300, 540);
   sk.x = 1300; sk.y = 500; step(w, 0, { t: 'load', ids: [t.id], apc: sk.id }); idle(w, sec(3));
   if (sk.cargo.length) { step(w, 0, { t: 'move', ids: [sk.id], x: 1600, y: 500 }); idle(w, sec(3)); sk.x = 1600; press(w, sk); ok(sk.cargo.length === 1, 'nobody gets out over the water'); sk.x = 1850; sk.abilCd = 0; press(w, sk); ok(!sk.cargo.length, 'they do on land'); } else ok(false, 'a squad boards the Skiff');
 }
 
 // ---------- Hounds ----------
 {
-  const w = fresh(['drift', 'ashen']), sab = w.spawnUnit('saboteur', 1, 1200, 800), tr = tough(w.spawnUnit('trooper', 0, 1000, 800));
+  const w = fresh(['veil', 'ashen']), sab = w.spawnUnit('saboteur', 1, 1200, 800), tr = tough(w.spawnUnit('trooper', 0, 1000, 800));
   idle(w, 2); w.updateSight(); ok(w.disguisedTo(sab, 0), 'a Saboteur fools troopers at 200 px');
   const h = w.spawnUnit('hound', 0, 1010, 800); h.cd = 1e6; idle(w, 12); w.updateSight(); ok(!w.disguisedTo(sab, 0), 'Hounds smell it');
   ok(!w.canHit(UNITS.hound, w.spawnUnit('coyote', 1, 1300, 900)) && !w.canHit(UNITS.hound, [...w.ents.values()].find(e => e.kind === 'hq' && e.owner === 1)!) && w.canHit(UNITS.hound, sab), 'they bite infantry only');
@@ -103,13 +150,29 @@ const press = (w: World, u: Ent) => { step(w, u.owner, { t: 'ability', ids: [u.i
 
 // ---------- relay ----------
 {
-  ok(JSON.stringify(RELAY_SIDES) === JSON.stringify(SIDE_KEYS) && sideOf('drift') === 'drift', 'the relay and the game know the side');
-  const r: any = checkStart({ players: [{ pid: 0, name: 'A', peer: 1, team: 0, color: 0, side: 'drift' }, { pid: 1, ai: 'normal', team: 1, color: 1, side: 'drift' }], delay: 4, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random' }, [1], 1);
-  ok(r.cfg?.players.every((p: any) => p.side === 'drift'), 'and it survives the relay\'s start check');
+  ok(JSON.stringify(RELAY_SIDES) === JSON.stringify(SIDE_KEYS) && ALIEN_KEYS.every(r => sideOf(r) === r), 'the relay and the game know the side');
+  const r: any = checkStart({ players: [{ pid: 0, name: 'A', peer: 1, team: 0, color: 0, side: 'veil' }, { pid: 1, ai: 'normal', team: 1, color: 1, side: 'veil' }], delay: 4, mode: 'ffa', speed: 'normal', map: 'random', win: 'destroy', weather: 'random' }, [1], 1);
+  ok(r.cfg?.players.every((p: any) => p.side === 'veil'), 'and it survives the relay\'s start check');
+}
+
+// ---------- three races, three sides ----------
+{
+  const all = ALIEN_KEYS.map(r => Object.values(SIDES[r].trains).flat());
+  ok(new Set(all.flat()).size === 30 && all.every((l, i) => l.length === 10 && l.every(k => UNITS[k].race === ALIEN_KEYS[i] && UNITS[k].key === k)), 'ten units each, none shared');
+  for (const r of ALIEN_KEYS) {
+    const t = UNITS[raceKind(r, 'drifter')]; ok(near(t.hp, 400 * RACES[r].hp, 3) && near(t.shield!, 240 * RACES[r].shield, 3) && near(t.speed, 72 * RACES[r].speed, 1) && near(t.s, 260 * RACES[r].price, 3), `${r}: Drifter ${t.hp} health, ${t.shield} shield, speed ${t.speed}, ${t.s} supply`);
+    const w = new World(field, 2, 9, ['A', 'B'], [0, 1], [r, 'us']); ok(w.players[0].popCap === RACES[r].popCap && [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0).every(e => UNITS[e.kind].race === r), `${r}: starts with its own units, army limit ${w.players[0].popCap}`);
+  }
+  ok(all.flat().every(k => validCommand({ t: 'train', bld: 1, kind: k } as any)), 'every one can be ordered online');
+  ok(all.flat().every(k => MODELS[k]), 'every unit has its own model');
+  ok(ALIEN_KEYS.every(r => Object.values(SIDES[r].trains).flat().every(k => { const b = UNITS[k].base!; return Object.entries(VOICE_LINES[b]).every(([ev, t]) => t!.every((_, i) => existsSync(`audio/voice/${SHARED.includes(b) ? 'shared' : r}/${b}_${ev}_${i + 1}.m4a`))); })), 'and a recording for every line');
+  const l = emptyLobby({ id: 1, name: 'A' }); seatPeer(l, { id: 2, name: 'B' }); setSlotSide(l, 0, 'shards'); setSlotSide(l, 1, 'drift');
+  const m = buildMatch(JSON.parse(JSON.stringify(l)), 7, 4).players; ok(m[0].side === 'shards' && m[1].side === 'us', 'the lobby carries the race into the match');
+  ok(quickStartCfg([{ id: 1, name: 'A', side: 'elders' }], true, ['us']).players[0].side === 'elders', 'so does Quick Match');
 }
 
 // ---------- same match twice ----------
-for (const sides of (process.argv[2] === 'quick' ? [] : [['drift', 'us'], ['china', 'drift'], ['drift', 'ashen'], ['drift', 'drift']]) as Side[][]) {
+for (const sides of (process.argv[2] === 'quick' ? [] : [['veil', 'us'], ['china', 'elders'], ['shards', 'ashen'], ['elders', 'veil']]) as Side[][]) {
   const run = () => {
     const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 77, ['A', 'B'], [0, 1], sides), ais = [new AI(0, 'hard', 5), new AI(1, 'hard', 6)], pend: Cmd[] = [], seen = new Set<string>(); let bad = 0;
     for (let t = 0; t < sec(60) * 12 && w.winTeam < 0; t++) {
@@ -120,7 +183,7 @@ for (const sides of (process.argv[2] === 'quick' ? [] : [['drift', 'us'], ['chin
     return { h: w.hash(), t: w.tick, seen, bad };
   };
   const a = run(), b = run();
-  ok(a.h === b.h && a.t === b.t && !a.bad, `${sides.join(' v ')}: the same match twice, no refused orders (${(a.t / sec(60)).toFixed(1)} min, ${[...a.seen].filter(s => sides[+s[0]] === 'drift').map(s => s.slice(1)).join(' ')})`);
+  ok(a.h === b.h && a.t === b.t && !a.bad, `${sides.join(' v ')}: the same match twice, no refused orders (${(a.t / sec(60)).toFixed(1)} min, ${[...a.seen].filter(s => isAlien(sides[+s[0]])).map(s => s.slice(1)).join(' ')})`);
   ok([...a.seen].every(s => Object.values(SIDES[sides[+s[0]]].trains).flat().includes(s.slice(1))), 'each side only ever fields its own units');
 }
 console.log(fails ? `\n${fails} FAILED` : '\nall Drift checks passed'); process.exit(fails ? 1 : 0);

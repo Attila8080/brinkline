@@ -11,7 +11,7 @@ export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY';
 export const CODE_LEN = 5;
 export const MAX_PLAYERS = 4;
 export const NAME_MAX = 16;
-export const PROTOCOL = 5; // keep in sync with server/room.ts: the relay starts matches and picks the seed
+export const PROTOCOL = 11; // keep in sync with server/room.ts: the relay starts matches and picks the seed
 
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
@@ -40,7 +40,7 @@ export function seatPeer(l: Lobby, p: Peer): boolean {
   if (i < 0) i = l.slots.findIndex(s => s.s === 'ai'); // an AI gives its seat to a person
   if (i < 0) return false;
   l.slots[i] = { s: 'human', peer: p.id, name: p.name };
-  l.sides = slotSides(l); l.sides[i] = 'us'; // until they say otherwise
+  setSlotSide(l, i, 'us'); // until they say otherwise
   return true;
 }
 export function unseatPeer(l: Lobby, peer: number) {
@@ -52,6 +52,7 @@ const clampCol = (c: unknown, i: number) => (typeof c === 'number' && c >= 0 && 
 export function slotColors(l: Lobby) { return l.slots.map((_, i) => clampCol(l.colors?.[i], i)); }
 // who every seat fights as (US, China)
 export function slotSides(l: Lobby): Side[] { return l.slots.map((_, i) => sideOf(l.sides?.[i])); }
+export function setSlotSide(l: Lobby, i: number, s: unknown) { l.sides = slotSides(l); l.sides[i] = sideOf(s); }
 // colours of the filled seats only, in player order
 export function playerColors(l: Lobby) { const c = slotColors(l); return l.slots.flatMap((s, i) => (s.s === 'human' || s.s === 'ai' ? [c[i]] : [])); }
 // apply a team preset: colours follow the filled seats in order (seat 1 keeps its colour)

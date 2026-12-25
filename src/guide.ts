@@ -1,15 +1,15 @@
 // Unit guide (start menu > About): every unit and building of a side, with picture, stats, strengths and weaknesses.
 // All numbers come from data.ts, so a balance change shows up here by itself. Only the sentences live in this file.
 // A new side in SIDES gets its tab and list automatically: add its sentences to TEXT, its pictures to guide/ (see
-// tools/models/guide-jobs.py), and take it out of LATER.
+// tools/models/guide-jobs.py).
 
-import { UNITS, BLDS, bldCost, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, UnitDef, BldDef, Cls } from './data';
+import { UNITS, BLDS, bldCost, bldStats, SIDES, SIDE_KEYS, Side, RULES, APC, BUNKER, TRENCH, SNIPER, CARRIER, BLD_UP, TICK_HZ, TRAP, BOMB, DIG, CROWD, DRIFT, DOME, ANDROID, UnitDef, BldDef, Cls, isAlien, baseOf } from './data';
 
 type Kind = Cls | 'bld';
 type Entry = { key: string; name: string; kind: Kind; unit?: UnitDef; bld?: BldDef };
 
 // sides that are planned but not playable yet: a tab with a note
-const LATER = ['Androids'];
+const LATER: string[] = [];
 
 export const TEXT: Record<string, string> = {
   // United States
@@ -48,17 +48,29 @@ export const TEXT: Record<string, string> = {
   crow: 'A small gyrocopter that drops bombs on whatever is below it.',
   drumfire: 'A home-made launcher. A rolling salvo at long range that breaks crowds and bases. Cannot hit anything very close.',
   hauler: `Super unit, one per player. A rig with welded armour that blows up ${BOMB.hauler.fuse / TICK_HZ} seconds after it is destroyed. Keep your own troops away from it.`,
-  // The Drift
+  // the alien races
   hound: 'Three attack dogs. Fast and deadly to infantry, but they cannot bite anything else. They smell traps, buried transports and disguised soldiers from far away.',
   trooper: 'Two soldiers behind a shield. Fight, fall back, and the shield comes back by itself.',
   piercer: 'Two soldiers with heavy guns that stop tanks and trucks. Weak against infantry.',
   binder: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
   skiff: 'A fast hover scout with room for one squad. It crosses water and crevasses.',
   drifter: 'A hover tank with a thick shield that crosses water and crevasses.',
-  aegis: `Has no gun. Its dome takes the hits for every friend inside it, up to ${UNITS.aegis.shield} damage, then needs time to come back. Explosions do half damage to it.`,
+  aegis: `Has no gun. Its dome takes the hits for every friend inside it, up to a limit, then needs time to come back. Explosions do half damage to it.`,
   manta: 'A shielded flier that hunts vehicles. Rifle squads bring it down.',
   needle: 'One huge beam from far away, then a long wait. Made to break tanks and super units. Cannot hit anything very close.',
   strider: 'Super unit, one per player. A walking machine with the strongest shield in the game.',
+  // The Recast
+  picket: 'Three androids, the core of the army. They shoot down aircraft and replace lost members when left alone.',
+  riveter: 'Two androids with rail guns that stop tanks and trucks. Weak against infantry.',
+  mender: 'Unarmed. Speeds up repair for nearby troops and buildings.',
+  cipher: 'Unarmed hacker. Takes masts quickly and captures enemy buildings. A Command base needs two.',
+  roller: 'One big wheel and the fastest scout in the game. It finds traps and hidden units.',
+  mule: `Walks ${UNITS.mule.seats} squads to the fight. They repair four times faster inside, even under fire.`,
+  anvil: 'The main tank, with two rail guns on four tracks.',
+  relay: `Has no gun. Broken units near it come back in half the time.`,
+  kite: `A flier that hunts vehicles and holds on to them: each hit slows them by ${pct(1 - ANDROID.slow)} for ${ANDROID.slowT / TICK_HZ} seconds. It does not come back when destroyed.`,
+  quiver: `Fires ${UNITS.quiver.missiles} missiles from far away, each at a target of its own. Best against crowds. Cannot hit anything very close.`,
+  paragon: 'Super unit, one per player. An android as tall as a building that can hit aircraft too. It does not come back when destroyed.',
   // buildings
   hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
   outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
@@ -98,8 +110,9 @@ export function mult(a: UnitDef, cls: Kind, key = ''): number {
     * (a.crowd && (UNITS[key]?.men || 1) >= CROWD.men ? a.crowd : 1);
 }
 // the units (of any side) that do bonus damage to e, worst first
-export function threats(e: Entry, max = 6): [UnitDef, number][] {
-  return SIDE_KEYS.flatMap(unitsOf).map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
+export function threats(e: Entry, max = 8): [UnitDef, number][] {
+  // the alien races share their unit types, so one of each is enough
+  return [...new Set(SIDE_KEYS.flatMap(unitsOf).map(baseOf))].map(k => [UNITS[k], mult(UNITS[k], e.kind, e.key)] as [UnitDef, number])
     .filter(t => t[1] > 1).sort((p, q) => (q[1] * q[0].dmg) / q[0].cd - (p[1] * p[0].dmg) / p[0].cd).slice(0, max);
 }
 
@@ -111,13 +124,15 @@ function ability(u: UnitDef): string {
     detonate: 'blows up on the spot', trap: 'sets a trap where they stand', unload: u.digs ? 'comes up and lets everyone out' : undefined,
     shield: 'the shield is full again at once', recharge: 'fills the shield of the nearby friend that needs it most, or heals one',
     overload: `the next hit stops a vehicle for ${DRIFT.overload / TICK_HZ} seconds`, blink: 'jumps ahead in a flash', brace: `the dome takes ${pct(1 - DOME.brace)} less damage` + s, sweep: 'burns a long strip in front of it',
+    rebuild: 'puts one broken unit nearby back together at once', override: `takes over the nearest enemy vehicle for ${ANDROID.overrideT / TICK_HZ} seconds, but never a super unit`,
+    lock: 'cannot move, and takes half damage' + s, boost: `a ${pct(ANDROID.boost - 1)} wider circle` + s,
   };
   return does[a.kind] ? ` ${a.name}: ${does[a.kind]}.` : '';
 }
 const joined = (l: string[]) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0] || '');
 function about(e: Entry, side: Side) {
   const t = e.bld && SIDES[side].trains[e.key];
-  return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[e.key] || '') + (e.unit ? ability(e.unit) : '');
+  return (t ? `Makes ${joined(t.map(k => nice(UNITS[k].name)))}. ` : '') + (TEXT[baseOf(e.key)] || '') + (e.unit ? ability(e.unit) : '');
 }
 
 // ---------- drawing ----------
@@ -132,6 +147,9 @@ const PATHS: Record<string, string> = {
   rate: '<circle cx="10" cy="11" r="7"/><path d="M10 11V7M10 11l3 2M8 1.5h4"/>',
 };
 const ico = (k: string) => `<svg viewBox="0 0 20 20" aria-hidden="true">${PATHS[k]}</svg>`;
+// the Ashen, the Recast and the aliens have buildings of their own (models.ts bldModel); field works look the same for everyone
+const LOOK: Partial<Record<Side, string>> = { ashen: 'ash', android: 'an', elders: 'elders', shards: 'shards', veil: 'veil' };
+export const picOf = (e: Entry, side: Side) => (e.bld && LOOK[side] && e.key !== 'bunker' && e.key !== 'trench' ? `${LOOK[side]}_${e.key}` : e.key);
 const pic = (k: string) => `<img src="guide/${k}.webp" alt="" loading="lazy">`;
 // 1 to 10 blocks, spread by ratio so that a Sniper and a Carrier fit on one scale
 type Range = [number, number];
@@ -147,8 +165,12 @@ function scales() {
   return { unit: range(us.map(u => u.hp)), bld: range(bs.map(b => b.hp)), dmg: range(guns.map(g => g.dmg)), rate: range(guns.map(g => 1 / g.cd)) };
 }
 
+// what the side is good at from the start
+function skillBox(side: Side) {
+  const s = SIDES[side].skill; return s ? `<section class="gskill"><h3>Native skill</h3><p><b>${s.name}.</b> ${s.info}</p></section>` : '';
+}
 function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
-  const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, hp = b ? b.hp * (b.s ? SIDES[side].bldHp ?? 1 : 1) : u!.hp, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
+  const u = e.unit, b = e.bld, c = b ? bldCost(b.key, side) : u!, { hp, shield } = b ? bldStats(b.key, side) : { hp: u!.hp, shield: u!.shield ?? 0 }, d = (u || b)!, gun = u ? (u.dmg ? u : undefined) : b!.gun;
   const good: string[] = [], weak: string[] = [];
   if (u && gun) {
     for (const [k, name] of GROUPS) {
@@ -159,15 +181,15 @@ function card(e: Entry, side: Side, S: ReturnType<typeof scales>) {
     for (const k in u.bonus) good.push(chip(pic(k), nice(UNITS[k].name), '×' + num(mult(u, UNITS[k].cls, k))));
   }
   const bad = threats(e).map(([a, m]) => chip(pic(a.key), nice(a.name), '×' + num(m)));
-  if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of SIDE_KEYS.flatMap(unitsOf)) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
+  if (b && b.key !== 'bunker' && b.key !== 'trench') for (const k of new Set(SIDE_KEYS.flatMap(unitsOf).map(baseOf))) if (UNITS[k].captures) bad.push(chip(pic(k), nice(UNITS[k].name), UNITS[k].men! > 1 ? 'capture it' : 'captures it'));
   const cost = c.s ? `${c.s} supply${c.p ? `, ${c.p} power` : ''}` : 'You start with it';
   const stats = row('armour', 'Armour', `<b>${ARMOUR[e.kind]}</b>`) + row('health', 'Health', bar(blocks(hp, b ? S.bld : S.unit), 'g-hp') + `<b>${num(hp)}</b>`)
-    + (u?.shield ? row('armour', 'Shield', bar(blocks(u.shield, S.unit), 'g-sh') + `<b>${num(u.shield)}</b>`) : '')
+    + (shield ? row('armour', 'Shield', bar(blocks(shield, b ? S.bld : S.unit), 'g-sh') + `<b>${num(shield)}</b>`) : '')
     + (gun ? row('power', 'Power', bar(blocks(gun.dmg, S.dmg), 'g-pw') + `<b>${gun.dmg}<span class="wide"> a shot</span></b>`) + row('rate', 'Fire rate', bar(blocks(1 / gun.cd, S.rate), 'g-fr') + `<b><span class="wide">every </span>${num(gun.cd / TICK_HZ)} s</b>`)
       : row('power', 'Power', `<b>${u?.heal ? `Heals ${u.heal} a second` : 'No gun'}</b>`))
     + (b?.income ? row('bld', 'Earns', `<b>${(b.income * RULES.supplyMul).toFixed(1)} supply a second</b>`) : b?.pincome ? row('bld', 'Earns', `<b>${b.pincome.toFixed(1)} power a second</b>`) : '');
   const box = (cls: string, title: string, items: string[], empty: string) => `<div class="${cls}"><h4>${title}</h4><ul>${items.join('') || none(empty)}</ul></div>`;
-  return `<article data-unit="${e.key}"><div class="gpic"><div>${pic(e.key)}</div><h3>${e.name}<small>Tier ${d.tier}</small><small>${cost}</small></h3></div>
+  return `<article data-unit="${e.key}"><div class="gpic"><div>${pic(picOf(e, side))}</div><h3>${e.name}<small>Tier ${d.tier}</small><small>${cost}</small></h3></div>
 <div class="gtxt"><p>${about(e, side)}</p><dl>${stats}</dl></div>
 <div class="gvs">${b ? (gun ? box('good', 'Strong against', [], 'Hits infantry, vehicles and aircraft equally') : '') : box('good', 'Strong against', good, gun ? 'No bonus against any type' : 'Unarmed') + box('weak', 'Weak against', weak, gun ? 'No weak type' : 'Anything armed')}
 ${box('weak', 'Takes extra damage from', bad, 'Nothing')}</div></article>`;
@@ -201,7 +223,7 @@ export class Guide {
     this.types.classList.toggle('off', !side);
     if (side) {
       const es = entries(side), S = scales();
-      this.list.innerHTML = GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
+      this.list.innerHTML = skillBox(side) + GROUPS.map(([k, name]) => `<h2 data-h="${k}">${name}</h2>` + es.filter(e => e.kind === k).map(e => card(e, side, S)).join('')).join('')
         + `<p class="gnote">× numbers are damage: ×${num(RULES.counterMul)} is half as much again, ×${num(RULES.counteredMul)} is a third less. Power is damage a shot and fire rate is the time between shots. More blocks means more health, more damage or faster fire. Units and buildings have separate health scales. Numbers are before ranks and upgrades.</p>`;
     } else this.list.innerHTML = `<div class="gsoon"><h2>${LATER[i - SIDE_KEYS.length]}</h2><p>This side is not in the game yet. Its units will be listed here when it is.</p></div>`;
     this.list.scrollTop = 0; this.mark();

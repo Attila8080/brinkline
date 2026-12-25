@@ -79,6 +79,10 @@ body.tv #voice-sub{font-size:20px}body.tv #netbar{font-size:18px}
 body.tv #scorebar{width:min(460px,40vw)}body.tv #scorebar .sbt{font-size:14px}body.tv #sb-nums{font-size:17px}body.tv #sb-bar{height:14px}
 body.tv .ri{width:116px;height:74px;border-radius:14px}body.tv .ri .l{font-size:17px}body.tv .ri .s{font-size:14px}body.tv .ri .bd{font-size:13px}
 body.tv .rc{width:150px;padding:14px}body.tv .rc b{font-size:17px}body.tv .rc small{font-size:13px}
+/* Settings > Interface size (phones start at Large): bigger top bar, messages and info text */
+body[data-ui=large] #top{zoom:1.15}body[data-ui=xl] #top{zoom:1.35}
+body[data-ui=large] #toasts,body[data-ui=large] #info,body[data-ui=large] #target,body[data-ui=large] #voice-sub,body[data-ui=large] #scorebar,body[data-ui=large] #netbar{zoom:1.2}
+body[data-ui=xl] #toasts,body[data-ui=xl] #info,body[data-ui=xl] #target,body[data-ui=xl] #voice-sub,body[data-ui=xl] #scorebar,body[data-ui=xl] #netbar{zoom:1.4}
 #tright{position:absolute;right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));grid-template-columns:repeat(3,58px);gap:6px}
 #tleft{position:absolute;left:calc(8px + var(--sal));bottom:calc(var(--mh,92px) + 16px + var(--sab));grid-template-columns:repeat(2,58px);gap:6px}
 .tb{height:48px;border-radius:10px;background:rgba(20,26,18,.82);border:1px solid var(--line);font-size:13px;font-weight:700;line-height:1.05;touch-action:none;padding:0 2px}
@@ -271,9 +275,9 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .ghead h2{font-size:26px;margin:0;align-self:center}
 .gback{min-height:44px;padding:0 16px;border-radius:8px;background:#1e2619;border:1.5px solid #4f6a45;font-weight:700;cursor:pointer}.gback:focus-visible{outline:3px solid var(--ok);outline-offset:1px}
 .gsides,.gtypes{grid-column:1/-1;display:grid}
-.gsides{grid-template-columns:.7fr .9fr 1.3fr 1fr 1.2fr;border:1.5px solid #4f6a45;border-radius:8px;overflow:hidden}
+.gsides{grid-template-columns:repeat(12,1fr);gap:1px;background:#4f6a45;border:1.5px solid #4f6a45;border-radius:8px;overflow:hidden}
 .gsides button,.gtypes button{min-height:44px;padding:0 2px;font-weight:700;font-size:13px;cursor:pointer}
-.gsides button{border:0;border-left:1px solid #4f6a45;background:#1e2619}.gsides button:first-child{border-left:0}
+.gsides button{border:0;border-radius:0;background:#1e2619;grid-column:span 3}.gsides button:nth-child(n+5){grid-column:span 4} /* seven sides on a phone: four, then three */
 .gsides button[aria-selected=true]{background:#1f5fc4;color:#fff}.gsides button:focus-visible{outline:3px solid var(--ok);outline-offset:-3px}
 .gtypes{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.gtypes.off{visibility:hidden}
 .gtypes button{border-radius:8px;border:1.5px solid #3a4432;background:#1b2116}.gtypes button[aria-current]{border-color:var(--amber);color:var(--amber)}
@@ -299,14 +303,15 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .gvs li{display:flex;align-items:center;gap:5px;border-radius:6px;padding:3px 7px;font-size:13px;line-height:1.2}.gvs li b{white-space:nowrap}
 .gvs .good h4{color:var(--ok)}.gvs .good li{background:#20402a}.gvs .weak h4{color:#ff9a7d}.gvs .weak li{background:#4a251c}
 .gvs li img{width:38px;height:28px;object-fit:contain}.gvs li.none{background:none;padding-left:0;color:#aab09f}
+.gskill{background:#1b2116;border:1px solid #4f6a45;border-radius:10px;padding:10px 12px;margin-top:12px}.gskill h3{margin:0 0 4px;font-size:16px}.gskill p{margin:4px 0;line-height:1.35}
 .gnote{color:#aab09f;font-size:13px}.gsoon p{margin:0;max-width:60ch}
 @media(min-width:760px){
-.gsides button,.gtypes button{font-size:16px}.glist .wide{display:inline}
+.gsides{grid-template-columns:repeat(7,1fr)}.gsides button:nth-child(n){grid-column:auto}.gsides button,.gtypes button{font-size:16px}.glist .wide{display:inline}
 .glist article{grid-template-columns:240px minmax(0,1fr) minmax(0,1fr);font-size:16px}
 .gpic div{padding:16px}.gpic h3{font-size:20px}.gpic h3 small{font-size:14px}.gtxt{padding:16px 18px}
 .gvs{grid-column:auto;border:0;padding:16px 18px 16px 0}.gvs li{font-size:14px}
 .glist dl{gap:9px}.glist dl div{grid-template-columns:24px 92px minmax(0,1fr)}.glist dt,.glist dd b,.gvs h4{font-size:15px}.gbar{width:120px}.gbar i{height:13px}}
-@media(max-height:500px) and (min-width:560px){.ghead{grid-template-columns:minmax(0,1fr) auto;gap:6px}.ghead h2{display:none}.gsides{grid-column:1;grid-row:1}.gback{grid-column:2;grid-row:1;min-height:40px}.gsides button,.gtypes button{min-height:40px;font-size:14px}.gtypes{grid-row:2}
+@media(max-height:500px) and (min-width:560px){.gsides{grid-template-columns:repeat(7,1fr)}.gsides button:nth-child(n){grid-column:auto}.ghead{grid-template-columns:minmax(0,1fr) auto;gap:6px}.ghead h2{display:none}.gsides{grid-column:1;grid-row:1}.gback{grid-column:2;grid-row:1;min-height:40px}.gsides button,.gtypes button{min-height:40px;font-size:14px}.gtypes{grid-row:2}
 .glist article{grid-template-columns:170px minmax(0,1fr) minmax(0,1fr);font-size:14px}.gbar{width:78px}.glist dl div{grid-template-columns:22px 62px minmax(0,1fr)}.glist .wide{display:none}.gpic h3{font-size:16px}.gtxt{padding:10px 12px}.gvs{padding:10px 12px 10px 0}}
 @media(min-width:1600px){#guide.pad-on .gwrap{width:min(1500px,100%)}#guide.pad-on .ghead,#guide.pad-on .glist{zoom:1.35}}
 </style>
@@ -393,6 +398,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <div class="tabp" data-tab="display">
       <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
       <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
+      <div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div>
     </div>
     <div class="tabp" data-tab="effects">
       <div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div>
@@ -603,7 +609,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <h3>Visual</h3>
     <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
     <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div><div class="row"><label>Blood</label><div class="dd" data-dd="blood"></div></div><div class="row"><label>Screen shake</label><div class="dd" data-dd="fxshake"></div></div><div class="row"><label>Battle effects</label><div class="dd" data-dd="fxq"></div></div>
+    <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div><div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div><div class="row"><label>Lightning flashes</label><div class="dd" data-dd="wflash"></div></div><div class="row"><label>Vehicle shudder</label><div class="dd" data-dd="wshake"></div></div><div class="row"><label>Blood</label><div class="dd" data-dd="blood"></div></div><div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div><div class="row"><label>Screen shake</label><div class="dd" data-dd="fxshake"></div></div><div class="row"><label>Battle effects</label><div class="dd" data-dd="fxq"></div></div>
     <div class="row"><label>Game speed</label><span class="ro" id="pause-speed">Normal</span></div>
   </div>
   <div class="grp">

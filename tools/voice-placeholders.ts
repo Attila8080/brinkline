@@ -28,7 +28,7 @@ const dir = 'audio/voice', tmp = '/tmp/brinkline-voice.wav';
 mkdirSync(dir, { recursive: true });
 let made = 0, kept = 0;
 for (const [unit, events] of Object.entries(VOICE_LINES)) {
-  const c = CAST[unit];
+  const c = CAST[unit]; if (!c) continue; // the alien races have their own recordings
   for (const [ev, lines] of Object.entries(events) as [VoiceEvent, string[]][]) {
     lines.forEach((text, i) => {
       const out = `${dir}/${voiceFile(unit, ev, i + 1)}`;

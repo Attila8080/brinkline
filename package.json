@@ -10,9 +10,11 @@
     "simtest": "esbuild test/simtest2.ts --bundle --platform=node --outfile=/tmp/simtest2.js && node /tmp/simtest2.js",
     "balance": "esbuild test/balance-sim.ts --bundle --platform=node --outfile=/tmp/balance-sim.js --log-level=warning && node /tmp/balance-sim.js",
     "balance-sides": "esbuild test/balance-sides.ts --bundle --platform=node --outfile=/tmp/balance-sides.js --log-level=warning && node /tmp/balance-sides.js",
+    "balance-powers": "esbuild test/balance-powers.ts --bundle --platform=node --outfile=/tmp/balance-powers.js --log-level=warning && node /tmp/balance-powers.js",
     "chinatest": "esbuild test/china.ts --bundle --platform=node --format=esm --outfile=/tmp/china.mjs --log-level=warning && node /tmp/china.mjs",
     "ashentest": "esbuild test/ashen.ts --bundle --platform=node --format=esm --outfile=/tmp/ashen.mjs --log-level=warning && node /tmp/ashen.mjs",
     "drifttest": "esbuild test/drift.ts --bundle --platform=node --format=esm --outfile=/tmp/drift.mjs --log-level=warning && node /tmp/drift.mjs",
+    "androidtest": "esbuild test/android.ts --bundle --platform=node --format=esm --outfile=/tmp/android.mjs --log-level=warning && node /tmp/android.mjs",
     "daynighttest": "esbuild test/daynight.ts --bundle --platform=node --outfile=/tmp/daynight.js --log-level=warning && node /tmp/daynight.js",
     "weathertest": "esbuild test/weather.ts --bundle --platform=node --outfile=/tmp/weather.js --log-level=warning && node /tmp/weather.js",
     "bunkertest": "esbuild test/bunker.ts --bundle --platform=node --outfile=/tmp/bunker.js --log-level=warning && node /tmp/bunker.js",
@@ -23,7 +25,8 @@
     "passkeytest": "esbuild test/passkey.ts --bundle --platform=node --format=esm --outfile=/tmp/passkey.mjs --log-level=warning && node /tmp/passkey.mjs",
     "heighttest": "esbuild test/height.ts --bundle --platform=node --outfile=/tmp/height.js --log-level=warning && node /tmp/height.js",
     "guidetest": "esbuild test/guide.ts --bundle --platform=node --outfile=/tmp/guide-test.js --log-level=warning && node /tmp/guide-test.js",
-    "quicktest": "esbuild test/quick.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.quick.mjs --log-level=warning && node --no-warnings test/.quick.mjs"
+    "quicktest": "esbuild test/quick.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.quick.mjs --log-level=warning && node --no-warnings test/.quick.mjs",
+    "derricktest": "esbuild test/derricks.ts --bundle --platform=node --outfile=/tmp/derricks.js --log-level=warning && node /tmp/derricks.js"
   },
   "author": "",
   "devDependencies": {
