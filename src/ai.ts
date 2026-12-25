@@ -59,6 +59,7 @@ export class AI {
   attacking = false;
   waveStart = 0; // army pop when the current wave set off
   nextWave = 0; // tick before which no new wave starts
+  posted = new Set<number>(); // units a mission has given orders of its own: left alone (empty in every other match)
   task = new Map<number, number>(); // unit id -> tower id it is sent to
   picked = false; // has it chosen its commander powers
   dodging = new Map<number, number>(); // unit id -> tick until which it keeps clear of a superweapon
@@ -98,7 +99,7 @@ export class AI {
     for (const e of w.ents.values()) {
       if (e.type === 'tower' || e.type === 'derrick') towers.push(e); // derricks are taken the same way as masts
       else if (e.type === 'site') sites.push(e);
-      else if (e.owner === this.me && (e.broken || e.decoy || e.dieT)) continue; // in pieces: can't be ordered about; put there by a power: not for long
+      else if (e.owner === this.me && (e.broken || e.decoy || e.dieT || this.posted.has(e.id))) continue; // in pieces: can't be ordered about; put there by a power: not for long
       else if (e.owner === this.me) (e.type === 'unit' ? mine : blds).push(e);
       else if (e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e) && !w.disguisedTo(e, this.me)) enemies.push(e); // the AI obeys the fog too, and falls for a disguise
     }

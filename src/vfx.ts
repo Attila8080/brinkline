@@ -172,6 +172,27 @@ export const BIOMES: Record<string, BiomePal> = {
     rock: '#6b6259', rockTop: '#857a6e', rockDark: '#3f3934', rockShadow: 'rgba(15,12,10,0.48)', crack: 'rgba(30,26,24,0.6)', cliffLit: '#6e655c', cliffDark: '#433c36',
     water: '#7d6d33', waterDeep: '#5e5226', bank: '#4b4136', canopy: '#3a332e', canopyLight: '#4e453d', canopyDark: '#2a2420',
     edge: '#3a3430', edgeLight: '#5a5048', mini: '#5f5853', miniRock: '#35302c' },
+  // the paid campaigns (tools/procpacks.py): Salvage yards, the Foundry, Living ground, Crystal fields, Deep dust
+  salvage: { base: '#7a6754', light: 'rgba(150,130,107,0.36)', dark: 'rgba(84,72,62,0.3)', gritDark: 'rgba(58,44,36,0.4)', gritLight: 'rgba(150,130,107,0.32)', track: 'rgba(84,72,62,0.26)',
+    rock: '#7c5c44', rockTop: '#94705a', rockDark: '#3a2c24', rockShadow: 'rgba(16,13,12,0.46)', crack: 'rgba(58,44,36,0.6)', cliffLit: '#7a563c', cliffDark: '#46342a',
+    water: '#4a4a3c', waterDeep: '#33342b', bank: '#4c3d30', canopy: '#3b3029', canopyLight: '#5e4a3a', canopyDark: '#3a2d24',
+    edge: '#3a2d24', edgeLight: '#5e4a3a', mini: '#62523f', miniRock: '#38291f' },
+  foundry: { base: '#62646a', light: 'rgba(132,134,140,0.36)', dark: 'rgba(62,64,70,0.3)', gritDark: 'rgba(42,40,44,0.4)', gritLight: 'rgba(132,134,140,0.32)', track: 'rgba(62,64,70,0.26)',
+    rock: '#6e6c6e', rockTop: '#868484', rockDark: '#2a282c', rockShadow: 'rgba(16,13,12,0.46)', crack: 'rgba(42,40,44,0.6)', cliffLit: '#5e5c60', cliffDark: '#343236',
+    water: '#6a4630', waterDeep: '#472e20', bank: '#38383c', canopy: '#33312f', canopyLight: '#484a50', canopyDark: '#26272b',
+    edge: '#26272b', edgeLight: '#484a50', mini: '#4e5056', miniRock: '#28292d' },
+  living: { base: '#745c60', light: 'rgba(148,120,124,0.36)', dark: 'rgba(76,64,68,0.3)', gritDark: 'rgba(74,52,64,0.4)', gritLight: 'rgba(148,120,124,0.32)', track: 'rgba(76,64,68,0.26)',
+    rock: '#8c7a70', rockTop: '#a89688', rockDark: '#4a3440', rockShadow: 'rgba(16,13,12,0.46)', crack: 'rgba(74,52,64,0.6)', cliffLit: '#7e6866', cliffDark: '#4c3642',
+    water: '#6a5a34', waterDeep: '#4c4024', bank: '#54424a', canopy: '#4a3a3e', canopyLight: '#64504e', canopyDark: '#382a30',
+    edge: '#382a30', edgeLight: '#64504e', mini: '#5e4a4e', miniRock: '#3a2a32' },
+  crystal: { base: '#7e8690', light: 'rgba(164,176,188,0.36)', dark: 'rgba(88,96,110,0.3)', gritDark: 'rgba(70,82,104,0.4)', gritLight: 'rgba(164,176,188,0.32)', track: 'rgba(88,96,110,0.26)',
+    rock: '#8ea0b8', rockTop: '#b4c4d6', rockDark: '#465268', rockShadow: 'rgba(16,13,12,0.46)', crack: 'rgba(70,82,104,0.6)', cliffLit: '#8498b0', cliffDark: '#4c5a74',
+    water: '#4c7290', waterDeep: '#365468', bank: '#626c7a', canopy: '#565c66', canopyLight: '#76869a', canopyDark: '#3a4250',
+    edge: '#3a4250', edgeLight: '#76869a', mini: '#666e78', miniRock: '#465064' },
+  deepdust: { base: '#8e8470', light: 'rgba(170,158,132,0.36)', dark: 'rgba(102,96,79,0.3)', gritDark: 'rgba(82,78,68,0.4)', gritLight: 'rgba(170,158,132,0.32)', track: 'rgba(102,96,79,0.26)',
+    rock: '#8a806c', rockTop: '#a29680', rockDark: '#524e44', rockShadow: 'rgba(16,13,12,0.46)', crack: 'rgba(82,78,68,0.6)', cliffLit: '#80745f', cliffDark: '#4e4a40',
+    water: '#6c7468', waterDeep: '#525a50', bank: '#6a6252', canopy: '#544c40', canopyLight: '#7c725e', canopyDark: '#48433a',
+    edge: '#48433a', edgeLight: '#7c725e', mini: '#746b58', miniRock: '#4a453a' },
 };
 export const biomeOf = (m: MapDef) => BIOMES[m.biome || 'desert'] || BIOMES.desert;
 

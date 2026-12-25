@@ -10,7 +10,8 @@ import { LARGE_PACK } from './maps-large';
 
 export const CELL = 50;
 
-export type Biome = 'desert' | 'grassland' | 'rocky' | 'wasteland';
+export type Biome = 'desert' | 'grassland' | 'rocky' | 'wasteland'
+  | 'salvage' | 'foundry' | 'living' | 'crystal' | 'deepdust'; // the looks of the paid campaigns: laid over a map by a mission, no map has one of its own
 export type MapSize = 'std' | 'large';
 export type MapPack = 'core' | 'elevated' | 'frontier'; // for grouping maps into packs later
 export type ObstacleKind = 'rock' | 'trees' | 'water';

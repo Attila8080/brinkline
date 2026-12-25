@@ -11,6 +11,7 @@
     "balance": "esbuild test/balance-sim.ts --bundle --platform=node --outfile=/tmp/balance-sim.js --log-level=warning && node /tmp/balance-sim.js",
     "balance-sides": "esbuild test/balance-sides.ts --bundle --platform=node --outfile=/tmp/balance-sides.js --log-level=warning && node /tmp/balance-sides.js",
     "balance-powers": "esbuild test/balance-powers.ts --bundle --platform=node --outfile=/tmp/balance-powers.js --log-level=warning && node /tmp/balance-powers.js",
+    "campaigntest": "esbuild test/campaigns.ts --bundle --platform=node --format=cjs --outfile=/tmp/campaigns.cjs --log-level=warning && node /tmp/campaigns.cjs",
     "chinatest": "esbuild test/china.ts --bundle --platform=node --format=esm --outfile=/tmp/china.mjs --log-level=warning && node /tmp/china.mjs",
     "ashentest": "esbuild test/ashen.ts --bundle --platform=node --format=esm --outfile=/tmp/ashen.mjs --log-level=warning && node /tmp/ashen.mjs",
     "drifttest": "esbuild test/drift.ts --bundle --platform=node --format=esm --outfile=/tmp/drift.mjs --log-level=warning && node /tmp/drift.mjs",

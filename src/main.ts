@@ -17,11 +17,12 @@ import { playMusic } from './assets';
 import { Guide } from './guide';
 import { PowersUi, myLoadout, isUsual } from './powers-ui';
 import { StoreUi } from './store-ui';
-import { openSides, sideOpen, onUnlock } from './unlocks';
+import { STORE, openSides, sideOpen, onUnlock } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
-import { TRAINING, COMING, MissionDef, MissionRun, Diff, DIFFS as TDIFFS, DIFF_NAMES, missionSetup, loadProgress, saveWin, isOpen, nextMission, powerNames } from './missions';
+import { MissionDef, MissionRun, Diff, DIFFS as TDIFFS, DIFF_NAMES, missionSetup, loadProgress, saveWin, powerNames } from './mission-kit';
+import { CAMPAIGNS, Campaign, campaignBy, campaignOf, doneIn, finished, owned, shut, nextMission, upNext, sidesFor } from './campaigns';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 const UI_MINI: Record<string, number> = { normal: 1, large: 1.15, xl: 1.3 }; // minimap grows a little with the interface
 let uiSize = (() => { try { const v = localStorage.getItem('brinkline.uisize'); return v && ['auto', 'normal', 'large', 'xl'].includes(v) ? v : 'auto'; } catch { return 'auto'; } })();
@@ -176,6 +177,7 @@ const MODES = ['ai', 'sandbox', 'online', 'training'];
 const DIFFS: AiLevel[] = ['recruit', 'easy', 'normal', 'hard'];
 let soloMode = recall('brinkline.mode', 'ai', MODES);
 let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
+let camp: Campaign = campaignBy((() => { try { return localStorage.getItem('brinkline.campaign') || ''; } catch { return ''; } })()); // the campaign last looked at
 let soloDiff = recall('brinkline.diff', 'easy', DIFFS) as AiLevel;
 registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); },
   opts: () => [['ai', 'Vs AI'], ['sandbox', 'Sandbox', 'passive AI, 5000 supply'], ['online', 'Online', '2-4 players, room code']] });
@@ -245,7 +247,7 @@ function startLabels() {
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'QUICK MATCH' : 'START';
   const tm = soloMode === 'training' ? nextTraining() : null;
-  $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `Mission ${tm.num} · ${tm.title} · ${DIFF_NAMES[trainDiff]}` : 'every mission done · pick one to replay') : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
+  $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `${camp.name} · mission ${tm.num} · ${tm.title}` : noNext()) : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
   updateCards();
 }
 $('#b-go').addEventListener('click', () => {
@@ -289,6 +291,7 @@ function closeStore() { show('#start'); menuIdx = Math.max(0, menuButtons().inde
 $('#b-store').addEventListener('click', openStore);
 $('#b-store-back').addEventListener('click', closeStore);
 $('#b-store-train').addEventListener('click', () => openTraining());
+$('#store-list').addEventListener('click', e => { const k = (e.target as HTMLElement).closest<HTMLElement>('[data-camp]')?.dataset.camp; if (k) { setCamp(campaignBy(k)); openTraining(); } }); // a pack's free first mission
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 
@@ -400,11 +403,11 @@ function updateCards() {
   card($('#o-cmd'), `${name} · ${sideName}`, 'name, side and powers; colour and team in the room');
   const frOn = !$('#fr-box').hidden, code = $('#fr-code').textContent || '';
   card($('#b-friends'), frOn ? `Your code ${code}` : 'Friends list', frOn ? 'friends, invites, backup and privacy' : 'add friends, backup and privacy');
-  // Training tab: the next mission, the difficulty, the list
-  const tm = nextTraining(), pr = loadProgress();
-  card($('#t-next'), tm ? `Mission ${tm.num} · ${tm.title}` : 'Every mission done', tm ? `${tm.mapName} · about ${tm.minutes} minutes · ${tm.teaches}` : 'pick any mission to replay it');
+  // Campaign tab: the next mission of the campaign last looked at, the difficulty, all campaigns
+  const tm = nextTraining();
+  card($('#t-next'), tm ? `${camp.name} · mission ${tm.num} · ${tm.title}` : finished(camp) ? `${camp.name}: every mission done` : camp.name, tm ? `${tm.mapName} · about ${tm.minutes} minutes · ${tm.teaches}` : noNext());
   card($('#t-diffc'), DIFF_NAMES[trainDiff], 'press to change');
-  card($('#t-all'), `${TRAINING.filter(m => pr.done[m.id]).length} of ${TRAINING.length + COMING.length} done`, 'Camp Kestrel · you play the US');
+  card($('#t-all'), `${doneIn(camp)} of ${camp.missions.length} done`, `${camp.name} and ${CAMPAIGNS.length - 1} more campaigns`);
   document.querySelectorAll<HTMLElement>('#start .cards:not(.ocards):not(.tcards) [data-sheet]').forEach(c => {
     const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
     for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }
@@ -695,36 +698,57 @@ function gameOver(g: Game) {
   show('#over');
 }
 
-// ---------- Training (missions.ts): mission list, briefing, objective panel, end of a mission ----------
+// ---------- Campaigns (campaigns.ts): campaign and mission list, briefing, objective panel, end of a mission ----------
 let briefing: MissionDef | null = null;
+let briefSide: Side = 'us'; // who you play, where a mission lets you choose
+function setCamp(c: Campaign) { if (c !== camp) { camp = c; store('brinkline.campaign', c.key); } }
+/** what to say when nothing in the campaign can be started */
+const noNext = () => (finished(camp) ? 'every mission done · pick one to replay' : owned(camp) ? shut(camp.missions[0]) : `the rest comes with the ${camp.pack}`);
 function openTraining() {
-  const p = loadProgress(), list = $('#t-list'); list.innerHTML = '';
+  const p = loadProgress(), list = $('#t-list'), tabs = $('#t-camps'); list.innerHTML = ''; tabs.innerHTML = '';
   document.querySelectorAll<HTMLElement>('.segt').forEach(b => b.classList.toggle('on', b.dataset.d === trainDiff));
+  for (const c of CAMPAIGNS) {
+    const b = el('button', 'mb tcamp' + (c === camp ? ' on' : '')); b.dataset.camp = c.key; b.setAttribute('aria-pressed', String(c === camp));
+    b.append(el('b', '', `${owned(c) ? '' : '🔒 '}${c.name}`), el('small', '', finished(c, p) ? 'All done' : `${c.side ? SIDES[c.side].short : 'Finale'} · ${doneIn(c, p)}/${c.missions.length}`));
+    b.addEventListener('click', () => { setCamp(c); openTraining(); const t = $(`.tcamp[data-camp=${c.key}]`); menuIdx = Math.max(0, menuButtons().indexOf(t)); focusMenu(); });
+    tabs.appendChild(b);
+  }
   let first: HTMLElement | null = null;
-  for (const m of TRAINING) {
-    const open = isOpen(m, p), best = p.done[m.id];
+  for (const m of camp.missions) {
+    const why = shut(m, p), best = p.done[m.id], pack = why.startsWith('Part of');
     const b = el('button', 'mb tcard' + (best ? ' done' : '')) as HTMLButtonElement;
-    b.append(el('span', 'tn', `Mission ${m.num} · ${m.mapName}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', best ? `Done · best grade ${best}` : open ? `About ${m.minutes} minutes` : `Win mission ${m.num - 1} to open`));
-    b.disabled = !open; b.dataset.mission = m.id;
+    b.append(el('span', 'tn', `Mission ${m.num} · ${m.mapName}`), el('b', '', m.title), el('small', '', m.teaches),
+      el('span', 'ts', why ? (pack ? '🔒 ' : '') + why : best ? `Done · best grade ${best}` : `${!owned(camp) ? 'Free to play · about' : 'About'} ${m.minutes} minutes`));
+    b.disabled = !!why; b.dataset.mission = m.id;
     b.addEventListener('click', () => openBrief(m, true));
     list.appendChild(b);
-    if (open && !best && !first) first = b;
+    if (!why && !best && !first) first = b;
   }
-  for (const m of COMING) { const b = el('button', 'mb tcard') as HTMLButtonElement; b.disabled = true; b.append(el('span', 'tn', `Mission ${m.num}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', 'Coming soon')); list.appendChild(b); }
-  setText($('#t-sub'), `Camp Kestrel · you play the US · ${TRAINING.filter(m => p.done[m.id]).length} of ${TRAINING.length + COMING.length} missions done`);
+  const item = STORE.find(i => i.name === camp.pack), note = $('#t-pack');
+  note.hidden = !item || owned(camp);
+  if (item) setText(note, `The ${item.name} is ${item.price} and not on sale yet.${camp.free ? ` Its first mission is free to play now.` : ''}`);
+  setText($('#t-title'), camp.name);
+  setText($('#t-sub'), `${camp.who} · ${doneIn(camp, p)} of ${camp.missions.length} missions done${camp.title ? (finished(camp, p) ? ` · title earned: ${camp.title}` : ` · finish it for the title ${camp.title}`) : ''}`);
   show('#training');
   if (first) { menuIdx = Math.max(0, menuButtons().indexOf(first)); focusMenu(); }
 }
 function closeTraining() { setMode('training'); show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#t-all'))); focusMenu(); }
-// the mission START plays from the Training tab: the first open one not yet won
-function nextTraining(): MissionDef | null { const p = loadProgress(); return TRAINING.find(m => isOpen(m, p) && !p.done[m.id]) || null; }
-let briefFromList = false; // Back from a briefing: to the mission list, or to the Training tab
+// the mission START plays from the Campaign tab: the first open one not yet won
+function nextTraining(): MissionDef | null { return upNext(camp); }
+let briefFromList = false; // Back from a briefing: to the mission list, or to the Campaign tab
 function openBrief(m: MissionDef, fromList = false) {
+  const c = campaignOf(m); setCamp(c);
   briefing = m; briefFromList = fromList;
-  setText($('#br-kicker'), `Training · Mission ${m.num} of 9 · ${m.mapName}`); setText($('#br-title'), m.title);
+  setText($('#br-kicker'), `${c.name} · Mission ${m.num} of ${c.missions.length} · ${m.mapName}`); setText($('#br-title'), m.title); setText($('#br-from'), m.from || 'Major Ines Varga, Camp Kestrel');
   const txt = $('#br-text'); txt.innerHTML = ''; for (const para of m.brief) txt.appendChild(el('p', '', para));
   const goals = $('#br-goals'); goals.innerHTML = ''; for (const gl of m.goals) goals.appendChild(el('li', '', gl));
-  const pw = powerNames(m.newPowers), ul = $('#br-powers'); ul.innerHTML = ''; for (const n of pw) ul.appendChild(el('li', '', n));
+  const sides = sidesFor(m), row = $('#br-sides'); if (m.anySide && !sides.includes(briefSide)) briefSide = sides[0];
+  $('#br-sidebox').hidden = !m.anySide; row.innerHTML = '';
+  if (m.anySide) for (const s of sides) {
+    const b = el('button', 'mb' + (s === briefSide ? ' on' : ''), SIDES[s].short); b.dataset.side = s;
+    b.addEventListener('click', () => { briefSide = s; row.querySelectorAll<HTMLElement>('button').forEach(x => x.classList.toggle('on', x === b)); }); row.appendChild(b);
+  }
+  const pw = powerNames(m.newPowers, sides[0]), ul = $('#br-powers'); ul.innerHTML = ''; for (const n of pw) ul.appendChild(el('li', '', n));
   $('#br-pw').hidden = !pw.length;
   setText($('#br-meta'), `${DIFF_NAMES[trainDiff]} · about ${m.minutes} minutes · Tier ${m.maxTier} is the highest you can reach`);
   show('#brief');
@@ -732,7 +756,7 @@ function openBrief(m: MissionDef, fromList = false) {
 function startMission(m: MissionDef) {
   const prevMode = guessMode();
   lastMission = m;
-  const g = new Game(missionSetup(m, trainDiff, (Date.now() & 0xffff) + 1));
+  const g = new Game(missionSetup(m, trainDiff, (Date.now() & 0xffff) + 1, m.anySide ? briefSide : undefined));
   g.mode = prevMode;
   const run = new MissionRun(m, trainDiff, g); g.mission = run; run.begin();
   useGame(g, null);
@@ -753,7 +777,7 @@ function objectives(g: Game) {
   const run = g.mission as MissionRun | null, box = $('#obj');
   box.classList.toggle('show', !!run); document.body.classList.toggle('has-obj', !!run);
   if (!run) return;
-  const lines = run.lines(), clock = run.clock(), key = JSON.stringify(lines) + clock;
+  const every = run.lines(), lines = run.def.stages.length > 5 ? every.slice(-2) : every, clock = run.clock(), key = JSON.stringify(lines) + clock;
   if (key !== objKey) {
     objKey = key; setText($('#obj-t'), `Mission ${run.def.num} · ${run.def.title}${clock ? ' · ' + clock : ''}`);
     const ul = $('#obj-l'); ul.innerHTML = '';
@@ -763,16 +787,20 @@ function objectives(g: Game) {
   if (box.style.top !== top + 'px') box.style.top = top + 'px';
   document.body.style.setProperty('--sbb', top + box.offsetHeight + 6 + 'px');
 }
-// the end screen of a mission: its own title, Varga's debrief, Next mission, progress saved
+// the end screen of a mission: its own title, the leader's debrief, Next mission, progress saved
 function missionOver(g: Game, gradeNow: string) {
   const run = g.mission as MissionRun | null;
-  const next = run && run.won ? nextMission(run.def) : null;
-  $('#b-next').hidden = !next; $('#b-trainmenu').hidden = !run;
+  $('#b-trainmenu').hidden = !run; $('#b-next').hidden = true;
   setText($('#b-again'), run ? (run.won ? 'Play it again' : 'Retry mission') : 'Play again');
   const db = $('#over .debrief'); db.hidden = !run || !run.won;
   if (!run) return;
-  setText($('#over h2'), run.won ? 'Mission complete' : 'Mission failed');
-  if (run.won) { saveWin(run.def.id, gradeNow); setText(db, `Major Varga: "${run.def.debrief}"`); }
+  const c = campaignOf(run.def), before = finished(c);
+  if (run.won) { saveWin(run.def.id, gradeNow); setText(db, `${(run.def.from || 'Major Varga').split(',')[0]}: "${run.def.debrief}"`); }
+  const next = run.won ? nextMission(run.def) : null; $('#b-next').hidden = !next; // the next one opens with this win
+  const whole = run.won && !!c.title && !before && finished(c); // that was the last one
+  setText($('#over h2'), whole ? 'Campaign complete' : run.won ? 'Mission complete' : 'Mission failed');
+  if (whole) db.append(el('b', 'title', `Title earned: ${c.title}`));
+  if (run.won && !next && !owned(c)) db.append(el('span', 'title', `The rest of ${c.name} comes with the ${c.pack}, which is not on sale yet.`));
 }
 
 // ---------- radial menu (DOM, so touch, mouse and pad all use the same element) ----------

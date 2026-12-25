@@ -241,7 +241,11 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 .bbody{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin:10px 0 14px}
 .bvarga{background:rgba(24,31,20,.93);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.bvarga b{color:var(--amber);font-size:13px}.bvarga p{margin:8px 0 0;font-size:16px;line-height:1.45}
 .bside h3{margin:0 0 4px;font-size:15px}.bside ol,.bside ul{margin:0 0 12px;padding-left:22px;font-size:15px;line-height:1.5}.bmeta{color:var(--dim);font-size:13px;margin:0}
-#over .debrief{font-style:italic;margin:0 0 10px}
+#over .debrief{font-style:italic;margin:0 0 10px}#over .debrief .title{display:block;font-style:normal;margin-top:8px;color:var(--amber)}
+.tcamps{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.mb.tcamp{flex:1 1 104px;padding:7px 8px;min-height:0;display:flex;flex-direction:column;gap:1px;align-items:center;justify-content:center}
+.tcamp b{font-size:14px;line-height:1.15}.tcamp small{font-size:12px}.mb.tcamp.on{border-color:var(--amber);background:rgba(70,58,20,.93)}#t-pack{margin:0 0 10px;color:var(--amber)}
+.mb.try{margin-top:4px;padding:7px 12px;min-height:0}
+.bsides{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.bsides .mb{padding:7px 12px;min-height:0}.bsides .mb.on{border-color:var(--amber);color:var(--amber)}
 #obj{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(44px + var(--sat,0px));width:min(380px,62vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px 5px;pointer-events:none}
 #obj.show{display:block}#obj b{font-size:12px;color:var(--amber)}#obj ul{list-style:none;margin:2px 0 0;padding:0;font-size:14px;line-height:1.35}
 #obj li.done{color:var(--dim);text-decoration:line-through}#obj li.cur::before{content:"▸ ";color:var(--ok)}#obj li i{font-style:normal;color:var(--amber);margin-left:6px;font-size:13px}
@@ -433,7 +437,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
-  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Training</button></div></div>
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Campaign</button></div></div>
   <div class="cards">
     <button class="mb card" data-sheet="commander"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="opponents"><b>Opponents</b><span class="cs"></span><small class="cs2"></small></button>
@@ -443,7 +447,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="cards tcards">
     <button class="mb card wide" id="t-next"><b>Next mission</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" id="t-diffc"><b>Difficulty</b><span class="cs"></span><small class="cs2">Easy · Normal · Hard</small></button>
-    <button class="mb card" id="t-all"><b>All missions</b><span class="cs"></span><small class="cs2">Camp Kestrel · you play the US</small></button>
+    <button class="mb card" id="t-all"><b>All campaigns</b><span class="cs"></span><small class="cs2">Camp Kestrel · you play the US</small></button>
   </div>
   <div class="cards ocards">
     <button class="mb card" data-sheet="commander" id="o-cmd"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
@@ -538,15 +542,17 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="training"><div class="panel tpanel">
-  <div class="ttop"><div><h2>Training</h2><p class="sub" id="t-sub">Camp Kestrel · you play the US</p></div><button class="mb" id="t-back">Back</button></div>
+  <div class="ttop"><div><h2 id="t-title">Training</h2><p class="sub" id="t-sub">Camp Kestrel · you play the US</p></div><button class="mb" id="t-back">Back</button></div>
+  <div class="tcamps" id="t-camps" role="group" aria-label="Campaign"></div>
+  <p class="sub" id="t-pack" hidden></p>
   <div class="trow"><span>Difficulty</span><div class="seg" id="t-diff" role="group" aria-label="Difficulty"><button class="mb segt" data-d="easy">Easy</button><button class="mb segt" data-d="normal">Normal</button><button class="mb segt" data-d="hard">Hard</button></div></div>
   <div class="tlist" id="t-list"></div>
 </div></div>
 <div class="overlay bgart" id="brief"><div class="panel bpanel">
   <p class="bk" id="br-kicker"></p><h2 id="br-title"></h2>
   <div class="bbody">
-    <div class="bvarga"><b>Major Ines Varga, Camp Kestrel</b><div id="br-text"></div></div>
-    <div class="bside"><h3>Objectives</h3><ol id="br-goals"></ol><div id="br-pw"><h3>New commander powers</h3><ul id="br-powers"></ul></div><p class="bmeta" id="br-meta"></p></div>
+    <div class="bvarga"><b id="br-from">Major Ines Varga, Camp Kestrel</b><div id="br-text"></div></div>
+    <div class="bside"><div id="br-sidebox" hidden><h3>Your side</h3><div class="bsides" id="br-sides"></div></div><h3>Objectives</h3><ol id="br-goals"></ol><div id="br-pw"><h3>New commander powers</h3><ul id="br-powers"></ul></div><p class="bmeta" id="br-meta"></p></div>
   </div>
   <div class="mbs"><button class="mb primary" id="br-start" data-autofocus>Start mission</button><button class="mb" id="br-back">Back</button></div>
 </div></div>
@@ -591,7 +597,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="sub">Never more than £9.99 for everything. A friend can bring a side you don't have to any match.</p>
   <div id="store-list"></div>
   <section class="pack"><div class="ptxt"><h3>More commander powers<em>Never for sale</em></h3><p>Half of each side's powers are open from the start. Solo missions open the rest, for multiplayer too.</p><p id="store-powers"></p></div>
-    <button class="mb" id="b-store-train">Play Training</button></section>
+    <button class="mb" id="b-store-train">Play the campaigns</button></section>
 </div></div>
 
 <div class="overlay" id="powers"><div class="panel scrollable">
@@ -730,7 +736,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="mb primary" id="b-watch">Keep watching</button>
     <button class="mb primary" id="b-next" hidden>Next mission</button>
     <button class="mb primary solo" id="b-again">Play again</button>
-    <button class="mb" id="b-trainmenu" hidden>Training menu</button>
+    <button class="mb" id="b-trainmenu" hidden>Campaign menu</button>
     <button class="mb" id="b-menu">Main menu</button>
   </div>
 </div></div>
