@@ -59,6 +59,8 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+// TV size (larger HUD and menus): a controller on a wide screen. In a match the HUD decides it; in the menus a controller press does.
+setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
 const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store'];
@@ -69,7 +71,7 @@ function show(id: string | null) {
   closeSheet(false);
   menuIdx = 0;
   const bs = menuButtons(); const af = bs.findIndex(b => b.hasAttribute('data-autofocus')); if (af >= 0) menuIdx = af;
-  if (id === '#pause' && game) $('#pause-speed').textContent = game.speed < 1 ? 'Slow (set before the match)' : game.speed > 1 ? 'Fast (set before the match)' : 'Normal (set before the match)';
+  if (id === '#pause' && game) setText($('#p-meta'), `${game.world.map.name} · ${$('#clock').textContent || '0:00'} · ${game.speed < 1 ? 'slow' : game.speed > 1 ? 'fast' : 'normal'} speed`);
   focusMenu();
 }
 function openOverlay() { return overlays.map(o => $(o)).find(o => o.classList.contains('show')) || null; }
@@ -93,7 +95,8 @@ input.menuNav = (dx, dy) => {
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
   const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
-  let best = -1, bs2 = 1e18;
+  // nearest button in that direction, preferring one that lies beyond this one's edge and roughly in line (so left from START goes to the cards, not the box below)
+  let best = -1, bs2 = 1e18, cone = -1, bc = 1e18;
   bs.forEach((b, i) => {
     if (i === menuIdx) return;
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2 - cx, y = r.y + r.height / 2 - cy;
@@ -101,7 +104,12 @@ input.menuNav = (dx, dy) => {
     const across = Math.abs(dx ? y : x);
     const score = along + across * 3;
     if (score < bs2) { bs2 = score; best = i; }
+    // edge to edge: the gap in that direction, and how far it sits off to the side (0 when they line up)
+    const gap = dx > 0 ? r.left - r0.right : dx < 0 ? r0.left - r.right : dy > 0 ? r.top - r0.bottom : r0.top - r.bottom;
+    const side = dx ? Math.max(0, r.top - r0.bottom, r0.top - r.bottom) : Math.max(0, r.left - r0.right, r0.left - r.right);
+    if (gap >= -4 && side <= gap + 40 && gap + side * 2 < bc) { bc = gap + side * 2; cone = i; }
   });
+  if (cone >= 0) best = cone;
   if (best < 0) best = (menuIdx + (dx + dy > 0 ? 1 : -1) + n) % n; // wrap around at the edges
   menuIdx = best; focusMenu();
 };
@@ -118,7 +126,7 @@ input.menuBack = () => {
   if (guide.isOpen()) { closeGuide(); return; }
   if (ddBack()) return;
   if (closeSheet(true)) return;
-  if ($('#brief').classList.contains('show')) { openTraining(); return; }
+  if ($('#brief').classList.contains('show')) { if (briefFromList) openTraining(); else closeTraining(); return; }
   if ($('#training').classList.contains('show')) { closeTraining(); return; }
   if ($('#powers').classList.contains('show')) { closePowers(); return; }
   if ($('#store').classList.contains('show')) { closeStore(); return; }
@@ -164,9 +172,10 @@ registerDropdown('uisize', { get: () => uiSize, set: v => { uiSize = v; store(UI
   opts: () => [['auto', 'Auto', isPhone() ? 'Large on this phone' : 'Normal on this screen'], ['normal', 'Normal'], ['large', 'Large', 'bigger top bar and text'], ['xl', 'Extra large']] });
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const recall = (k: string, def: string, ok: string[]) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : def; } catch { return def; } };
-const MODES = ['ai', 'sandbox', 'online'];
+const MODES = ['ai', 'sandbox', 'online', 'training'];
 const DIFFS: AiLevel[] = ['recruit', 'easy', 'normal', 'hard'];
 let soloMode = recall('brinkline.mode', 'ai', MODES);
+let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
 let soloDiff = recall('brinkline.diff', 'easy', DIFFS) as AiLevel;
 registerDropdown('mode', { get: () => soloMode, set: v => { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); },
   opts: () => [['ai', 'Vs AI'], ['sandbox', 'Sandbox', 'passive AI, 5000 supply'], ['online', 'Online', '2-4 players, room code']] });
@@ -224,6 +233,7 @@ function startLabels() {
   $('#row-players').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-teams').style.display = soloMode === 'ai' && curN() > 2 ? '' : 'none';
   $('#row-color').style.display = online ? 'none' : '';
+  $('#row-onname').style.display = online ? '' : 'none';
   $('#row-aiside').style.display = online ? 'none' : '';
   $('#row-win').style.display = soloMode === 'ai' ? '' : 'none';
   $('#row-supers').style.display = online ? 'none' : '';
@@ -233,14 +243,19 @@ function startLabels() {
   const mp = soloMapFor(curN()), mapName = (isRandom(mp) ? 'random map' : MAPS.find(x => x.id === mp)?.name || 'random map') + (soloSet === 'elev' ? ' (elevated)' : soloSet === 'large' ? ' (large)' : '');
   $('#row-speed').style.display = online ? 'none' : '';
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
-  $('#b-go').firstChild!.textContent = online ? 'GO ONLINE' : 'START';
-  $('#go-sub').textContent = online ? 'make or join a room · the host picks the speed' : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
+  $('#b-go').firstChild!.textContent = online ? 'QUICK MATCH' : 'START';
+  const tm = soloMode === 'training' ? nextTraining() : null;
+  $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `Mission ${tm.num} · ${tm.title} · ${DIFF_NAMES[trainDiff]}` : 'every mission done · pick one to replay') : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
   updateCards();
 }
 $('#b-go').addEventListener('click', () => {
-  if (soloMode === 'online') $('#b-online').click();
+  if (soloMode === 'online') $('#b-quick').click();
+  else if (soloMode === 'training') { const m = nextTraining(); if (m) openBrief(m); else openTraining(); }
   else start(soloMode === 'sandbox' ? 'passive' : soloDiff);
 });
+// the hidden "Play online" button (links and older tests): the Online tab of the start screen
+$('#b-online').addEventListener('click', () => { setMode('online'); show('#start'); });
+$('#b-friends').addEventListener('click', () => show('#online'));
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
 const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
 // choose the powers to bring: from the Commander panel, the online screen or the lobby (there the seat decides the side)
@@ -322,47 +337,75 @@ function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().inde
 $('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
 input.menuTab = d => { if (guide.isOpen()) guide.side(d); };
 input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
-$('#b-settings').addEventListener('click', () => openSheet('settings'));
+$('#b-settings').addEventListener('click', () => openSheet('settings', $('#b-settings')));
+// pause menu: the same Settings and Controls panels as the start screen, and the powers brought into this match
+$('#b-p-settings').addEventListener('click', () => openSheet('settings', $('#b-p-settings')));
+$('#b-p-help').addEventListener('click', () => openSheet('controls', $('#b-p-help')));
+$('#b-p-powers').addEventListener('click', () => {
+  if (!game) return; const side = game.pl.side, box = $('#mypw'); box.innerHTML = '';
+  for (const k of game.pl.loadout) { const d = powerOf(side, k), c = el('div'); c.append(el('b', '', d.name), el('small', '', `${d.cost}★ · Tier ${d.tier} · ${d.cd}s wait`), el('p', '', d.info)); box.appendChild(c); }
+  openSheet('mypowers', $('#b-p-powers'));
+});
 // Start menu: mode tabs, four cards that say what is set, and a panel ("sheet") per card. Never more than two steps:
 // open a card or Settings, then change a value (left / right steps it, A or a tap shows the list).
 function setMode(v: string) { soloMode = v; store('brinkline.mode', v); refreshDropdowns(); startLabels(); }
 document.querySelectorAll<HTMLButtonElement>('.segb[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode!)));
+// A panel opens over whichever screen is showing (Settings and Controls also open from the pause menu) and goes home when it closes.
 let sheetFrom: HTMLElement | null = null;
-function openSheet(id: string) {
+const sheetHome = new Map<Element, Element>();
+document.querySelectorAll('.sh').forEach(sh => sheetHome.set(sh, sh.parentElement!));
+function openSheet(id: string, from?: HTMLElement) {
   closeDropdown();
   const sh = $('#sh-' + id); if (!sh) return;
-  sheetFrom = document.querySelector<HTMLElement>(`[data-sheet="${id}"]`) || (id === 'settings' ? $('#b-settings') : null);
-  if (id === 'settings') setTab(settingsTab);
+  const ov = openOverlay(); if (ov && sh.parentElement !== ov) ov.appendChild(sh);
+  sheetFrom = from || [...document.querySelectorAll<HTMLElement>(`[data-sheet="${id}"]`)].find(b => b.offsetParent) || null;
+  if (id === 'settings') setTab('settings', settingsTab);
+  if (id === 'controls') { const m = guessMode(); setTab('controls', m === 'gamepad' ? 'pad' : m === 'touch' ? 'touch' : 'keys'); }
   sh.classList.add('show');
   const bs = menuButtons(); menuIdx = Math.max(0, bs.findIndex(b => b.classList.contains('ddb') || b.classList.contains('tab'))); focusMenu();
 }
 function closeSheet(refocusCard: boolean) {
-  const sh = document.querySelector('#start .sh.show'); if (!sh) return false;
-  closeDropdown(); sh.classList.remove('show'); startLabels();
+  const sh = document.querySelector('.sh.show'); if (!sh) return false;
+  closeDropdown(); sh.classList.remove('show');
+  const home = sheetHome.get(sh); if (home && sh.parentElement !== home) home.appendChild(sh);
+  startLabels();
   if (refocusCard && sheetFrom) { const i = menuButtons().indexOf(sheetFrom); if (i >= 0) { menuIdx = i; focusMenu(); } }
   return true;
 }
 let settingsTab = recall('brinkline.settab', 'display', ['display', 'effects', 'sound']);
-function setTab(t: string) {
-  settingsTab = t; store('brinkline.settab', t);
-  document.querySelectorAll<HTMLElement>('#sh-settings [data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === t));
+function setTab(sheet: string, t: string) {
+  if (sheet === 'settings') { settingsTab = t; store('brinkline.settab', t); }
+  document.querySelectorAll<HTMLElement>(`#sh-${sheet} [data-tab]`).forEach(e => e.classList.toggle('on', e.dataset.tab === t));
 }
-document.querySelectorAll<HTMLButtonElement>('#sh-settings .tab').forEach(b => b.addEventListener('click', () => { setTab(b.dataset.tab!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
+document.querySelectorAll<HTMLButtonElement>('.sh .tab').forEach(b => b.addEventListener('click', () => { setTab(b.closest('.sh')!.id.slice(3), b.dataset.tab!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
 document.querySelectorAll<HTMLButtonElement>('[data-sheet]').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet!)));
 document.querySelectorAll<HTMLButtonElement>('[data-shclose]').forEach(b => b.addEventListener('click', () => closeSheet(true)));
-document.querySelectorAll<HTMLElement>('#start .sh').forEach(sh => sh.addEventListener('pointerdown', e => { if (e.target === sh) { e.preventDefault(); closeSheet(true); } }));
+document.querySelectorAll<HTMLElement>('.sh').forEach(sh => sh.addEventListener('pointerdown', e => { if (e.target === sh) { e.preventDefault(); closeSheet(true); } }));
 const ddText = (k: string) => document.querySelector(`#start .dd[data-dd="${k}"] .v`)?.textContent || '';
 const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#start .dd[data-dd="${k}"]`)?.closest<HTMLElement>('.row'); return !!r && r.style.display !== 'none'; };
 function updateCards() {
   document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
+  const st = $('#start'); st.classList.toggle('m-training', soloMode === 'training'); st.classList.toggle('m-online', soloMode === 'online');
+  const sideName = document.body.classList.contains('portrait') ? SIDES[soloSide]?.short || ddText('side') : ddText('side');
   const sum: Record<string, [string, string]> = {
-    commander: [[ddText('side'), ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
+    commander: [[sideName, ...(rowOn('color') ? [ddText('color')] : [])].join(' · '), soloMode === 'online' ? 'side and powers; colour and team are picked in the room' : 'side, powers and colour'],
     opponents: soloMode === 'sandbox' ? ['Passive AI · 5000 supply', `AI side ${ddText('aiside').toLowerCase()}`] : [`${ddText('players')} · ${ddText('diff')} AI`, `${curN() > 2 ? ddText('teams') : 'no teams'} · AI side ${ddText('aiside').toLowerCase()}`],
     battlefield: [`${ddText('map')} · ${ddText('terrain').toLowerCase()}`, `weather ${ddText('weather').toLowerCase()}`],
     rules: [rowOn('win') ? ddText('win') : 'Total destruction', `${ddText('speed').toLowerCase()} speed · superweapons ${ddText('supers').toLowerCase()}`],
   };
   const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed', 'supers'] };
-  document.querySelectorAll<HTMLElement>('[data-sheet]').forEach(c => {
+  const card = (c: Element, a: string, b: string) => { for (const [sel, t] of [['.cs', a], ['.cs2', b]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; } };
+  // Online tab: who you are, and your friends
+  const name = $<HTMLInputElement>('#on-name').value || 'Commander';
+  card($('#o-cmd'), `${name} · ${sideName}`, 'name, side and powers; colour and team in the room');
+  const frOn = !$('#fr-box').hidden, code = $('#fr-code').textContent || '';
+  card($('#b-friends'), frOn ? `Your code ${code}` : 'Friends list', frOn ? 'friends, invites, backup and privacy' : 'add friends, backup and privacy');
+  // Training tab: the next mission, the difficulty, the list
+  const tm = nextTraining(), pr = loadProgress();
+  card($('#t-next'), tm ? `Mission ${tm.num} · ${tm.title}` : 'Every mission done', tm ? `${tm.mapName} · about ${tm.minutes} minutes · ${tm.teaches}` : 'pick any mission to replay it');
+  card($('#t-diffc'), DIFF_NAMES[trainDiff], 'press to change');
+  card($('#t-all'), `${TRAINING.filter(m => pr.done[m.id]).length} of ${TRAINING.length + COMING.length} done`, 'Camp Kestrel · you play the US');
+  document.querySelectorAll<HTMLElement>('#start .cards:not(.ocards):not(.tcards) [data-sheet]').forEach(c => {
     const id = c.dataset.sheet!; c.style.display = keys[id].some(rowOn) ? '' : 'none';
     for (const [sel, t] of [['.cs', sum[id][0]], ['.cs2', sum[id][1]]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; }
   });
@@ -375,9 +418,7 @@ $('#b-quit').addEventListener('click', toMenu);
 $('#b-again').addEventListener('click', again);
 $('#b-menu').addEventListener('click', toMenu);
 $('#b-watch').addEventListener('click', () => show(null));
-document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => {
-  const p = b.closest('.panel')!.querySelector('.help') as HTMLElement; p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Hide controls' : 'Controls and rules';
-}));
+document.querySelectorAll<HTMLButtonElement>('[data-help]').forEach(b => b.addEventListener('click', () => openSheet('controls', b)));
 $('#btn-pause').addEventListener('click', () => game?.act({ a: 'pause' }));
 
 // touch buttons: fire on pointerdown so they feel instant on iPhone
@@ -655,7 +696,6 @@ function gameOver(g: Game) {
 }
 
 // ---------- Training (missions.ts): mission list, briefing, objective panel, end of a mission ----------
-let trainDiff = recall('brinkline.traindiff', 'normal', TDIFFS) as Diff;
 let briefing: MissionDef | null = null;
 function openTraining() {
   const p = loadProgress(), list = $('#t-list'); list.innerHTML = '';
@@ -666,7 +706,7 @@ function openTraining() {
     const b = el('button', 'mb tcard' + (best ? ' done' : '')) as HTMLButtonElement;
     b.append(el('span', 'tn', `Mission ${m.num} · ${m.mapName}`), el('b', '', m.title), el('small', '', m.teaches), el('span', 'ts', best ? `Done · best grade ${best}` : open ? `About ${m.minutes} minutes` : `Win mission ${m.num - 1} to open`));
     b.disabled = !open; b.dataset.mission = m.id;
-    b.addEventListener('click', () => openBrief(m));
+    b.addEventListener('click', () => openBrief(m, true));
     list.appendChild(b);
     if (open && !best && !first) first = b;
   }
@@ -675,9 +715,12 @@ function openTraining() {
   show('#training');
   if (first) { menuIdx = Math.max(0, menuButtons().indexOf(first)); focusMenu(); }
 }
-function closeTraining() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-training'))); focusMenu(); }
-function openBrief(m: MissionDef) {
-  briefing = m;
+function closeTraining() { setMode('training'); show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#t-all'))); focusMenu(); }
+// the mission START plays from the Training tab: the first open one not yet won
+function nextTraining(): MissionDef | null { const p = loadProgress(); return TRAINING.find(m => isOpen(m, p) && !p.done[m.id]) || null; }
+let briefFromList = false; // Back from a briefing: to the mission list, or to the Training tab
+function openBrief(m: MissionDef, fromList = false) {
+  briefing = m; briefFromList = fromList;
   setText($('#br-kicker'), `Training · Mission ${m.num} of 9 · ${m.mapName}`); setText($('#br-title'), m.title);
   const txt = $('#br-text'); txt.innerHTML = ''; for (const para of m.brief) txt.appendChild(el('p', '', para));
   const goals = $('#br-goals'); goals.innerHTML = ''; for (const gl of m.goals) goals.appendChild(el('li', '', gl));
@@ -695,11 +738,13 @@ function startMission(m: MissionDef) {
   useGame(g, null);
 }
 function again() { if (lastMission) startMission(lastMission); else start(lastLevel); }
-$('#b-training').addEventListener('click', openTraining);
+$('#t-all').addEventListener('click', openTraining);
+$('#t-next').addEventListener('click', () => { const m = nextTraining(); if (m) openBrief(m); else openTraining(); });
+$('#t-diffc').addEventListener('click', () => { trainDiff = TDIFFS[(TDIFFS.indexOf(trainDiff) + 1) % TDIFFS.length] as Diff; store('brinkline.traindiff', trainDiff); document.querySelectorAll<HTMLElement>('.segt').forEach(x => x.classList.toggle('on', x.dataset.d === trainDiff)); startLabels(); });
 $('#t-back').addEventListener('click', closeTraining);
 document.querySelectorAll<HTMLElement>('.segt').forEach(b => b.addEventListener('click', () => { trainDiff = b.dataset.d as Diff; store('brinkline.traindiff', trainDiff); document.querySelectorAll<HTMLElement>('.segt').forEach(x => x.classList.toggle('on', x === b)); }));
 $('#br-start').addEventListener('click', () => { if (briefing) startMission(briefing); });
-$('#br-back').addEventListener('click', openTraining);
+$('#br-back').addEventListener('click', () => { if (briefFromList) openTraining(); else closeTraining(); });
 $('#b-next').addEventListener('click', () => { const n = lastMission && nextMission(lastMission); if (n) openBrief(n); });
 $('#b-trainmenu').addEventListener('click', () => { useGame(null, null); openTraining(); });
 // the objective panel: finished goals struck through, the current one with its progress

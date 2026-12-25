@@ -15,7 +15,7 @@ async function page(name, opts) {
 const pc = await page('pc', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 await pc.fill('#on-name', 'Attila8080');
 await pc.screenshot({ path: out + '/qm-1-online.png' });
-await pc.click('#b-quick');
+await pc.click('#b-go'); // QUICK MATCH on the Online tab
 await pc.waitForSelector('#quick.show');
 await sleep(500);
 await pc.screenshot({ path: out + '/qm-2-searching.png' });
@@ -23,7 +23,7 @@ await sleep(21000); // alone for a while: "Play the AI now" appears
 console.log('alone, AI button shown:', await pc.isVisible('#b-qm-ai'));
 const phone = await page('phone', { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
 await phone.fill('#on-name', 'Superdufus');
-await phone.tap('#b-quick');
+await phone.tap('#b-go');
 await phone.waitForSelector('#quick.show');
 await sleep(1500);
 console.log('pc status:', await pc.textContent('#qm-status'));

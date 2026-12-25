@@ -26,8 +26,8 @@ for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width:
   check(`${vp.n}: 4 cards, no dropdowns on the main screen`, lay.cards === 4 && lay.rows === 0);
   check(`${vp.n}: START has focus`, (await focus()) === 'b-go');
   // controller: left to a card, A opens its panel on the first row, right steps it, B closes back to the card
-  await press(14); const card = await focus();
-  check(`${vp.n}: left from START lands on a card`, ['commander', 'opponents', 'battlefield', 'rules'].includes(card), card);
+  await press(vp.n === 'portrait' ? 12 : 14); const card = await focus(); // upright, the cards sit above START
+  check(`${vp.n}: ${vp.n === 'portrait' ? 'up' : 'left'} from START lands on a card`, ['commander', 'opponents', 'battlefield', 'rules'].includes(card), card);
   const before = await page.evaluate(c => document.querySelector(`[data-sheet=${c}] .cs`).textContent, card);
   await press(0);
   check(`${vp.n}: A opens the ${card} panel`, (await sheet()) === 'sh-' + card);
@@ -54,8 +54,22 @@ for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width:
   await page.click('[data-mode=sandbox]');
   check(`${vp.n}: sandbox Opponents card is the passive AI`, (await page.textContent('[data-sheet=opponents] .cs')).includes('Passive'));
   await page.click('[data-mode=online]');
-  const on = await page.evaluate(() => [...document.querySelectorAll('[data-sheet]')].filter(c => c.offsetParent).map(c => c.dataset.sheet).join(','));
-  check(`${vp.n}: online shows Commander only`, on === 'commander', on);
+  const on = await page.evaluate(() => [...document.querySelectorAll('#start .card')].filter(c => c.offsetParent).map(c => c.dataset.sheet || c.id).join(','));
+  check(`${vp.n}: online shows Commander and Friends`, on === 'commander,b-friends', on);
+  check(`${vp.n}: online START is Quick Match, with Create room and Join with code`, (await page.textContent('#b-go')).startsWith('QUICK MATCH') && await page.isVisible('#b-create') && await page.isVisible('#b-join'));
+  // Training tab: next mission, difficulty and the list, START opens the briefing
+  await page.click('[data-mode=training]');
+  const tc = await page.evaluate(() => [...document.querySelectorAll('#start .card')].filter(c => c.offsetParent).map(c => c.id).join(','));
+  check(`${vp.n}: Training tab shows its three cards`, tc === 't-next,t-diffc,t-all', tc);
+  await page.click('#b-go'); await page.waitForTimeout(200);
+  check(`${vp.n}: Training START opens the next briefing`, await page.isVisible('#brief') && (await page.textContent('#br-title')).length > 2);
+  await page.click('#br-back'); await page.waitForTimeout(200);
+  check(`${vp.n}: Back from the briefing returns to the Training tab`, await page.isVisible('#t-next'));
+  // Controls: its own panel, on the tab of the device in use
+  await page.click('#b-help'); await page.waitForTimeout(150);
+  const ct = await page.evaluate(() => document.querySelector('#sh-controls .tab.on')?.dataset.tab);
+  check(`${vp.n}: Controls opens as a panel on the Controller tab (a controller was used)`, (await sheet()) === 'sh-controls' && ct === 'pad', ct);
+  await page.click('#sh-controls [data-shclose]');
   await page.click('[data-mode=ai]');
   await page.screenshot({ path: `/tmp/setup-${vp.n}-home.png` });
   await page.click('#b-go'); await page.waitForTimeout(600);
