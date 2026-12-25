@@ -198,6 +198,10 @@ export class Game {
   mainDevice(): InputMode { return (Object.entries(this.deviceUse).sort((a, b) => b[1] - a[1])[0][0]) as InputMode; }
 
   win: WinKey = 'destroy';
+  // Training: the mission runner (missions.ts), the powers on its radial (tier locks off) and the highest tier allowed
+  mission: { tick(): void } | null = null;
+  missionPowers: PowerKind[] | null = null;
+  missionMaxTier = 3;
   get speed() { return this.setup.speed || 1; }
   get hz() { return TICK_HZ * this.speed; } // ticks per real second
 
@@ -237,7 +241,10 @@ export class Game {
 
   get pl() { return this.world.players[this.me]; }
   get online() { return !!this.session.online; }
-  issue(c: Command) { this.session.submit(this.me, c); }
+  issue(c: Command) {
+    if (c.t === 'tier' && this.pl.tier >= this.missionMaxTier) { this.toast(`Tier ${this.pl.tier + 1} is not open in this mission`); sfx('ui_error'); return; }
+    this.session.submit(this.me, c);
+  }
   nameOf(pid: number) { return this.world.players[pid]?.name || 'Player ' + (pid + 1); }
 
   // a player left an online match: their orders so far still count, then an AI plays their side
@@ -262,6 +269,7 @@ export class Game {
     const ev = s.step();
     s.pump(); // send the next frame straight away so nobody waits on us
     this.handleEvents(ev);
+    this.mission?.tick();
     if (this.world.tick % 3 === 0) this.checkHurt();
     for (const id of [...this.sel]) { const u = this.world.get(id); if (!u || u.broken || (u.type === 'unit' && u.owner !== this.me)) this.sel.delete(id); } // gone, in pieces, or taken over by a Cipher
     if (this.pendingOutpost && this.world.tick % 5 === 0) this.checkPendingOutpost();
@@ -816,10 +824,10 @@ export class Game {
   // ----- commander powers -----
   power(k: PowerKind) { return powerOf(this.pl.side, k); } // my side's version of it
   aimTurns() { if (this.targetMode?.super) return SUPERS[this.pl.side].aim === 'lane'; const k = this.targetMode?.power; return !!k && !!(this.power(k).line || this.power(k).turns); }
-  powerReady(k: PowerKind) { const d = this.power(k), pl = this.pl; return pl.alive && pl.tier >= d.tier && pl.cp >= d.cost && (pl.pready[k] || 0) <= this.world.tick; }
+  powerReady(k: PowerKind) { const d = this.power(k), pl = this.pl; return pl.alive && (pl.tier >= d.tier || !!this.missionPowers) && pl.cp >= d.cost && (pl.pready[k] || 0) <= this.world.tick; }
   powerReason(k: PowerKind) {
     const d = this.power(k), pl = this.pl;
-    if (pl.tier < d.tier) return `Needs Tier ${d.tier}: tech up at your Command base`;
+    if (pl.tier < d.tier && !this.missionPowers) return `Needs Tier ${d.tier}: tech up at your Command base`;
     const wait = (pl.pready[k] || 0) - this.world.tick;
     if (wait > 0) return `Cooling down: ${Math.ceil(wait / TICK_HZ)}s`;
     if (pl.cp < d.cost) return `Need ${Math.ceil(d.cost - pl.cp)} more ★ (destroy enemies, take masts)`;
@@ -898,7 +906,7 @@ export class Game {
     for (const k of this.pl.loadout) {
       const d = this.power(k);
       r.items.push({ label: d.name, sub: `${d.cost}★`, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
-        badge: () => this.pl.tier < d.tier ? `🔒 T${d.tier}` : '',
+        badge: () => this.pl.tier < d.tier && !this.missionPowers ? `🔒 T${d.tier}` : '',
         progress: () => { const w = (this.pl.pready[k] || 0) - this.world.tick; return w > 0 ? 1 - w / (d.cd * TICK_HZ) : -1; },
         run: () => {
           this.radial = null;
