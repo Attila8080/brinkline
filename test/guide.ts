@@ -23,5 +23,5 @@ for (const s of SIDE_KEYS) {
 const us = entries('us'), cn = entries('china');
 ok(us.some(e => e.key === 'bunker') && !us.some(e => e.key === 'trench') && cn.some(e => e.key === 'trench') && !cn.some(e => e.key === 'bunker'), 'bunkers for the US, trenches for China');
 ok(threats(us.find(e => e.key === 'warden')!).some(([u, m]) => u.key === 'carrier' && m === 3), 'the Carrier does triple damage to the Warden');
-ok(Object.keys(BLDS).every(k => TEXT[k]), 'every building has a sentence');
+ok(Object.keys(BLDS).every(k => k === 'bonewall' || TEXT[k]), 'every building has a sentence (a Bone wall is a power, not a building you put up)');
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

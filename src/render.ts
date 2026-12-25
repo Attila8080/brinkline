@@ -6,7 +6,7 @@
 import { Game, VIEW, BLD_H, ISO_K, proj, liftOf, tickView, HL, BIG_HULL, startInf } from './game';
 import { Grid, CELL, LEVEL, MapDef } from './map';
 import { Ent, Zone, World, Trap, Fuse } from './sim';
-import { UNITS, BLDS, RULES, PCOL, PDARK, POWERS, STRIKE, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, DERRICK, SIDE_POWER, RACE_SKILL, baseOf } from './data';
+import { UNITS, BLDS, RULES, PCOL, PDARK, PowerKind, powerOf, DIR8, FIELD, CAPTURE, CARRIER, LASER, GENERATOR, TRAP, BOMB, ANDROID, glowOf, DERRICK, SIDE_POWER, RACE_SKILL, baseOf } from './data';
 import { Assets } from './assets';
 import { bldModel, hasModel, skinOf, drawModelIso, drawModelTop, infPose, MODELS, drawFallenIso, drawFallenTop, modelShadow, drawProp, prepareLive, drawBroken, BREAK_STEPS } from './models';
 import { Vision } from './vision';
@@ -215,10 +215,10 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
   // rain, dust, tint and lightning: screen space, under strike warnings and bars so those stay readable
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawWeather(ctx, WM, w, h, dt); ground(ctx);
   // commander powers: flares, dust screens, repair rings and strike warnings sit over the haze (everyone sees warnings)
-  for (const z of g.world.zones) drawZone(ctx, z, g.world.tick, g.me);
+  for (const z of g.world.zones) drawZone(ctx, z, g);
   for (const f of g.world.fuses) if (V.visibleAt(f.x, f.y) || g.world.isAlly(g.me, f.owner)) { setZ(f.x, f.y); ground(ctx); drawFuse(ctx, f, g.world.tick); clearZ(ctx); }
   if (ov.aim && g.targetMode?.bunker) { const kind = UNITS[g.world.get(g.targetMode.bunker)?.kind || '']?.field || 'bunker'; drawBunkerAim(ctx, ov.aim.x, ov.aim.y, !g.world.bunkerBlock(g.me, ov.aim.x, ov.aim.y, g.bunkersPending(kind), kind), kind); }
-  if (ov.aim && g.targetMode?.power) drawAim(ctx, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
+  if (ov.aim && g.targetMode?.power) drawAim(ctx, g, g.targetMode.power, ov.aim.x, ov.aim.y, g.aimDir, g.world.canAim(g.me, g.targetMode.power, ov.aim.x, ov.aim.y));
 
   // bars and pips above everything
   for (const b of blds) {
@@ -244,6 +244,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       upright(ctx, b.x, b.y, H);
       if (b.lvl > 1) pill(ctx, b.x - b.radius - 10, b.y - (ISO ? b.radius * 0.5 : b.radius), 'L' + b.lvl, '#ffe066');
     }
+    if (b.dieT > 0 && b.kind !== 'bonewall') { upright(ctx, b.x, b.y, 0); pill(ctx, b.x, b.y + (ISO ? b.radius * 0.6 + 18 : b.radius + 20), `${Math.ceil(b.dieT / 20)}s`, '#ffe066'); } // a turret that will not stay
     if (b.breachBy >= 0 && g.seesEnt(b)) { // breached Command base: red ring runs down until the breach times out
       ground(ctx);
       const k = Math.max(0, (b.breachEnd - g.world.tick) / CAPTURE.hqWindow);
@@ -277,7 +278,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     rankBadge(ctx, u.vet, p.x - r + 2, p.y + (ISO ? r * 0.7 + 5 : r + 7));
     upright(ctx, p.x, p.y, unitH(u));
     const full = UNITS[u.kind].shield || 0, by = p.y - (ISO ? r * 0.7 + 8 : r + (air ? 14 : 10)), bw = Math.max(22, r * 2);
-    if (u.hp < u.maxHp || u.sh < full || g.sel.has(u.id)) { hpBar(ctx, p.x, by, bw, u, u.owner); if (full) shieldBar(ctx, p.x, by - 5, bw, u.sh / full, u.owner); }
+    if (u.hp < u.maxHp || u.sh < full || g.sel.has(u.id)) { hpBar(ctx, p.x, by, bw, u, u.owner); if (full) shieldBar(ctx, p.x, by - 5, bw, Math.min(1, u.sh / full), u.owner); }
     ground(ctx);
     const seats = UNITS[u.kind].seats || 0;
     if (seats && g.world.isAlly(g.me, u.owner)) { // seats: filled = someone aboard
@@ -289,7 +290,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
       }
       ground(ctx);
     }
-    if (UNITS[u.kind].disguised && u.revealT <= 0 && g.world.isAlly(g.me, u.owner)) { upright(ctx, p.x, p.y, unitH(u)); mask(ctx, p.x, p.y - r - (u.hp < u.maxHp || g.sel.has(u.id) ? 24 : 15)); ground(ctx); }
+    if ((UNITS[u.kind].disguised || u.maskT > 0) && u.revealT <= 0 && g.world.isAlly(g.me, u.owner)) { upright(ctx, p.x, p.y, unitH(u)); mask(ctx, p.x, p.y - r - (u.hp < u.maxHp || g.sel.has(u.id) ? 24 : 15)); ground(ctx); }
     if (u.stunT > 0) { // dazed: little stars circling over its head
       upright(ctx, p.x, p.y, unitH(u));
       ctx.fillStyle = '#ffe066';
@@ -304,6 +305,7 @@ function renderScene(ctx: CanvasRenderingContext2D, g: Game, alpha: number, ov: 
     if (UNITS[u.kind].relay && !u.broken && g.world.isAlly(g.me, u.owner)) { // the circle in which the broken come back sooner
       const R = g.world.relayR(u); ctx.strokeStyle = `rgba(255,90,72,${u.buffT > 0 ? 0.75 : 0.4})`; ctx.lineWidth = 2; ctx.setLineDash([10, 12]); ctx.lineDashOffset = -time * 12; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     }
+    powerMarks(ctx, u, p.x, p.y);
     if (u.slowT > 0) { // a Kite has hold of it
       ctx.strokeStyle = 'rgba(255,90,72,0.9)'; ctx.lineWidth = 3;
       for (let i = 0; i < 3; i++) { const a = time * 1.5 + i * 2.094; ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, a, a + 0.8); ctx.stroke(); }
@@ -559,6 +561,7 @@ function drawHulk(ctx: CanvasRenderingContext2D, kind: string, x: number, y: num
 }
 
 function drawBld(ctx: CanvasRenderingContext2D, b: Ent) {
+  if (b.kind === 'bonewall') { drawBoneWall(ctx, b); return; }
   const { key, ready } = modelOf(b); if (!ready) return; // its pictures are still on their way
   const v = visOf(b);
   const p = palFor(b.owner);
@@ -871,7 +874,8 @@ function drawFallenAllTop(ctx: CanvasRenderingContext2D) { for (const f of falle
 
 let RW: World | null = null, RME = 0; // the world being drawn and who is looking (camouflage, disguises, traps)
 // a camouflaged sniper of yours is drawn faded with a small leaf over it (enemies far off don't see it at all)
-function camoFaded(u: Ent) { return u.kind === 'sniper' && !!RW && RW.camoActive(u); }
+// (so are units under Fade, and Mirage's copies: the enemy sees those as solid as the real ones)
+function camoFaded(u: Ent) { return !!RW && (u.kind === 'sniper' && RW.camoActive(u) || ((u.fadeT > 0 || u.decoy) && RW.isAlly(RME, u.owner))); }
 function leaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(-0.6);
   ctx.fillStyle = '#5fcf6a'; ctx.strokeStyle = '#1d3a1f'; ctx.lineWidth = 1.2;
@@ -927,7 +931,7 @@ function drawFuse(ctx: CanvasRenderingContext2D, f: Fuse, tick: number) {
 function drawUnit(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
   if (RW?.underground(u)) { mound(ctx, u, x, y); ctx.globalAlpha = 0.3; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; return; }
   if (u.kind === 'carrier') { drawUnit0(ctx, u, x, y); drawHive(ctx, u, x, y); return; }
-  if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; leaf(ctx, x, y - u.radius - 10); return; }
+  if (camoFaded(u)) { ctx.globalAlpha = 0.45; drawUnit0(ctx, u, x, y); ctx.globalAlpha = 1; if (!u.decoy && !u.fadeT) leaf(ctx, x, y - u.radius - 10); return; }
   const warp = visOf(u).warp; // still forming in the light
   if (warp > 0) { const a = ctx.globalAlpha; ctx.globalAlpha = a * warpSolid(warp); drawUnit0(ctx, u, x, y); ctx.globalAlpha = a; return; }
   drawUnit0(ctx, u, x, y);
@@ -1630,6 +1634,7 @@ function unitShade(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number, 
 }
 
 function drawBldIso(ctx: CanvasRenderingContext2D, b: Ent) {
+  if (b.kind === 'bonewall') { drawBoneWall(ctx, b); return; }
   const H = bldH(b), r = b.radius, p = palFor(b.owner);
   const built = b.built, { key, ready } = modelOf(b); if (!ready) return;
   if (built && hasModel(key)) { // 3D model art, rendered at this camera angle
@@ -1883,67 +1888,111 @@ const visions = new WeakMap<Game, Vision>();
 export function visionOf(g: Game) { let v = visions.get(g); if (!v) { v = new Vision(g.world, g.me); visions.set(g, v); } return v; }
 
 // ---------- commander powers on the map ----------
-const AIR_LEN = STRIKE.airLen;
-function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number, len = AIR_LEN) {
+function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number, len: number) {
   const ang = Math.atan2(dy, dx), L = len / 2;
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   ctx.beginPath(); ctx.moveTo(-L, -r); ctx.lineTo(L, -r); ctx.arc(L, 0, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(-L, r); ctx.arc(-L, 0, r, Math.PI / 2, Math.PI * 1.5);
   ctx.restore();
 }
-function drawZone(ctx: CanvasRenderingContext2D, z: Zone, tick: number, me: number) {
-  ground(ctx);
-  const pend = tick < z.start;
-  const mine = z.owner === me;
-  const warned = ['airstrike', 'barrage', 'carpet', 'rockets', 'cruise', 'emp', 'stasis', 'takeover'].includes(z.kind);
-  if (z.kind === 'stasis' && !pend) { // a shimmering teal field while the enemy is frozen
-    const left = (z.end - tick) / 20, f = Math.min(1, left / 1.5);
-    ctx.fillStyle = `rgba(95,240,220,${0.12 * f})`; ctx.strokeStyle = `rgba(95,240,220,${0.8 * f})`; ctx.lineWidth = 3; ctx.setLineDash([4, 8]); ctx.lineDashOffset = time * 40;
-    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; return;
+// how a power looks while it lasts: a ring of its colour on the ground ('' = no ring; its mark is on the units instead)
+const POWER_COL: Partial<Record<PowerKind, string>> = {
+  rally: '255,200,80', repair: '125,255,176', surge: '125,220,255', blood: '255,70,90', aircover: '150,215,255', spy: '255,236,170', gunship: '255,110,70', storm: '225,185,125', blackout: '150,120,255', stasis: '95,240,220',
+};
+function dashRing(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, stroke: string, w: number, dash: number[], off: number) {
+  ctx.strokeStyle = stroke; ctx.lineWidth = w; ctx.setLineDash(dash); ctx.lineDashOffset = off;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+}
+// a thick, slowly churning dust cloud (same palette as the haze)
+function dustCloud(ctx: CanvasRenderingContext2D, x0: number, y0: number, R: number, col: string, a0: number, spin: number) {
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9 + time * spin * (i % 2 ? 1 : -1), rr = R * (i ? 0.55 : 0.2), x = x0 + Math.cos(a) * rr, y = y0 + Math.sin(a) * rr, r = R * (i ? 0.6 : 0.8);
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(${col},${a0.toFixed(3)})`); gr.addColorStop(1, `rgba(${col},0)`);
+    ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  if (warned) {
-    if (!pend && z.kind !== 'barrage' && z.kind !== 'rockets') return;
-    const k = pend ? 1 - (z.start - tick) / (POWERS[z.kind].delay * 20) : 1; // warning fills up
+}
+// an aircraft of a power going round over the circle, with its shadow (size: half its span)
+function circling(ctx: CanvasRenderingContext2D, z: Zone, size: number, spin: number, k0: number, owner: number) {
+  const a = time * spin + k0, R = z.r * 0.6, x = z.x + Math.cos(a) * R, y = z.y + Math.sin(a) * R, ang = a + Math.PI / 2 * Math.sign(spin), s = size;
+  const shape = () => { ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(s * 0.2, s * 0.16); ctx.lineTo(-s * 0.25, s); ctx.lineTo(-s * 0.45, s); ctx.lineTo(-s * 0.2, s * 0.14); ctx.lineTo(-s * 0.85, s * 0.1); ctx.lineTo(-s, s * 0.4); ctx.lineTo(-s, -s * 0.4); ctx.lineTo(-s * 0.85, -s * 0.1); ctx.lineTo(-s * 0.2, -s * 0.14); ctx.lineTo(-s * 0.45, -s); ctx.lineTo(-s * 0.25, -s); ctx.lineTo(s * 0.2, -s * 0.16); ctx.closePath(); };
+  ground(ctx); ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = 'rgba(0,0,0,0.28)'; shape(); ctx.fill(); ctx.restore();
+  ground(ctx, 90); ctx.save(); ctx.translate(x, y); ctx.rotate(ang); const p = palFor(owner);
+  ctx.fillStyle = p.hull; ctx.strokeStyle = p.line; ctx.lineWidth = 1.5; shape(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = p.team; for (const q of [-1, 1]) ctx.fillRect(-s * 0.4, q * s * 0.72 - s * 0.1, s * 0.2, s * 0.2);
+  ctx.restore(); ground(ctx);
+}
+function drawZone(ctx: CanvasRenderingContext2D, z: Zone, g: Game) {
+  ground(ctx);
+  const tick = g.world.tick, d = powerOf(g.world.players[z.owner].side, z.kind), pend = tick < z.start, mine = z.owner === g.me, friend = g.world.isAlly(z.owner, g.me);
+  const lasts = pend || !!d.shells || z.kind === 'gunship';
+  if (d.hostile && lasts) { // everyone sees the warning
+    const k = pend ? 1 - (z.start - tick) / (d.delay * 20) : 1; // it fills up
     const pulse = 0.5 + 0.5 * Math.sin(time * 8);
     ctx.setLineDash([12, 9]); ctx.lineDashOffset = -time * 30; ctx.lineWidth = 3;
     ctx.strokeStyle = mine ? 'rgba(255,224,102,0.9)' : `rgba(255,90,60,${0.6 + pulse * 0.4})`;
     ctx.fillStyle = mine ? 'rgba(255,224,102,0.10)' : `rgba(255,80,50,${0.10 + k * 0.12})`;
-    if (z.kind === 'airstrike' || z.kind === 'carpet') strip(ctx, z.x, z.y, z.dx, z.dy, z.r, z.kind === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
+    if (d.line) strip(ctx, z.x, z.y, z.dx, z.dy, z.r, d.line.len); else { ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); }
     ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    if (z.kind === 'wrecks') for (const w of g.world.wrecks) if (Math.hypot(w.x - z.x, w.y - z.y) <= z.r) dashRing(ctx, w.x, w.y, d.shellR!, `rgba(255,90,60,${0.5 + pulse * 0.5})`, 3, [6, 6], 0);
     if (pend) { // countdown sweep
       ctx.strokeStyle = mine ? '#ffe066' : '#ff6a4a'; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.arc(z.x, z.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
-    }
+    } else if (z.kind === 'gunship') circling(ctx, z, 46, 1.1, 0, z.owner);
     return;
   }
-  if ((z.kind === 'drop' || z.kind === 'paradrop' || z.kind === 'wave' || z.kind === 'warp' || z.kind === 'assemble') && pend) {
-    const k = 1 - (z.start - tick) / (POWERS[z.kind].delay * 20);
-    ctx.strokeStyle = 'rgba(255,224,102,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
-    ctx.beginPath(); ctx.arc(z.x, z.y, 40 - k * 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  if (pend) { // help on its way (theirs too: a chance to be there first)
+    const k = 1 - (z.start - tick) / (d.delay * 20);
+    if (friend || g.seesPoint(z.x, z.y)) dashRing(ctx, z.x, z.y, z.kind === 'airlift' || z.kind === 'aircover' ? z.r : 40 - k * 20, mine ? 'rgba(255,224,102,0.85)' : friend ? 'rgba(160,220,255,0.85)' : 'rgba(255,110,80,0.85)', 3, [6, 6], 0);
     return;
   }
-  const left = (z.end - tick) / 20, fade = Math.min(1, left / 1.5, (tick - z.start) / 10 + 0.2);
-  if (z.kind === 'flare') {
+  const left = (z.end - tick) / 20, fade = Math.max(0, Math.min(1, left / 1.5, (tick - z.start) / 10 + 0.2));
+  if (z.kind === 'flare' || z.kind === 'spy') {
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16 * fade;
     ctx.drawImage(tinted('#ffd9a0'), z.x - z.r, z.y - z.r, z.r * 2, z.r * 2);
-    ctx.globalAlpha = (0.7 + 0.3 * Math.sin(time * 20)) * fade; ctx.drawImage(tinted('#fff2c0'), z.x - 24, z.y - 24, 48, 48);
+    if (z.kind === 'flare') { ctx.globalAlpha = (0.7 + 0.3 * Math.sin(time * 20)) * fade; ctx.drawImage(tinted('#fff2c0'), z.x - 24, z.y - 24, 48, 48); }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-  } else if (z.kind === 'repair') {
-    ctx.strokeStyle = `rgba(125,255,176,${0.75 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([10, 10]); ctx.lineDashOffset = time * 20;
-    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
-    const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(125,255,176,${(1 - p) * 0.5 * fade})`; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke();
-  } else if (z.kind === 'rally') {
-    ctx.strokeStyle = `rgba(255,200,80,${0.8 * fade})`; ctx.lineWidth = 3; ctx.setLineDash([14, 8]); ctx.lineDashOffset = -time * 30;
-    ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
-  } else if (z.kind === 'screen' || z.kind === 'ambush') {
-    // a thick, slowly churning dust cloud (same palette as the haze)
-    for (let i = 0; i < 7; i++) {
-      const a = i * 0.9 + time * 0.15 * (i % 2 ? 1 : -1), rr = z.r * (i ? 0.55 : 0.2);
-      const x = z.x + Math.cos(a) * rr, y = z.y + Math.sin(a) * rr, r = z.r * (i ? 0.6 : 0.8);
-      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, `rgba(205,180,140,${0.55 * fade})`); gr.addColorStop(1, 'rgba(205,180,140,0)');
-      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
+    if (z.kind === 'spy') circling(ctx, z, 17, 0.7, z.id, z.owner);
+    return;
   }
+  if (z.kind === 'screen' || z.kind === 'ambush') { dustCloud(ctx, z.x, z.y, z.r, '205,180,140', 0.55 * fade, 0.15); return; }
+  if (z.kind === 'storm') dustCloud(ctx, z.x, z.y, z.r, '190,140,80', 0.34 * fade, 0.9);
+  if (z.kind === 'dome') { // half a ball of glass; it thins out as it soaks up damage
+    const rgb = glowOf(z.owner).rgb, k = 0.35 + 0.65 * (1 - z.n / SIDE_POWER.dome), a = (0.13 + 0.05 * Math.sin(time * 2)) * k * fade;
+    ctx.strokeStyle = `rgba(${rgb},${(0.6 * k * fade).toFixed(3)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.stroke();
+    upright(ctx, z.x, z.y, 0);
+    const half = () => { ctx.beginPath(); if (VIEW.iso) { ctx.arc(z.x, z.y, z.r, Math.PI, 0); ctx.ellipse(z.x, z.y, z.r, z.r * 0.5, 0, 0, Math.PI); } else ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.closePath(); };
+    const gr = ctx.createRadialGradient(z.x, z.y, z.r * 0.3, z.x, z.y, z.r); gr.addColorStop(0, `rgba(${rgb},0.02)`); gr.addColorStop(1, `rgba(${rgb},${(a * 1.9).toFixed(3)})`);
+    ctx.fillStyle = gr; half(); ctx.fill(); ctx.strokeStyle = `rgba(${rgb},${Math.min(1, a * 3).toFixed(3)})`; ctx.lineWidth = 1.5; half(); ctx.stroke();
+    pill(ctx, z.x, z.y - (VIEW.iso ? z.r : z.r + 10), String(Math.ceil(SIDE_POWER.dome - z.n)), '#bee1ff'); ground(ctx);
+    return;
+  }
+  const col = POWER_COL[z.kind]; if (!col) return;
+  if (z.kind === 'stasis') { ctx.fillStyle = `rgba(${col},${0.12 * fade})`; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2); ctx.fill(); }
+  dashRing(ctx, z.x, z.y, z.r, `rgba(${col},${0.8 * fade})`, 3, [14, 8], -time * 30);
+  if (z.kind === 'repair') { const p = (time * 0.8) % 1; ctx.strokeStyle = `rgba(${col},${(1 - p) * 0.5 * fade})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(z.x, z.y, z.r * p, 0, Math.PI * 2); ctx.stroke(); }
+  if (z.kind === 'aircover') for (const k of [0, Math.PI]) circling(ctx, z, 24, 1.8, k, z.owner);
+}
+// what commander powers are doing to a unit: up to three coloured arcs round its feet, turning
+const MARKS: [keyof Ent, string][] = [['rallyT', '#ffc850'], ['bloodT', '#ff465a'], ['clockT', '#ff8a3c'], ['mirrorT', '#e8f4ff'], ['overT', '#7fd4ff'], ['dashT', '#5ff0dc'], ['howlT', '#b07cff'], ['quakeT', '#c79a5a'], ['dimT', '#d9a86a']];
+function powerMarks(ctx: CanvasRenderingContext2D, u: Ent, x: number, y: number) {
+  let n = 0;
+  for (const [k, col] of MARKS) if ((u[k] as number) > 0 && n < 3) {
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.globalAlpha = Math.min(1, (u[k] as number) / 12);
+    for (let i = 0; i < 3; i++) { const a = time * (n % 2 ? -2 : 2) + i * 2.094; ctx.beginPath(); ctx.arc(x, y, u.radius + 6 + n * 5, a, a + 1.1); ctx.stroke(); }
+    ctx.globalAlpha = 1; n++;
+  }
+}
+// a piece of the Elders' Bone wall: ribs and spikes that push up out of the ground, and sink again at the end
+function drawBoneWall(ctx: CanvasRenderingContext2D, b: Ent) {
+  const age = SIDE_POWER.wall.life - b.dieT, up = Math.max(0.05, Math.min(1, age / 10, b.dieT / 16)), r = b.radius;
+  ground(ctx); ctx.fillStyle = 'rgba(40,28,20,0.45)'; ctx.beginPath(); ctx.arc(b.x, b.y, r * 1.05, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 7; i++) {
+    const h = hash01(b.id * 7 + i), a = i * 2.4, x = b.x + Math.cos(a) * r * 0.62 * (i ? 1 : 0), y = b.y + Math.sin(a) * r * 0.62 * (i ? 1 : 0), tall = (VIEW.iso ? 26 + h * 22 : 9 + h * 6) * up, lean = (h - 0.5) * 16, w = 6 + h * 3;
+    upright(ctx, x, y, 0);
+    ctx.fillStyle = i % 2 ? '#e6dcc4' : '#cfc2a4'; ctx.strokeStyle = '#6d5f49'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w * 0.7 + lean * 0.3, y - tall * 0.6, x + lean, y - tall); ctx.quadraticCurveTo(x + w * 0.9 + lean * 0.3, y - tall * 0.5, x + w, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ground(ctx);
 }
 // where an APC would put a bunker: its footprint, yellow if it can go there, red if not
 function drawBunkerAim(ctx: CanvasRenderingContext2D, x: number, y: number, ok: boolean, kind: string) {
@@ -1955,13 +2004,13 @@ function drawBunkerAim(ctx: CanvasRenderingContext2D, x: number, y: number, ok: 
   if (!ok) { ctx.strokeStyle = '#ff6a5a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 8, y - 8); ctx.lineTo(x + 8, y + 8); ctx.moveTo(x + 8, y - 8); ctx.lineTo(x - 8, y + 8); ctx.stroke(); }
 }
 // aiming preview at the cursor (green-ish = can call in here, grey = you have not seen this ground)
-function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: number, y: number, dir: number, ok: boolean) {
+function drawAim(ctx: CanvasRenderingContext2D, g: Game, k: PowerKind, x: number, y: number, dir: number, ok: boolean) {
   ground(ctx);
-  const d = POWERS[k];
+  const d = powerOf(g.pl.side, k);
   ctx.setLineDash([10, 7]); ctx.lineDashOffset = -time * 25; ctx.lineWidth = 2.5;
   ctx.strokeStyle = ok ? '#ffe066' : 'rgba(255,255,255,0.6)'; ctx.fillStyle = ok ? 'rgba(255,224,102,0.12)' : 'rgba(255,255,255,0.08)';
-  if (k === 'airstrike' || k === 'carpet') {
-    const v = DIR8[dir], LEN = k === 'carpet' ? SIDE_POWER.carpetLen : AIR_LEN, nb = k === 'carpet' ? SIDE_POWER.carpetBombs : STRIKE.airBombs;
+  if (d.line) {
+    const v = DIR8[dir], LEN = d.line.len, nb = d.line.bombs;
     strip(ctx, x, y, v[0], v[1], d.r, LEN); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
     for (let i = 0; i < nb; i++) { const t = i / (nb - 1) - 0.5; ctx.beginPath(); ctx.arc(x + v[0] * LEN * t, y + v[1] * LEN * t, 7, 0, Math.PI * 2); ctx.stroke(); }
     // arrow: the direction the jets fly
@@ -1970,6 +2019,13 @@ function drawAim(ctx: CanvasRenderingContext2D, k: keyof typeof POWERS, x: numbe
     ctx.moveTo(ex - v[0] * 14 - v[1] * 10, ey - v[1] * 14 + v[0] * 10); ctx.lineTo(ex, ey); ctx.lineTo(ex - v[0] * 14 + v[1] * 10, ey - v[1] * 14 - v[0] * 10); ctx.stroke();
   } else {
     ctx.beginPath(); ctx.arc(x, y, d.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    if (d.turns) { // the row it puts down, across the way the player points it
+      const v = DIR8[dir], W = SIDE_POWER.wall, n = k === 'wall' ? W.n : 2, gap = k === 'wall' ? W.gap : SIDE_POWER.trenchGap * 2;
+      ctx.lineWidth = 3; for (let i = 0; i < n; i++) { const q = (i - (n - 1) / 2) * gap; ctx.beginPath(); ctx.arc(x - v[1] * q, y + v[0] * q, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    }
+    if (k === 'scrap' || k === 'wrecks') for (const w of g.world.wrecks) if (g.seesPoint(w.x, w.y)) { // every wreck it could use
+      const on = Math.hypot(w.x - x, w.y - y) <= d.r; ctx.strokeStyle = on ? '#ffe066' : 'rgba(255,255,255,0.5)'; ctx.lineWidth = on ? 4 : 2; ctx.beginPath(); ctx.arc(w.x, w.y, 24, 0, Math.PI * 2); ctx.stroke();
+    }
   }
   ctx.lineDashOffset = 0;
 }
