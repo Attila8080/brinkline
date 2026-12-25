@@ -16,7 +16,8 @@ for (const [name, w, h, touch] of [['phone', 390, 844, 1], ['phone-side', 844, 3
   if (name === 'tv') { // the controller walks the menu as players see it, not the inline test layout
     await p.evaluate(() => document.body.classList.remove('sheets-inline'));
     const press = async i => { await p.evaluate(i => { window.__b[i] = 1; }, i); await p.waitForTimeout(80); await p.evaluate(i => { window.__b[i] = 0; }, i); await p.waitForTimeout(80); };
-    let found = false; for (let i = 0; i < 25 && !found; i++) { await press(13); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); if (!found && await p.evaluate(() => ['b-settings', 'b-go'].includes(document.activeElement?.id))) { await press(15); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); } }
+    let found = false; for (let i = 0; i < 25 && !found; i++) { await press(13); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); // the three boxes under START sit in one row (Settings, Controls and rules, About): step right along it
+      for (let r = 0; r < 2 && !found && await p.evaluate(() => !!document.activeElement?.closest('.startmore')); r++) { await press(15); found = await p.evaluate(() => document.activeElement?.id === 'b-guide'); } }
     ok(found, 'controller: D-pad reaches the About button'); await press(0);
     let s = await st(p); ok(s.open && s.side === 'US' && s.n === 20, 'controller: A opens the guide');
     if (out) { await p.waitForTimeout(400); await p.screenshot({ path: `${out}/tv.png` }); }
