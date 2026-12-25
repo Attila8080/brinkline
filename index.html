@@ -232,7 +232,7 @@ body.portrait #info{bottom:calc(150px + var(--sab));max-width:92vw}
 .shp .row{display:grid;grid-template-columns:130px minmax(0,1fr);align-items:center;gap:8px;margin:7px 0}
 .tabs{display:flex;gap:6px;margin:2px 0 6px}.tabs .mb{flex:1;min-height:42px;color:var(--dim)}.tabs .mb.on{color:var(--ink);border-color:var(--ok);background:#24361f}
 .tabp{display:none}.tabp.on{display:block}
-@media(max-width:700px){.menu3{grid-template-columns:minmax(0,1fr)}.shp .row{grid-template-columns:104px minmax(0,1fr)}}
+@media(max-width:700px){.menu3{grid-template-columns:minmax(0,1fr)}.shp .row{grid-template-columns:104px minmax(0,1fr)}.shp .dd ul{margin-left:-112px}}
 @media(max-height:460px){.menu3{gap:8px 12px}.menu3 .logo h1{font-size:26px}.seg .mb{min-height:36px}.mb.card{min-height:70px;padding:6px 28px 6px 10px}.go-col .bigstart{min-height:76px;font-size:22px}.shp .row{margin:5px 0}}
 @media(min-width:1500px) and (min-height:800px){.menu3,.shp{zoom:1.35}}
 body.sheets-inline .sh{display:block;position:static;background:none;padding:0;grid-column:1/-1}body.sheets-inline .tabp{display:block}
@@ -258,8 +258,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .dd .ddb{width:100%;min-height:42px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px 0 12px;font-size:15px}
 .dd .ddb i{font-style:normal;color:var(--dim);font-weight:500;font-size:12px}
 .dd .ddb i::before{content:"◂ ▸"}
-.dd ul{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;position:absolute;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px;list-style:none;background:#141a11;border:1.5px solid var(--ok);border-radius:8px;z-index:20;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5);max-height:min(320px,60vh);overflow:auto}
+.dd ul{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;position:static;margin:4px 0 0;padding:4px;list-style:none;background:#141a11;border:1.5px solid var(--ok);border-radius:8px;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+/* the open list sits in the page flow (not floating), so the panel around it grows and scrolls and no option is ever cut off on a phone */
 .dd.open ul{display:block}
+.row:has(.dd.open){align-items:start}.row:has(.dd.open)>label{padding-top:11px}
 .dd li{padding:9px 10px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;gap:8px}
 .dd li small{color:var(--dim);font-size:11px}
 .dd li[aria-selected=true]{color:var(--amber)}
