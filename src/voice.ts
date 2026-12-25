@@ -73,13 +73,24 @@ function playFile(f: string): number {
 
 // ----- subtitles -----
 let subEl: HTMLElement | null = null, subTimer = 0;
-function subtitle(text: string, secs: number) {
-  if (!AudioSettings.subs || typeof document === 'undefined') return;
+function subtitle(text: string, secs: number, always = false) {
+  if ((!AudioSettings.subs && !always) || typeof document === 'undefined') return;
   subEl = subEl || document.getElementById('voice-sub');
   if (!subEl) return;
   subEl.textContent = text; subEl.classList.add('on');
   clearTimeout(subTimer);
   subTimer = window.setTimeout(() => subEl!.classList.remove('on'), Math.max(1.2, secs + 0.6) * 1000);
+}
+
+/** a story line (Training radio, briefings): plays even if unit voices are busy, waits for the file once if needed */
+export function sayLine(f: string, text: string, tries = 0) {
+  const ac = sharedAudio();
+  if (ac && HAVE.has(f) && !buffers.has(f) && tries < 20) { load(ac, f); setTimeout(() => sayLine(f, text, tries + 1), 250); return; }
+  current?.stop();
+  const d = soundReady() && HAVE.has(f) && vol() > 0 ? playFile(f) : 0;
+  const t = now(); lastStart = t; playingUntil = t + (d || 2); quietUntil = Math.max(quietUntil, t + (d || 0));
+  if (d > 0) duckMusic(d + 0.4);
+  subtitle(text, d || 3, true); // story lines always show their words
 }
 
 /** pick a line for this unit + event (random, never the same one twice running) and play it */
