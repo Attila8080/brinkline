@@ -4,6 +4,7 @@
 // Nothing here is reachable for anyone else: non-members only ever see which profiles are taken.
 
 import type { Sql } from './friends';
+import { FOUR_TAGS } from '../src/tagcode';
 
 export interface Slot { id: string; name: string }
 export const SLOTS: Slot[] = [
@@ -52,12 +53,12 @@ export function rate(sql: Sql, now: number, players: string[], winners: string[]
 }
 
 // What one account sees of 4-way. Members get the board, recent matches and (admin) claims to approve.
-export function view(sql: Sql, pid: string, isAdmin: boolean, canAdmin: boolean, nameOf: (pid: string) => { name: string; code: string } | null) {
+export function view(sql: Sql, pid: string, isAdmin: boolean, canAdmin: boolean, nameOf: (pid: string) => { name: string; code: string } | null, tagOf: (pid: string) => string) {
   const mine = slotOf(sql, pid);
   const rows = sql('SELECT slot, pid, rating, w, l FROM fw') as { slot: string; pid: string | null; rating: number; w: number; l: number }[];
   const slots = SLOTS.map(s => {
     const r = rows.find(x => x.slot === s.id)!;
-    const base = { id: s.id, name: s.name, taken: !!r.pid, me: r.pid === pid, asked: !!sql('SELECT 1 FROM fwreq WHERE slot = ? AND pid = ?', s.id, pid).length };
+    const base = { id: s.id, name: s.name, tag: (r.pid && tagOf(r.pid)) || FOUR_TAGS[s.id], taken: !!r.pid, me: r.pid === pid, asked: !!sql('SELECT 1 FROM fwreq WHERE slot = ? AND pid = ?', s.id, pid).length };
     return mine ? { ...base, rating: Math.round(r.rating), w: r.w, l: r.l } : base;
   });
   const out: any = { k: 'fw', member: mine, admin: isAdmin, canAdmin, slots };

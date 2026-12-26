@@ -14,6 +14,10 @@ export const PROTOCOL = 15;          // clients older than this are asked to rel
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
+// Quick messages (ready-made lines): the only ones that exist, and how often one person may send them
+export const SAY_KEYS = ['attack', 'help', 'defend', 'omw', 'wait', 'yes', 'no', 'luck', 'gg', 'nice', 'thanks', 'sorry', 'truce', 'leader', 'minute']; // keep in sync with src/say.ts
+export const SAY_BURST = 4, SAY_EVERY_MS = 3000;
+import { cleanTag } from '../src/tagcode';
 import { quickStartCfg, QUICK_TIMES } from './quick';
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -69,7 +73,7 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
   } };
 }
 
-interface PeerConn { id: number; name: string; fc: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
+interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -84,6 +88,7 @@ export class Room {
   // match result for 4-way rankings: who played (peer -> friend code, '' for guests) and each player's report
   starters = new Map<number, string>();
   results = new Map<number, string>();
+  teams = new Map<number, number>(); // peer -> team, for team messages
   reported = false;
   onResult: (r: { players: string[]; winners: string[] }) => void = () => {};
   // Quick Match room: the relay runs the lobby (seats, countdown, AI fill, start); nobody can change settings or kick.
@@ -106,17 +111,18 @@ export class Room {
 
   // returns the new peer id, or -1 if refused
   // fc: the player's friend code, only when the friends hub vouched for it (a one-use ticket)
-  join(sock: Sock, rawName: string | null, creating: boolean, fc = ''): number {
+  // tag: their insignia, from the hub as well; for show only, it is no part of the match
+  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = ''): number {
     if (this.closed) { Room.refuse(sock, 'That room has closed'); return -1; }
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
-    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, quick: this.quick || undefined, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined })) });
-    this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined }, p.id);
+    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, quick: this.quick || undefined, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined, tag: q.tag || undefined })) });
+    this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined, tag: p.tag || undefined }, p.id);
     if (this.quick) this.quickUpdate(true);
     return p.id;
   }
@@ -148,10 +154,23 @@ export class Room {
       return;
     }
     if (d.k === 'res') { this.result(id, d.w); return; }
+    if (d.k === 'say') { this.say(p, d, now); return; }
     if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
     p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
     if (Array.isArray(d.h) && Number.isInteger(d.h[0]) && typeof d.h[1] === 'number') this.vote(id, d.h[0], d.h[1]);
+  }
+
+  // A quick message in a match: a known line only, rebuilt here so nothing else can ride along.
+  // Team lines (with the place they mark) go to the sender's own team only. Too many are dropped quietly.
+  private say(p: PeerConn, d: any, now: number) {
+    if (!SAY_KEYS.includes(d.m) || !this.teams.has(p.id)) return;
+    p.says = Math.min(SAY_BURST, p.says + (now - p.saidAt) / SAY_EVERY_MS); p.saidAt = now;
+    if (p.says < 1) return;
+    p.says--;
+    const all = d.all === true, m: any = { k: 'say', m: d.m, all };
+    if (!all && Number.isFinite(d.x) && Number.isFinite(d.y)) { m.x = Math.round(d.x); m.y = Math.round(d.y); }
+    for (const q of this.peers.values()) if (q.id !== p.id && (all || this.teams.get(q.id) === this.teams.get(p.id))) this.sendTo(q, { k: 'm', f: p.id, d: m });
   }
 
   // The host's start: checked, seeded and sent to everyone (the host too), and the room locks.
@@ -163,6 +182,7 @@ export class Room {
     for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
     this.locked = true;
     for (const q of this.peers.values()) if (seated.has(q.id)) this.starters.set(q.id, q.fc);
+    for (const q of r.cfg.players) if (q.peer !== undefined) this.teams.set(q.peer, q.team);
     const now = Date.now();
     for (const q of this.peers.values()) q.heard = now;
     this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg } });
@@ -242,7 +262,7 @@ export class Room {
     if (n < 2) this.quickDue = 0;
     else if (n >= MAX_PEERS) this.quickDue = Math.min(this.quickDue || Infinity, now + QUICK_TIMES.full);
     else if (joined) this.quickDue = Math.max(this.quickDue, this.created + QUICK_TIMES.wait, now + QUICK_TIMES.minLeft);
-    this.broadcast({ k: 'q', names: [...this.peers.values()].map(q => q.name), max: MAX_PEERS, left: this.quickDue ? Math.max(0, this.quickDue - now) : -1 });
+    this.broadcast({ k: 'q', names: [...this.peers.values()].map(q => q.name), tags: [...this.peers.values()].map(q => q.tag), max: MAX_PEERS, left: this.quickDue ? Math.max(0, this.quickDue - now) : -1 });
     this.seats(this.closed || this.locked || !n ? 0 : MAX_PEERS - n, now);
   }
   quickStart() {

@@ -4,6 +4,7 @@
 
 import { SPEEDS, SpeedKey, WinKey, winOf, TeamsKey, TEAM_PRESETS, WeatherSetting, weatherOf, Side, sideOf } from './data';
 import { AiLevel } from './ai';
+import { cleanTag } from './tagcode';
 import { pickMap, mapsFor, isRandom, setOfChoice } from './map';
 
 // Easy to read and to pick on a controller: no 0/O, 1/I/L, 5/S, 2/Z, 8/B lookalikes.
@@ -16,7 +17,7 @@ export const PROTOCOL = 15; // keep in sync with server/room.ts: the relay start
 export function cleanCode(s: string) { return s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('').slice(0, CODE_LEN); }
 export function cleanName(s: string) { return s.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, NAME_MAX); }
 
-export interface Peer { id: number; name: string; fc?: string } // fc: friend code, vouched for by the friends hub
+export interface Peer { id: number; name: string; fc?: string; tag?: string } // fc: friend code, tag: insignia, both vouched for by the friends hub
 export type SlotState =
   | { s: 'open' } | { s: 'closed' }
   | { s: 'human'; peer: number; name: string }
@@ -92,8 +93,8 @@ export function resolveMap(cfg: MatchCfg): MatchCfg {
 
 export type NetEvent =
   | { k: 'welcome'; code: string; you: number; host: number; peers: Peer[]; quick?: boolean }
-  | { k: 'q'; names: string[]; max: number; left: number } // Quick Match lobby: who is in, and ms until the start (-1 = waiting for one more)
-  | { k: 'peer'; id: number; name: string; fc?: string }
+  | { k: 'q'; names: string[]; tags: string[]; max: number; left: number } // Quick Match lobby: who is in, and ms until the start (-1 = waiting for one more)
+  | { k: 'peer'; id: number; name: string; fc?: string; tag?: string }
   | { k: 'gone'; id: number }
   | { k: 'error'; msg: string }
   | { k: 'nostart'; msg: string }
@@ -105,6 +106,7 @@ export class RelayClient {
   code = ''; you = -1; host = -1; quick = false;
   peers = new Map<number, string>();
   peerFc = new Map<number, string>(); // verified friend codes of the people in the room
+  peerTag = new Map<number, string>(); // their insignia (a tag code); not set = none, show the plain one
   onEvent: (e: NetEvent) => void = () => {};
   closedByMe = false;
 
@@ -126,13 +128,13 @@ export class RelayClient {
       switch (m.k) {
         case 'welcome':
           this.code = m.code; this.you = m.you; this.host = m.host; this.quick = !!m.quick;
-          for (const p of m.peers) { this.peers.set(p.id, p.name); if (typeof p.fc === 'string') this.peerFc.set(p.id, p.fc); }
+          for (const p of m.peers) { this.peers.set(p.id, p.name); if (typeof p.fc === 'string') this.peerFc.set(p.id, p.fc); if (cleanTag(p.tag)) this.peerTag.set(p.id, p.tag); }
           this.onEvent(m); break;
-        case 'peer': this.peers.set(m.id, m.name); if (typeof m.fc === 'string') this.peerFc.set(m.id, m.fc); this.onEvent(m); break;
-        case 'gone': this.peers.delete(m.id); this.peerFc.delete(m.id); this.onEvent(m); break;
+        case 'peer': this.peers.set(m.id, m.name); if (typeof m.fc === 'string') this.peerFc.set(m.id, m.fc); if (cleanTag(m.tag)) this.peerTag.set(m.id, m.tag); this.onEvent(m); break;
+        case 'gone': this.peers.delete(m.id); this.peerFc.delete(m.id); this.peerTag.delete(m.id); this.onEvent(m); break;
         case 'error': this.onEvent(m); break;
         case 'q':
-          if (Array.isArray(m.names)) this.onEvent({ k: 'q', names: m.names.slice(0, 4).map((n: unknown) => String(n).slice(0, 16)), max: Number(m.max) || 4, left: typeof m.left === 'number' ? m.left : -1 });
+          if (Array.isArray(m.names)) this.onEvent({ k: 'q', names: m.names.slice(0, 4).map((n: unknown) => String(n).slice(0, 16)), tags: m.names.slice(0, 4).map((_: unknown, i: number) => cleanTag(m.tags?.[i])), max: Number(m.max) || 4, left: typeof m.left === 'number' ? m.left : -1 });
           break;
         case 'nostart': this.onEvent({ k: 'nostart', msg: String(m.msg || '').slice(0, 100) }); break;
         case 'm': this.onEvent({ k: 'msg', from: m.f, d: m.d }); break;

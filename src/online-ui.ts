@@ -8,7 +8,8 @@ import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPe
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { FriendsUi } from './friends-ui';
-import { FC_LEN, KEY_LEN, fmtFc } from './friends';
+import { FC_LEN, KEY_LEN, RECOVER_LEN, fmtFc } from './friends';
+import { who } from './tags';
 
 export interface UiHost {
   show(id: string | null): void;
@@ -28,6 +29,7 @@ export class OnlineUi {
   client: RelayClient | null = null;
   lobby: Lobby | null = null;
   match: OnlineMatch | null = null;
+  onName: () => void = () => {}; // the name changed (it is on the player's tag)
   code = '';
   armedKick = -1; armedAt = 0;
   welcomed = false;
@@ -35,7 +37,7 @@ export class OnlineUi {
   pick: 'room' | 'friend' | 'restore' | 'link' = 'room'; // what the letter picker is for
   pickBack = '#start';
 
-  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' || this.pick === 'link' ? FC_LEN : KEY_LEN; }
+  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' ? FC_LEN : this.pick === 'link' ? RECOVER_LEN : KEY_LEN; } // a sign-in code has 6 letters, a recovery code 8
 
   constructor(public host: UiHost) {
     const url = relayUrl(location.search);
@@ -96,7 +98,7 @@ export class OnlineUi {
 
   get isHost() { return !!this.client && this.client.isHost; }
   savedName() { try { return localStorage.getItem(NAME_KEY) || 'Commander ' + (10 + Math.floor(Math.random() * 90)); } catch { return 'Commander'; } }
-  saveName(n: string) { const c = cleanName(n) || 'Commander'; $<HTMLInputElement>('#on-name').value = c; try { localStorage.setItem(NAME_KEY, c); } catch { /* private mode */ } return c; }
+  saveName(n: string) { const c = cleanName(n) || 'Commander'; $<HTMLInputElement>('#on-name').value = c; try { localStorage.setItem(NAME_KEY, c); } catch { /* private mode */ } this.onName(); return c; }
 
   open() { this.host.show('#online'); }
 
@@ -107,7 +109,7 @@ export class OnlineUi {
     this.pickBack = kind === 'restore' || kind === 'link' ? '#me' : kind === 'room' ? '#start' : '#online';
     this.code = cleanCode(code).slice(0, this.pickLen);
     $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : kind === 'link' ? 'Sign in with a code' : 'Use a backup code';
-    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
+    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows. If you were sent a recovery code, type its 8 letters.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
     $('#b-join-go').textContent = kind === 'room' ? 'Join' : kind === 'friend' ? 'Send request' : kind === 'link' ? 'Sign in' : 'Restore';
     const boxes = $('#code-boxes'); boxes.innerHTML = ''; boxes.classList.toggle('long', this.pickLen > 6);
     for (let i = 0; i < this.pickLen; i++) boxes.appendChild(document.createElement('i'));
@@ -120,7 +122,7 @@ export class OnlineUi {
     boxes.forEach((b, i) => { b.textContent = this.code[i] || ''; b.classList.toggle('cur', i === this.code.length); });
   }
   joinCode() {
-    if (this.code.length !== this.pickLen) { $('#join-err').textContent = `The code has ${this.pickLen} letters`; return; }
+    if (this.code.length !== this.pickLen && !(this.pick === 'link' && this.code.length === FC_LEN)) { $('#join-err').textContent = `The code has ${this.pick === 'link' ? '6 or 8' : this.pickLen} letters`; return; }
     const f = this.friends;
     if (this.pick === 'room') this.connect({ code: this.code });
     else if (this.pick === 'friend' && f) {
@@ -175,15 +177,16 @@ export class OnlineUi {
   }
 
   // Quick Match lobby: the relay seats people, counts down and starts; we only show it
-  qNames: string[] = []; qMax = 4; qDue = 0; qSince = 0; qTimer: any = null;
+  qNames: string[] = []; qTags: string[] = []; qMax = 4; qDue = 0; qSince = 0; qTimer: any = null;
   stopQuickTimer() { if (this.qTimer) { clearInterval(this.qTimer); this.qTimer = null; } }
   renderQuick() {
     const c = this.client; if (!c) return;
     const box = $('#qm-seats'); box.innerHTML = '';
     for (let i = 0; i < this.qMax; i++) {
       const d = document.createElement('div'), n = this.qNames[i];
-      const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = n ? TEAM_COLORS[i] : 'transparent';
-      d.append(dot, document.createTextNode(n ? n + (i === this.qNames.indexOf(c.peers.get(c.you) || '\u0000') ? ' (you)' : '') : 'Searching…'));
+      const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = 'transparent';
+      if (n) { d.append(who(this.qTags[i], n, TEAM_COLORS[i])); if (i === this.qNames.indexOf(c.peers.get(c.you) || '\u0000')) d.append(' (you)'); }
+      else d.append(dot, 'Searching…');
       if (!n) d.className = 'empty';
       box.appendChild(d);
     }
@@ -211,7 +214,7 @@ export class OnlineUi {
         this.welcomed = true;
         if (c.quick) {
           c.send({ k: 'side', s: this.host.mySide() });
-          this.qNames = [c.peers.get(c.you) || 'You']; this.qDue = 0; this.qSince = performance.now();
+          this.qNames = [c.peers.get(c.you) || 'You']; this.qTags = [c.peerTag.get(c.you) || '']; this.qDue = 0; this.qSince = performance.now();
           $<HTMLButtonElement>('#b-qm-ai').hidden = true; $<HTMLButtonElement>('#b-qm-ai').disabled = false;
           this.host.show('#quick'); this.renderQuick();
           this.stopQuickTimer(); this.qTimer = setInterval(() => { if (this.client === c && !this.match) this.renderQuick(); else this.stopQuickTimer(); }, 250);
@@ -232,7 +235,7 @@ export class OnlineUi {
         else this.renderLobby();
         break;
       case 'q':
-        this.qNames = e.names; this.qMax = e.max; this.qDue = e.left >= 0 ? performance.now() + e.left : 0;
+        this.qNames = e.names; this.qTags = e.tags; this.qMax = e.max; this.qDue = e.left >= 0 ? performance.now() + e.left : 0;
         this.renderQuick();
         break;
       case 'msg':
@@ -335,18 +338,19 @@ export class OnlineUi {
       sb.textContent = filled ? SIDES[sides[i]].short : '—'; sb.title = filled ? `${SIDES[sides[i]].name}: ${SIDES[sides[i]].info}` : '';
       if (filled && (this.isHost || mine)) sb.addEventListener('click', () => this.cycleSide(i)); else sb.disabled = true;
       box.appendChild(sb);
-      const label = document.createElement('span');
+      const label = document.createElement('span'), num = `${i + 1}. `; let plate: HTMLElement | null = null;
       const hint = document.createElement('em');
       if (s.s === 'human') {
         const friend = s.peer !== c.you && !!this.friends?.fc.isFriend(c.peerFc.get(s.peer));
         const fc = c.peerFc.get(s.peer); // set only when the friends hub vouched for this player
-        label.textContent = s.name + (fc ? ` ${fmtFc(fc)}` : ' (guest)') + (s.peer === c.you ? ' (you)' : '') + (friend ? ' ✓ friend' : '') + (s.peer === c.host ? ' · host' : '');
+        plate = who(c.peerTag.get(s.peer) || '', s.name, TEAM_COLORS[cols[i]]); plate.classList.add('plate');
+        label.textContent = (fc ? ` ${fmtFc(fc)}` : ' (guest)') + (s.peer === c.you ? ' (you)' : '') + (friend ? ' ✓ friend' : '') + (s.peer === c.host ? ' · host' : '');
         hint.textContent = this.isHost && s.peer !== c.you ? (this.armedKick === i ? 'press again to remove' : 'remove?') : '';
       } else if (s.s === 'ai') { label.textContent = `AI (${s.level})`; hint.textContent = this.isHost ? 'change' : ''; }
       else if (s.s === 'open') { label.textContent = 'Open seat'; hint.textContent = this.isHost ? 'add AI' : 'waiting for a friend'; }
       else { label.textContent = 'Closed'; hint.textContent = this.isHost ? 'open' : ''; }
-      label.textContent = `${i + 1}. ${label.textContent}`;
-      b.append(label, hint);
+      if (plate) b.append(num, plate, label, hint);
+      else { label.textContent = num + label.textContent; b.append(label, hint); }
       if (this.isHost) b.addEventListener('click', () => this.cycleSeat(i)); else b.disabled = true;
       box.appendChild(b);
     });

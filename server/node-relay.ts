@@ -72,7 +72,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     const r = room;
     r.onResult = res => hub.result(res);
     const v = hub.redeem(url.searchParams.get('t'));
-    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '');
+    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '', v ? v.tag : '');
     if (id < 0) return;
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });

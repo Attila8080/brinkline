@@ -7,10 +7,11 @@
 import { CODE_ALPHABET } from './net';
 
 export const FC_LEN = 6, KEY_LEN = 20;
+export const RECOVER_LEN = 8; // a one-use recovery code from the admin, typed where a sign-in code goes
 export type Status = 'menu' | 'lobby' | 'match';
-export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
+export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
-export interface FwSlot { id: string; name: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
+export interface FwSlot { id: string; name: string; tag?: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
 export interface FwView { member: string | null; admin: boolean; canAdmin?: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
@@ -42,7 +43,7 @@ export class FriendsClient {
   asked = new Map<string, number>(); // friend code -> when we asked to join them (their invite then auto-joins)
   connected = false;
   st: Status = 'menu'; open = false;
-  stopped = false;
+  stopped = false; closed = false;
   retry = 0;
   timer: any = null; pinger: any = null;
   restoring: string | null = null; prevKey: string | null = null;
@@ -51,6 +52,8 @@ export class FriendsClient {
   onChange: () => void = () => {};
   onIncoming: (i: Incoming) => void = () => {};
   onNote: (text: string) => void = () => {};
+  takeTag: () => string = () => '';        // a tag designed here that the account does not have yet
+  onTag: (tag: string) => void = () => {}; // the tag the account wears ('' = none)
   onSignedIn: (name: string) => void = () => {}; // this device became an existing player: use that player's name here too
 
   constructor(public url: string, public store: KeyStore, public name: () => string) {}
@@ -60,7 +63,7 @@ export class FriendsClient {
   start() {
     if (!this.url || this.ws) return;
     try { (navigator as any).storage?.persist?.(); } catch { /* ask the browser to keep our data; it may say no */ }
-    this.stopped = false;
+    this.stopped = false; this.closed = false;
     const ws = new WebSocket(this.url.replace(/\/+$/, '') + '/friends');
     this.ws = ws;
     ws.onopen = () => {
@@ -86,6 +89,10 @@ export class FriendsClient {
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
+        if (typeof m.tag === 'string') { // a tag made while offline goes up, unless we just became another player: then theirs counts
+          const own = this.takeTag();
+          if (own && own !== m.tag && !this.restoring && !this.linking) this.saveTag(own); else this.onTag(m.tag);
+        }
         this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
         this.passkeyPrep();
@@ -115,6 +122,7 @@ export class FriendsClient {
           this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
         }
+        if (m.closed) { this.stop(); this.closed = true; } // suspended or deleted: don't keep trying
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
       case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
@@ -128,9 +136,9 @@ export class FriendsClient {
       case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
       case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
       case 'signedout': // another device signed this one out: start again as a new, empty player
-        this.store.del(KEY); this.me = null; this.friends = []; this.link = null;
+        this.store.del(KEY); this.me = null; this.friends = []; this.link = null; this.onTag('');
         this.onNote('You were signed out from another device'); break;
-      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onNote('Your friend code and friends list were deleted'); break;
+      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onTag(''); this.onNote('Your friend code and friends list were deleted'); break;
     }
     this.onChange();
   }
@@ -146,6 +154,7 @@ export class FriendsClient {
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
   setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
   rename(name: string) { this.send({ k: 'name', name }); }
+  saveTag(t: string) { return this.send({ k: 'tag', t }); }
   add(code: string) { return this.send({ k: 'add', code: cleanFc(code) }); }
   accept(code: string) { this.send({ k: 'accept', code }); }
   remove(code: string) { this.send({ k: 'remove', code }); }
@@ -162,7 +171,7 @@ export class FriendsClient {
   linkCode() { this.send({ k: 'linkcode' }); }
   // sign this device in with a code from a signed-in device: a fresh key joins that player
   useLink(code: string) {
-    if (code.length !== FC_LEN) return;
+    if (code.length !== FC_LEN && code.length !== RECOVER_LEN) return;
     this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
     this.me = null; this.friends = []; this.restart();
   }

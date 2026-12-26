@@ -54,9 +54,18 @@ body.has-score #toasts,body.has-score #target{top:var(--sbb,110px)}
 @media(max-width:620px){#r-pow-i,#r-sup-i{display:none}}
 #btn-pause{width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:700;cursor:pointer}
 #toasts{position:absolute;top:calc(var(--tb,44px) + 6px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(560px,90vw)}
+#says{position:absolute;right:calc(8px + var(--sar));top:calc(var(--tb,44px) + 6px);display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+#says button{display:flex;gap:6px;align-items:baseline;max-width:min(300px,46vw);background:rgba(10,12,8,.88);border:1px solid var(--line);border-right:4px solid var(--c);border-radius:6px;padding:4px 10px;font-size:14px;text-align:left}
+#says b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#says span{flex:none}#says small{color:var(--dim);font-size:12px}#says .go{pointer-events:auto;cursor:pointer;border-color:var(--c)}
+body[data-mode=touch].rad-open #says{opacity:0;pointer-events:none}
+body.portrait #says{top:calc(var(--sbb,var(--tb,44px)) + 78px)}body.portrait #says button{max-width:70vw}
+.say-on{display:none}body.can-say .say-on{display:block}body.can-say span.say-on{display:inline}
+#btn-say{display:none;width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);cursor:pointer;align-items:center;justify-content:center}#btn-say svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}body.can-say[data-mode=mouse] #btn-say{display:flex}
 #voice-sub{position:absolute;left:50%;bottom:calc(150px + var(--sab,0px));transform:translateX(-50%);max-width:80vw;background:rgba(10,12,8,.7);padding:3px 12px;border-radius:4px;font-size:14px;font-style:italic;pointer-events:none;opacity:0;transition:opacity .25s}#voice-sub.on{opacity:1}
 #toasts div:nth-last-child(n+3){display:none}
-#toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}
+#toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}#toasts b{color:var(--amber)}
+#toasts .alert{background:#4a160ee6;border-color:#ff6a4a;font-weight:700}#toasts .note{border-color:transparent;color:#cfd4c4;font-size:13px}body.tv #toasts .note{font-size:18px}
+body.has-target #toasts{margin-top:56px}body.has-net #toasts{margin-top:80px}body.tv.has-target #toasts{margin-top:64px}
 #target{position:absolute;top:calc(var(--tb,44px) + 6px);left:50%;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:#3a3010;border:1px solid var(--amber);border-radius:8px;padding:6px 8px 6px 14px;color:var(--amber);font-weight:700}
 #target.show{display:flex}#target-turn{display:none}#target.turn #target-turn{display:block}#c-cp{cursor:pointer}#c-cp b{color:#ffe066}
 #target button{background:transparent;border:1px solid var(--amber);color:var(--amber);border-radius:6px;min-height:36px;padding:0 12px}
@@ -85,6 +94,7 @@ body.tv .ri{width:116px;height:74px;border-radius:14px}body.tv .ri .l{font-size:
 body.tv .rc{width:150px;padding:14px}body.tv .rc b{font-size:17px}body.tv .rc small{font-size:13px}
 /* Settings > Interface size (phones start at Large): bigger top bar, messages and info text */
 body[data-ui=large] #top{zoom:1.15}body[data-ui=xl] #top{zoom:1.35}
+body[data-ui=large] #says{zoom:1.15}body[data-ui=xl] #says{zoom:1.3}body.tv #says{zoom:1.4}
 body[data-ui=large] #toasts,body[data-ui=large] #info,body[data-ui=large] #target,body[data-ui=large] #voice-sub,body[data-ui=large] #scorebar,body[data-ui=large] #netbar{zoom:1.2}
 body[data-ui=xl] #toasts,body[data-ui=xl] #info,body[data-ui=xl] #target,body[data-ui=xl] #voice-sub,body[data-ui=xl] #scorebar,body[data-ui=xl] #netbar{zoom:1.4}
 #tright{position:absolute;right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));grid-template-columns:repeat(3,58px);gap:6px}
@@ -98,9 +108,13 @@ body:not(.has-sel) .needsel{opacity:.45}
 .pad b,.keys b{color:var(--ink)}
 #radial-back{position:fixed;inset:0;background:rgba(0,0,0,.28);display:none}
 #radial-back.show{display:block}
-#radial{position:absolute;width:0;height:0;display:none}
+#radial{position:absolute;left:0;top:0;width:0;height:0;display:none;will-change:transform}
 #radial.show{display:block}
 .rc{position:absolute;transform:translate(-50%,-50%);width:118px;text-align:center;pointer-events:none;background:rgba(10,12,8,.9);border:1px solid var(--line);border-radius:50%;aspect-ratio:1;display:flex;flex-direction:column;justify-content:center;padding:10px}
+.rp{position:absolute;inset:-1px;border-radius:50%;opacity:0;transition:transform .09s ease-out}.rp.on{opacity:1}.rp::before{content:'';position:absolute;left:50%;top:-8px;margin-left:-8px;border:8px solid transparent;border-top:0;border-bottom-color:var(--ok)}
+@keyframes ri{from{opacity:0;transform:translate(-50%,-50%) translate(var(--ix),var(--iy)) scale(.75)}}@keyframes rc{from{opacity:0;transform:translate(-50%,-50%) scale(.8)}}
+.ri{animation:ri .13s ease-out backwards;transition:transform .08s ease-out}.rc{animation:rc .1s ease-out backwards}
+@media(prefers-reduced-motion:reduce){.ri,.rc{animation:none}.ri,.rp{transition:none}}
 .rc b{font-size:13px;line-height:1.1}.rc small{font-size:10px;color:var(--dim);margin-top:4px}
 .ri{position:absolute;transform:translate(-50%,-50%);width:86px;height:58px;border-radius:12px;background:rgba(22,30,20,.95);border:1.5px solid #5d7a52;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 4px;overflow:hidden;touch-action:none}
 .ri .l{font-size:13px;font-weight:700;line-height:1.05;text-align:center}
@@ -111,7 +125,7 @@ body[data-mode=mouse] .ri em{display:block}
 .ri .pr{position:absolute;left:0;bottom:0;height:4px;background:var(--ok);width:0;text-decoration:none}
 .ri.off{border-color:#4a4a44;background:rgba(26,28,24,.97)}
 .ri.off .l,.ri.off .s,.ri.off .bd{opacity:.45}
-.ri.hi{border-color:var(--ok);box-shadow:0 0 0 3px rgba(159,255,176,.35);background:#24361f}
+.ri.hi{border-color:var(--ok);box-shadow:0 0 0 3px rgba(159,255,176,.35);background:#24361f;transform:translate(-50%,-50%) scale(1.08);z-index:1}
 @media (hover:hover){.ri:hover{border-color:var(--ok)}}
 /* overlays */
 .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,rgba(59,140,255,.18),transparent 60%),radial-gradient(ellipse at 80% 90%,rgba(255,106,61,.16),transparent 55%),rgba(12,14,10,.92);padding:calc(12px + var(--sat)) 12px calc(12px + var(--sab));overflow:auto;touch-action:pan-y}
@@ -341,6 +355,37 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .bigstart small{font-size:12px;letter-spacing:0;color:#bcd3ff}
 @media(max-width:700px){.menu2{grid-template-columns:minmax(0,1fr)}.grp .row{grid-template-columns:100px minmax(0,1fr)}}
 @media(max-height:430px){.menu2 .logo h1{font-size:30px}.menu2 .logo .sub{display:none}.grp .row{margin:4px 0}.dd .ddb{min-height:38px}.bigstart{min-height:50px;font-size:19px}}
+/* player tags: a full name plate where there is room, the round emblem and the name on a phone */
+.tagp,.tagd{display:block;height:auto}
+.who{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0}.who b{font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .tagd{width:32px;height:32px;flex:none}.who .tagp{display:none}
+@media(min-width:900px){.who.plate .tagp{display:block;width:200px;height:42px;flex:none}.who.plate .tagd{display:none}.who.plate b{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
+#fw-body .fr[disabled]{opacity:1}
+.mb.fr .who{flex:1;overflow:visible}.seat .who{flex:none}.seat:has(.who){gap:8px}.fr:has(.plate){min-height:52px}.qmseats .who .tagd{width:30px;height:30px}.board .who{gap:6px}.board .who .tagd{width:24px;height:24px}
+.mb.tagbtn{padding:5px;display:block;width:min(270px,calc(100% - 12px));position:relative;margin:8px 12px 8px 0}.tagbtn .tagp{width:100%}
+.tagbtn .pen{position:absolute;right:-12px;top:-12px;width:34px;height:34px;padding:7px;border-radius:50%;background:#1f56ad;border:2px solid #eef0e6;color:#fff;opacity:1}
+#over-tag{max-width:260px;margin:4px 0 8px}
+#tag.bgart{background:linear-gradient(#181d12d9,#10140ce6),url(terrain/foundry-ground.jpg) center/460px,#14170f}
+/* the tag designer: the tag on the desert floor, five parts on each side, the choices in an even grid below. A short last row is centred */
+#tag .panel{width:min(1040px,100%);max-width:none}#tag .fine{margin:10px 0 0}
+.tgwork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);gap:8px}
+.tgside{display:grid;grid-auto-rows:1fr;gap:8px}.tgstage{background:#1b2116 center/cover}
+/* textures: the same riveted plate, blue steel when picked, as on the account page */
+#tag{--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
+#tag .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
+#tag .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
+#tag .mb.tgp.on,#tag .mb.primary,#tg-opts .mb.on{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
+.tgstage{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;padding:14px 5%;border-radius:5px;background:linear-gradient(#0000,#1a140880),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 44px #3b2508c0,inset 0 0 0 1px #0008}
+#tg-big{width:100%;filter:drop-shadow(0 6px 6px #0009)}.tgstage .mbs{justify-content:center}
+.mb.tgp{display:flex;align-items:center;gap:10px;padding:5px 10px;font-size:14px;line-height:1.15;text-align:left}.r .mb.tgp{flex-direction:row-reverse;text-align:right}
+.tgp i{width:46px;height:34px;flex:none;display:grid;place-items:center;font-style:normal}.tgp svg{width:46px;height:auto}.tgp svg.sq,.tgp .tagd{width:34px;height:34px}.tgp u,.tgo u{display:block;width:32px;height:32px;border-radius:50%;border:2px solid #0008}.tgp b{font-size:19px;color:var(--amber)}.tgp span{flex:1}
+.tgbox{margin-top:8px;padding:10px 14px 14px}.tgbox h3{margin:0 0 8px;font-size:15px;text-align:center}
+.tgmesh{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.tgmesh .mb{width:calc((100% - (var(--n) - 1)*8px)/var(--n));padding:6px;margin:0;font-size:14px}
+.tgo svg{display:block;width:min(120px,100%);height:auto;margin:0 auto 3px}.tgo svg.sq{width:38px;margin:0 auto}.mb.tgo u{width:100%;height:36px;border-radius:6px}.tgmesh small{font-size:12px;margin-top:3px}
+@media(max-width:700px){.tgwork{grid-template-columns:minmax(0,1fr)}.tgstage{order:-1;padding:12px;position:sticky;top:0;z-index:2}.tgside{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.mb.tgp,.r .mb.tgp{flex-direction:column;justify-content:flex-start;gap:3px;padding:5px 2px;font-size:11.5px;text-align:center}.tgp span{flex:none}.tgmesh.wide .mb{width:calc(50% - 4px)}.tgmesh{gap:6px}.tgmesh:not(.wide) .mb{width:calc((100% - (var(--n) - 1)*6px)/var(--n))}}
+@media(max-height:460px){.tgstage{padding:8px 5%}.mb.tgp{min-height:38px;padding:2px 10px}.tgp i{height:28px}.tgp svg.sq,.tgp .tagd{width:28px;height:28px}.tgp u{width:26px;height:26px}#tag .shtop{margin-bottom:4px}}
+@media(max-width:899px){.seat:has(.who){flex-wrap:wrap;gap:2px 8px;padding:8px 10px}.seat .who{max-width:80%;margin-right:auto}.seat .who~span{flex:1 1 100%;font-size:13px;font-weight:500}}
 /* unit guide (start menu > About) */
 #guide{padding:0;overflow:hidden;background:#14170f}
 #guide .gwrap{width:min(1080px,100%);height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) 0 calc(12px + var(--sal))}
@@ -400,12 +445,13 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="chip" title="Army size / cap"><span class="ic">Pop</span><b id="r-pop">0</b></div>
       <div class="chip" id="c-tier"><span class="ic">Tier</span><b id="r-tier">1</b><small id="r-tier-i"></small></div>
     </div>
-    <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
+    <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-say" aria-label="Quick messages" title="Quick messages (Enter)"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H11l-5 4v-4H4z"/></svg></button><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="supers"></div>
   <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
+  <div id="says"></div>
   <div id="voice-sub"></div>
   <div id="target"><span></span><button id="target-turn">Turn</button><button id="target-cancel">Cancel</button></div>
   <div id="netbar"></div>
@@ -415,6 +461,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="tb" data-a="home">Base<small>jump</small></button>
     <button class="tb" data-a="alert">Alert<small>jump</small></button>
     <button class="tb" data-a="powers">★ Powers<small>commander</small></button>
+    <button class="tb tb-sm say-on" data-a="messages">Message<small>quick</small></button>
   </div>
   <div id="tright" class="touch">
     <button class="tb" data-a="selectScreen">Screen<small>select</small></button>
@@ -424,10 +471,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="tb needsel" data-a="stop">Stop</button>
     <button class="tb tb-sm" data-a="cancel">Deselect</button>
   </div>
-  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers</div>
+  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers<span class="say-on"> · hold <b>D-pad down</b> message</span></div>
   <div id="radial-back"></div>
   <div id="radial"></div>
-  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers · <b>Esc</b> back</div>
+  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers<span class="say-on"> · <b>Enter</b> message</span> · <b>Esc</b> back</div>
 </div>
 
 <div class="overlay bgart" id="press"><div class="panel press">
@@ -465,6 +512,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div>
   <div class="sh" id="sh-commander"><div class="shp"><div class="shtop"><h2><small>Setup</small>Commander</h2><button class="mb" data-shclose>Done</button></div>
       <div class="row" id="row-onname"><label for="on-name">Your name</label><input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
+      <div class="row" id="row-tag"><label>Player tag</label><button class="mb tagbtn" data-mytag></button></div>
       <div class="row" id="row-side"><label>Your side</label><div class="dd" data-dd="side"></div></div>
       <div class="row" id="row-powers"><label>Powers</label><button class="mb pwopen" data-powers></button></div>
       <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
@@ -516,23 +564,23 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
         <dt>Tap unit</dt><dd>Select it</dd><dt>Double-tap</dt><dd>All of that type on screen</dd>
         <dt>Hold + drag</dt><dd>Box select</dd><dt>Tap map</dt><dd>Move, or attack an enemy</dd>
         <dt>Drag</dt><dd>Pan · pinch to zoom · twist to turn</dd><dt>Tap base</dt><dd>Build and train menu</dd>
-        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd></dl></div>
+        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd><dt>Message</dt><dd>Quick messages (online)</dd></dl></div>
     <div class="tabp card" data-tab="pad"><dl>
         <dt>Left stick</dt><dd>Move cursor and camera</dd><dt>Right stick</dt><dd>Up/down zoom · left/right turn (click: reset zoom)</dd><dt>Left stick click</dt><dd>Face north</dd>
         <dt>A</dt><dd>Select · hold to paint · on a base opens the radial</dd><dt>X</dt><dd>Move or attack at cursor</dd>
         <dt>Y</dt><dd>Unit ability</dd><dt>B</dt><dd>Back / deselect</dd><dt>RB / LB</dt><dd>All on screen / all units</dd>
-        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd>
+        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd><dt>Hold D-pad down</dt><dd>Quick messages (online)</dd>
         <dt>View / Menu</dt><dd>Overview / pause</dd></dl></div>
     <div class="tabp card" data-tab="keys"><dl>
         <dt>Left click</dt><dd>Select · drag for box · Shift adds</dd><dt>Right click</dt><dd>Move or attack</dd>
         <dt>WASD</dt><dd>Pan · wheel zooms</dd><dt>Q / E</dt><dd>Screen / all units</dd><dt>Tab</dt><dd>Cycle type</dd>
         <dt>F</dt><dd>Ability · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
-        <dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
+        <dt>Enter</dt><dd>Quick messages (online)</dd><dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
     <div class="tabp card rules" data-tab="rules">
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
-      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. <b>Quick messages:</b> ready-made lines for your team or for everyone. "Attack here", "Need help" and "Defend here" also mark the place you are looking at on your team's map; Alert jumps there. Mute on the same wheel hides a player's messages until the match ends. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
       <p><b>Sides</b> (pick yours before the match; the AI's is random unless you choose): the <b>United States</b> is balanced, with snipers, gunships and strong veterans. <b>China</b> fights with numbers: bigger squads, cheaper light tanks and drones, up to 70 population instead of 60, but each soldier is weaker and veterans gain less. The Ox truck carries 5 squads. Sappers dig trenches (select them, then press them again) and capture buildings. Porcupines shoot only aircraft. The Tortoise super unit carries 3 squads that shoot out of it. <b>The Ashen</b> hide and use explosives: everything they field is cheap, and their buildings cost and withstand a fifth less. Riggers set traps, Moles carry squads underground, Saboteurs look like your own soldiers, Rattlers are driving bombs and the Hauler blows up shortly after it is destroyed. Scouts, Runners, turrets, base guns and Recon flares find what is hidden; Engineers and Sappers clear traps. A captured factory trains your own side's units.</p>
       <p><b>Commander powers</b> cost ★ points, which you earn by destroying enemies and taking masts. The United States has 16 to choose from and every other side has 10 of its own. Before a match, choose the six you bring (Commander, then Powers). Tier 2 and 3 powers open when your base reaches that tier. Bombs, shells and quakes show a warning ring to everyone before they land, so move out.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
@@ -566,6 +614,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 <div class="overlay bgart" id="online"><div class="panel scrollable">
   <div class="shtop"><h2><small>Online</small>Friends</h2><button class="mb" id="b-4way" hidden>4-way</button><button class="mb" id="b-on-back">Back</button></div>
   <p class="sub" id="on-status">Your friends, your friend code, and how to keep this profile safe.</p>
+  <button class="mb tagbtn" id="b-fr-tag" data-mytag></button>
   <div class="grp frbox" id="fr-box" hidden>
     <h3>Friends · your code <b id="fr-code">…</b></h3>
     <div class="frlist" id="fr-list"></div>
@@ -576,7 +625,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <p class="fine" id="fr-note"></p>
   </div>
-  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your friend code and your friends list.</p>
+  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your player tag, your friend code and your friends list.</p>
 </div></div>
 
 <div class="overlay bgart" id="join"><div class="panel">
@@ -604,6 +653,17 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="shtop"><h2><small id="pw-side"></small>Commander powers <span id="pw-count"></span></h2><button class="mb" id="b-pw-usual">Usual set</button><button class="mb primary" id="b-pw-done">Done</button></div>
   <p class="sub" id="pw-note"></p>
   <div id="pw-list"></div>
+</div></div>
+
+<div class="overlay bgart" id="tag"><div class="panel scrollable">
+  <div class="shtop"><h2><small>Player tag</small>Design your tag</h2><button class="mb primary" id="b-tg-done">Save</button></div>
+  <div class="tgwork">
+    <div class="tgside" id="tg-left"></div>
+    <div class="tgstage"><div id="tg-big"></div><div class="mbs"><button class="mb" id="b-tg-rand">Surprise me</button><button class="mb" id="b-tg-undo">Undo</button></div></div>
+    <div class="tgside r" id="tg-right"></div>
+  </div>
+  <div class="tgbox"><h3 id="tg-title"></h3><div id="tg-opts"></div></div>
+  <p class="fine">Others see your tag in rooms, in the friends list and after a match. The ring takes your team colour. It never shows on the battlefield.</p>
 </div></div>
 
 <div class="overlay bgart" id="quick"><div class="panel scrollable">
@@ -728,6 +788,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 
 <div class="overlay" id="over"><div class="panel scrollable">
   <h2>Victory</h2>
+  <div id="over-tag"></div>
   <p class="why"></p>
   <p class="debrief" hidden></p>
   <div id="report"></div>

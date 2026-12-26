@@ -41,6 +41,25 @@ jobs:
           command: deploy
           wranglerVersion: '4'
 
+      # Admin console (see ADMIN-SETUP.md): its own worker, after the relay it is linked to. Until all four secrets
+      # exist it answers "Not set up yet" to everyone. A problem here never holds up the game.
+      - name: Deploy the admin console to Cloudflare
+        if: env.HAS_CLOUDFLARE == 'true'
+        continue-on-error: true
+        working-directory: server/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_SETUP_KEY: ${{ secrets.ADMIN_SETUP_KEY }}
+          ACCESS_TEAM: ${{ secrets.ACCESS_TEAM }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+        run: |
+          npx --yes wrangler@4 deploy
+          node -e 'const o={};for(const k of ["ADMIN_EMAIL","ADMIN_SETUP_KEY","ACCESS_TEAM","ACCESS_AUD"])if((process.env[k]||"").trim())o[k]=process.env[k].trim();process.stdout.write(JSON.stringify(o))' > "$RUNNER_TEMP/admin.json"
+          if [ "$(cat "$RUNNER_TEMP/admin.json")" != "{}" ]; then npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/admin.json"; fi
+          rm -f "$RUNNER_TEMP/admin.json"
+
       - name: Build the game
         run: npm run build
         env:

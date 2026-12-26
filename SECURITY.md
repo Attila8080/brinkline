@@ -27,13 +27,16 @@ Reviewed 2026-12-09 for v0.3.
 - Orders from other players are checked for shape before they run, and the game checks that every order
   is for the sender's own units and buildings. The relay stamps who sent each message, so nobody can
   give orders for someone else.
+- Quick messages are ready-made lines only (`src/say.ts`); nobody can type. The relay passes on known lines
+  only, rebuilds each one so nothing else can ride along, sends team lines to the team only, and drops more
+  than 4 at once or one every 3 seconds. Players can mute each other for the match. Nothing is stored.
 - Worst case: someone uses up the free plan's daily allowance, and online play stops until midnight UTC.
   The free plan has no card attached, so there is never a bill.
 
 ## Anti-cheat (added December 2026)
 - The relay starts every match itself: it checks the host's settings (seats, teams, AI levels, input delay),
   drops anything unknown, cleans names and picks the random seed, so nobody can choose a seed or map roll.
-- Players who are not seated when the match starts are removed. After the start, only game frames pass
+- Players who are not seated when the match starts are removed. After the start, only game frames and quick messages pass
   (at most 50 orders each); before it, only the host may change the lobby and guests may only ask for a colour.
 - Out-of-sync vote: every second each player reports a checksum of the game. When a clear majority agrees,
   anyone who disagrees is removed and an AI takes over their side on every screen at the same tick.
@@ -42,6 +45,20 @@ Reviewed 2026-12-09 for v0.3.
 - Each address may open at most 6 new rooms a minute. Out-of-date game pages are asked to reload.
 - The game only sends and runs orders the other screens will accept, so honest players never fall out of sync
   because of an order the others rejected.
+
+## Admin console (added December 2026)
+- It is a separate Cloudflare worker at its own address. The game and the public relay hold no admin orders: the
+  relay's hub takes them only over a private link between the two workers.
+- Lock 1 is Cloudflare Access (one email address), checked again inside the worker by signature, team, application
+  and email. Lock 2 is an admin passkey that must use Face ID, a fingerprint or a PIN; game passkeys do not work.
+- Every change needs a new passkey check made for that exact order: once, within two minutes. Sessions end after
+  15 quiet minutes or two hours. Only the console's own page can call it.
+- Every change and refused try goes in a log that has no edit or delete. Keys and recovery codes are never shown in it.
+- Recovery codes: 8 letters, stored as a hash, one use, 30 minutes, one per account at a time.
+- Deleted accounts are hidden at once and erased after 30 days, then drop out of the backups within another 30.
+  Erased ids are remembered (only the random id), so restoring a backup never brings a player back.
+- Backups are gzip copies in the console's own database: all of the last 7 days, then one a week up to 30 days.
+- Suspending closes an account, not a person: someone could still join a room as a guest.
 
 ## Known limits
 - Lockstep games give every browser the full game state, so a modified browser could reveal the whole map.

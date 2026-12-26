@@ -1,12 +1,13 @@
 // Client side of the game: the lockstep command session, camera, selection, radial menus,
 // and the one Action layer that touch, mouse+keyboard and controller all feed into.
 
+import { SAYS, SayKey, SayMsg, Heard, SayLimit, SAY_SHOW_MS, TEAM_SAYS, ALL_SAYS, FFA_SAYS, DUEL_SAYS, validSay } from './say';
 import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor, Biome } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
+import { PCOL, SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump, powerSfx, superSfx } from './sfx';
@@ -158,12 +159,18 @@ export type Action =
   | { a: 'tap'; x: number; y: number } // touch: pick or command depending on what is under the finger
   | { a: 'selectScreen' } | { a: 'selectAll' } | { a: 'cycleType' } | { a: 'ability' } | { a: 'cancel' } | { a: 'stop' }
   | { a: 'home' } | { a: 'alert' } | { a: 'cycleBase' } | { a: 'cycleArmy' }
-  | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
+  | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialStep'; d: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
   | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' } | { a: 'rotate'; d: number } | { a: 'north' }
-  | { a: 'powers' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' } | { a: 'turnAim'; d: number };
+  | { a: 'powers' } | { a: 'messages' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' } | { a: 'turnAim'; d: number };
 
 export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
-export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null }
+export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null; says?: boolean }
+
+// Messages in the top middle. alert: something of yours is in danger (red, stays longest, never pushed out by the rest).
+// info: news. note: an answer to what you just pressed (quiet, one at a time: the next replaces it).
+export type ToastKind = 'alert' | 'info' | 'note';
+export interface Toast { text: string; kind: ToastKind; t: number; n: number; life: number }
+export const TOASTS_MAX = 2;
 
 export type InputMode = 'touch' | 'mouse' | 'gamepad';
 
@@ -183,8 +190,13 @@ export class Game {
   aimDir = 0; // direction of a power that falls in a line or a row (index into DIR8, world space)
   mode: InputMode = 'touch';
   fx: Fx[] = [];
-  toasts: { text: string; t: number }[] = [];
+  toasts: Toast[] = [];
   lastAlert: { x: number; y: number } | null = null;
+  // quick messages (online, say.ts): how they are sent (null = not online), the ones on screen, who I muted for this match
+  sendSay: ((m: SayMsg) => void) | null = null;
+  heard: Heard[] = []; private heardN = 0;
+  muted = new Set<number>();
+  private sayLimit = new SayLimit();
   lastAttackToast = -1e9;
   baseCycle = 0; armyCycle = 0;
   prevPos = new Map<number, { x: number; y: number }>();
@@ -326,49 +338,49 @@ export class Game {
         }
         case 'ready': if (e.owner === this.me) { sfx('ready_' + e.kind); say(e.kind!, 'select'); this.lastAlert = { x: e.x, y: e.y }; } break;
         case 'built': if (e.owner === this.me) { this.toast(`${this.bldName(e.kind!, e.owner)} ready${e.kind === 'super' ? `: ${SUPERS[this.pl.side].name} is charging` : ''}`); sfx('built_' + e.kind); } break;
-        case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier} unlocked: ${tierUnlocks(this.pl.tier, this.pl.side).join(', ')}`); sfx('tier_up'); } break;
+        case 'tier': if (e.owner === this.me) { this.toast(`Tier ${this.pl.tier}: ${tierUnlocks(this.pl.tier, this.pl.side).join(', ')}`); sfx('tier_up'); } break;
         case 'rank': if (e.owner === this.me && this.onScreen(e.x, e.y)) this.fx.push({ t: 'text', x: e.x, y: e.y - 18, x2: 0, y2: 0, life: 40, max: 40, color: '#ffe066', text: e.kind === 'General' ? '★ General' : e.kind! }); break;
-        case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? (e.cls === 'gen' ? `Mast generator Level ${e.prev} ready` : `Mast laser Level ${e.prev} ready`) : `${BLDS[e.kind!].name} upgraded. ${BLDS[e.kind!].trains ? FACTORY_NAMES[e.prev!] : upInfo(e.kind!)}`); sfx('tier_up'); } break;
+        case 'upgraded': if (e.owner === this.me) { this.toast(e.kind === 'tower' ? (e.cls === 'gen' ? `Mast generator Level ${e.prev}` : `Mast laser Level ${e.prev}`) : `${BLDS[e.kind!].name} Level ${e.prev}`); sfx('tier_up'); } break;
         case 'research': if (e.owner === this.me) { this.toast(e.kind === 'camo' ? `${SNIPER.camo.name} done: snipers that keep still are hidden` : `${SALVAGE.name} done: finished buildings now sell for 100%`); sfx('tier_up'); } break;
-        case 'sold': if (e.owner === this.me && !e.prev) { this.toast(`${this.bldName(e.kind!, e.owner)} sold`); sfx('ui_radial'); } break; // (prev: a power's turret or wall whose time is up)
+        case 'sold': if (e.owner === this.me && !e.prev) { this.toast(`${this.bldName(e.kind!, e.owner)} sold`, 'note'); sfx('ui_radial'); } break; // (prev: a power's turret or wall whose time is up)
         case 'crate': {
           const text = e.kind === 'power' ? `+${e.x2}⚡` : e.kind === 'vehicle' ? `${UNITS[e.cls!].name.replace(' (super unit)', '')}!` : `+${e.x2 ?? RULES.crateValue}`;
           const color = e.kind === 'power' ? '#ff6b5a' : e.kind === 'vehicle' ? '#7fc4ff' : '#ffe066';
           this.fx.push({ t: 'text', x: e.x, y: e.y, x2: 0, y2: 0, life: 36, max: 36, color, text });
-          if (e.owner === this.me) { sfx('crate'); if (e.kind === 'vehicle') this.toast(`Vehicle crate: a ${UNITS[e.cls!].name} joins you`); else if (e.kind === 'power') this.toast(`Power crate: +${e.x2} power`); else if (e.kind === 'scrap') this.toast(e.x2 ? `Scrap harvest: +${e.x2} supply` : 'No wrecks in that circle'); }
+          if (e.owner === this.me) { sfx('crate'); if (e.kind === 'vehicle') this.toast(`Vehicle crate: a ${UNITS[e.cls!].name} joins you`); else if (e.kind === 'power') { if (!this.onScreen(e.x, e.y)) this.toast(`+${e.x2} power`, 'note'); } else if (e.kind === 'scrap') this.toast(e.x2 ? `Scrap harvest: +${e.x2} supply` : 'No wrecks in that circle'); }
           break;
         }
         case 'load': if (e.owner === this.me) sfx('ui_command', 0.6); break;
         case 'garrison': if (e.owner === this.me) sfx('ui_command', 0.6); break;
         case 'bunker': if (e.owner === this.me) {
           const kind = SIDE_FIELD[this.pl.side];
-          if (e.kind === 'placed') { this.toast(kind === 'trench' ? 'Digging a trench' : 'Bunker going up'); sfx('ui_command', 0.8); }
-          else { this.toast(`No ${FIELD_WORD[kind]}: ${this.bunkerWhy(e.kind || '', kind).toLowerCase()}`); sfx('ui_error'); }
+          if (e.kind === 'placed') { sfx('ui_command', 0.8); }
+          else { this.toast(`No ${FIELD_WORD[kind]}: ${this.bunkerWhy(e.kind || '', kind).toLowerCase()}`, 'note'); sfx('ui_error'); }
         } break;
         case 'unload': if (e.owner === this.me) { sfx('ui_command', 0.6); if (this.onScreen(e.x, e.y)) this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 34, y2: 0, life: 14, max: 14, color: '#9fffb0' }); } break;
         case 'captured':
           if (e.owner === this.me) { this.toast(`${this.bldName(e.kind!, e.owner)} captured`); sfx('tower_captured'); }
-          else if (e.prev === this.me) { this.toast(`The enemy captured your ${this.bldName(e.kind!, this.me)}!`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (e.prev === this.me) { this.toast(`Enemy captured your ${this.bldName(e.kind!, this.me)}`, 'alert'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           else if (this.world.isAlly(this.me, e.owner) && e.kind === 'hq') this.toast(`${this.nameOf(e.owner)} captured an enemy Command base`);
           break;
         case 'breach': {
           const secs = Math.round(CAPTURE.hqWindow / TICK_HZ);
-          if (e.prev === this.me) { this.toast(`Enemy breached your Command base! Stop the next capture team or it is taken (${secs}s)`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
-          else if (this.world.isAlly(this.me, e.owner)) this.toast(`Command base breached: get a second capture team in within ${secs}s`);
+          if (e.prev === this.me) { this.toast(`Command base breached! Stop the next capture team (${secs}s)`, 'alert'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+          else if (this.world.isAlly(this.me, e.owner)) this.toast(`Breached! Get a second capture team in (${secs}s)`);
           break;
         }
         case 'breachEnd':
-          if (e.prev === this.me) this.toast('Breach over: your Command base held');
-          else if (this.world.isAlly(this.me, e.owner)) this.toast('Breach timed out: it needs two capture teams again');
+          if (e.prev === this.me) this.toast('Your Command base held');
+          else if (this.world.isAlly(this.me, e.owner)) this.toast('Breach timed out');
           break;
         case 'power': {
           const d = powerOf(this.world.players[e.owner].side, e.kind as PowerKind), ear = this.earOf(e.x, e.y);
           if (e.owner !== this.me && ear > 0 && (d.hostile || this.seesPoint(e.x, e.y))) powerSfx(e.kind!, !!d.hostile, 0.6 * ear, this.panOf(e.x, e.y));
-          if (e.owner === this.me) { powerSfx(e.kind!, !!d.hostile); this.toast(`${d.name} called in`); }
-          else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`); }
+          if (e.owner === this.me) { powerSfx(e.kind!, !!d.hostile); } // you just aimed it: the sound and the ring on the ground say the rest
+          else if (this.world.isAlly(this.me, e.owner)) { if (this.onScreen(e.x, e.y)) this.toast(`${this.nameOf(e.owner)}: ${d.name}`, 'note'); }
           else if (d.hostile) {
             // everyone sees the warning; shout if it is coming down on my stuff
-            if (this.ownNear(e.x, e.y, (d.line ? d.line.len / 2 : d.r) + 40)) { this.toast(`Incoming enemy ${d.name.toLowerCase()}! Move out`); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+            if (this.ownNear(e.x, e.y, (d.line ? d.line.len / 2 : d.r) + 40)) { this.toast(`Enemy ${d.name.toLowerCase()}! Move out`, 'alert'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           }
           break;
         }
@@ -381,17 +393,17 @@ export class Game {
         case 'super': this.superEvent(e); break;
         case 'trap':
           if (e.kind === 'sprung') {
-            if (e.owner === this.me) this.toast('Your trap went off');
-            else if (this.world.isEnemy(this.me, e.owner) && this.ownNear(e.x, e.y, TRAP.r)) { this.toast('A trap! Scouts, turrets and Engineers find them'); this.lastAlert = { x: e.x, y: e.y }; }
-          } else if (e.kind === 'defused') { if (e.owner === this.me) this.toast('Trap cleared'); else if (e.prev === this.me) this.toast('They found one of your traps'); }
+            if (e.owner === this.me) this.mark(e.x, e.y, 'Your trap went off', '#ffb46b');
+            else if (this.world.isEnemy(this.me, e.owner) && this.ownNear(e.x, e.y, TRAP.r)) { this.toast('A trap! Scouts, turrets and Engineers find them', 'alert'); this.lastAlert = { x: e.x, y: e.y }; }
+          } else if (e.kind === 'defused') { if (e.owner === this.me) this.mark(e.x, e.y, 'Trap cleared', '#9fffb0'); else if (e.prev === this.me) this.toast('They found one of your traps'); }
           else if (e.owner === this.me) {
-            if (e.kind === 'close') { this.toast('Too close to another trap: move a little'); sfx('ui_error'); break; }
+            if (e.kind === 'close') { this.toast('Too close to another trap', 'note'); sfx('ui_error'); break; }
             this.fx.push({ t: 'text', x: e.x, y: e.y - 16, x2: 0, y2: 0, life: 34, max: 34, color: '#ffb46b', text: e.kind === 'mast' ? 'Mast trapped' : e.kind === 'crate' ? 'Crate rigged' : 'Trap set' });
             if (this.onScreen(e.x, e.y)) sfx('ui_command', 0.6);
           }
           break;
         case 'fuse': // a dead Hauler: everyone near it gets the warning, its own side too
-          if (this.ownNear(e.x, e.y, e.x2)) { this.toast('The Hauler is about to blow. Get clear!'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
+          if (this.ownNear(e.x, e.y, e.x2)) { this.toast('Hauler about to blow! Get clear', 'alert'); sfx('under_attack'); hush(3); this.lastAlert = { x: e.x, y: e.y }; }
           break;
         case 'heal': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 40, y2: 0, life: 14, max: 14, color: '#7dffb0' }); break;
         case 'shieldDown': case 'blink': case 'sweep': case 'jam': {
@@ -402,29 +414,28 @@ export class Game {
         case 'broken': case 'rebuilt': { const ear = this.earOf(e.x, e.y); if (ear > 0) sfx('android_' + e.t, 0.5 * ear, this.panOf(e.x, e.y)); break; }
         case 'override': {
           const ear = this.earOf(e.x, e.y); if (ear > 0 && e.kind !== 'back') sfx('android_override', 0.6 * ear, this.panOf(e.x, e.y));
-          if (e.kind === 'back') { if (e.owner === this.me) this.toast('Your vehicle is back under your control'); break; }
+          if (e.kind === 'back') { if (e.owner === this.me) this.toast('Your vehicle is back'); break; }
           const s = Math.round(ANDROID.overrideT / TICK_HZ), name = nameOfUnit(e.kind!);
-          if (e.owner === this.me) this.toast(`Enemy ${name} is yours for ${s} seconds`);
-          else if (e.prev === this.me) { this.toast(`The enemy took over your ${name} for ${s} seconds`); this.lastAlert = { x: e.x, y: e.y }; }
+          if (e.owner === this.me) this.toast(`Enemy ${name} is yours for ${s}s`);
+          else if (e.prev === this.me) { this.toast(`Enemy took over your ${name} for ${s}s`, 'alert'); this.lastAlert = { x: e.x, y: e.y }; }
           break;
         }
         case 'ability': this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: 30, y2: 0, life: 12, max: 12, color: '#ffffff' }); sfx('ability_' + e.kind); break;
         case 'tower':
           if (e.kind === 'derrick') { // derricks: switched on for a one-off cost
-            if (e.prev === -2) { if (e.owner === this.me) this.toast(`Derrick ready: needs ${DERRICK.cost} supply to switch on`); }
-            else if (e.owner === this.me) { this.toast(`Derrick switched on (-${DERRICK.cost} supply): +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply/s, faster training`); sfx('tower_captured'); }
-            else if (e.prev === this.me) { this.toast('Derrick lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
+            if (e.prev === -2) { if (e.owner === this.me) this.toast(`Derrick needs ${DERRICK.cost} supply to switch on`); }
+            else if (e.owner === this.me) { this.mark(e.x, e.y, 'Derrick on', '#9fffb0'); sfx('tower_captured'); }
+            else if (e.prev === this.me) { this.toast('Derrick lost', 'alert'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
             break;
           }
-          if (e.owner === this.me) { this.toast('Signal mast captured'); sfx('tower_captured'); }
-          else if (e.prev === this.me) { this.toast('Signal mast lost'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; }
-          else if (e.owner >= 0) this.toast(this.world.isAlly(this.me, e.owner) ? `${this.nameOf(e.owner)} took a signal mast` : 'Enemy took a signal mast');
+          if (e.owner === this.me) { this.mark(e.x, e.y, 'Mast captured', '#9fffb0'); sfx('tower_captured'); }
+          else if (e.prev === this.me) { this.toast('Signal mast lost', 'alert'); sfx('tower_lost'); this.lastAlert = { x: e.x, y: e.y }; } // (masts that change hands between other players: the minimap and the mast count show it)
           break;
         case 'attacked':
           if (e.owner === this.me) {
             combatPing();
             this.lastAlert = { x: e.x, y: e.y };
-            if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; this.toast('Base under attack'); sfx('under_attack'); hush(3); }
+            if (this.world.tick - this.lastAttackToast > sec(12)) { this.lastAttackToast = this.world.tick; if (!this.onScreen(e.x, e.y)) this.toast('Base under attack', 'alert'); sfx('under_attack'); hush(3); }
           }
           break;
       }
@@ -437,11 +448,69 @@ export class Game {
     return false;
   }
 
-  toast(text: string) {
-    const same = this.toasts.find(t => t.text === text);
-    if (same) { same.t = performance.now(); return; }
-    this.toasts.push({ text, t: performance.now() }); if (this.toasts.length > 3) this.toasts.shift();
+  toast(text: string, kind: ToastKind = 'info') {
+    const now = performance.now(), same = this.toasts.find(t => t.text === text && now - t.t < t.life);
+    if (same) { same.t = now; if (kind !== 'note') same.n++; return; } // "Barracks ready x2", not two lines
+    if (kind === 'note') this.toasts = this.toasts.filter(t => t.kind !== 'note');
+    this.toasts.push({ text, kind, t: now, n: 1, life: Math.min(6500, (kind === 'alert' ? 3200 : kind === 'info' ? 2400 : 1700) + Math.max(0, text.length - 24) * 32) }); // long lines stay long enough to read
+    while (this.toasts.length > TOASTS_MAX) { const i = this.toasts.findIndex(t => t.kind !== 'alert'); this.toasts.splice(i < 0 ? 0 : i, 1); }
   }
+  // a short word on the map itself; when the place is off screen, a message instead
+  mark(x: number, y: number, text: string, color: string) {
+    if (this.onScreen(x, y)) this.fx.push({ t: 'text', x, y: y - 18, x2: 0, y2: 0, life: 44, max: 44, color, text }); else this.toast(text);
+  }
+
+  // ----- quick messages (online only) -----
+  // the other people still in the match (AI seats don't read)
+  sayPeople() { const s = this.session; return s.online ? s.online.humans.filter(p => p !== this.me && !s.dropAt.has(p)) : []; }
+  canSay() { return !!this.sendSay && !this.netLost && this.sayPeople().length > 0; }
+  // the wheel: with a teammate online it opens on the team lines, and one option leads on to the lines for everyone
+  saysRadial(): Radial {
+    const people = this.sayPeople(), mates = people.filter(p => this.world.isAlly(this.me, p));
+    const at = { x: Math.max(0, Math.min(this.world.map.w, this.cam.x)), y: Math.max(0, Math.min(this.world.map.h, this.cam.y)) }; // the place marked: where I was looking when the wheel opened
+    const wheel = (title: string, keys: SayKey[], all: boolean, parent: Radial | null): Radial => ({ title, wx: this.cam.x, wy: this.cam.y, hi: 0, parent, says: true,
+      items: keys.map(k => ({ label: SAYS[k].label, sub: SAYS[k].place ? 'marks map' : '', info: SAYS[k].place ? 'also marks where you are looking' : all ? 'everyone sees it' : 'only your team sees it',
+        enabled: () => true, run: () => { this.radial = null; this.say(k, all, at); } })) });
+    const sides = new Set(this.world.players.filter(p => p.alive).map(p => this.world.teams[p.id])).size;
+    const everyone = (parent: Radial | null) => { const r = wheel('To everyone', [...ALL_SAYS, ...(sides > 2 ? FFA_SAYS : DUEL_SAYS)], true, parent); r.items.push(this.muteItem(r)); return r; };
+    if (!mates.length) return everyone(null);
+    const r = wheel('To your team', TEAM_SAYS, false, null);
+    r.items.push(mates.length === people.length ? this.muteItem(r) : { label: 'To everyone', sub: 'more', info: 'Messages the other side can read too', enabled: () => true, run: () => { this.radial = everyone(r); } });
+    return r;
+  }
+  private muteItem(parent: Radial): RItem {
+    return { label: 'Mute', sub: this.muted.size ? `${this.muted.size} muted` : 'a player', info: 'Stop seeing messages from a player, until this match ends', enabled: () => true, run: () => {
+      const r: Radial = { title: 'Mute a player', wx: parent.wx, wy: parent.wy, hi: 0, parent, says: true, items: [] };
+      for (const p of this.sayPeople()) {
+        const it: RItem = { label: this.nameOf(p), info: 'Press to mute or hear this player. They are not told.', enabled: () => true,
+          run: () => { if (this.muted.has(p)) this.muted.delete(p); else { this.muted.add(p); this.heard = this.heard.filter(h => h.pid !== p); } it.sub = this.muted.has(p) ? 'muted' : 'heard'; } };
+        it.sub = this.muted.has(p) ? 'muted' : 'heard'; r.items.push(it);
+      }
+      r.items.push({ label: 'Back', enabled: () => true, run: () => { this.radial = parent; } });
+      this.radial = r;
+    } };
+  }
+  say(key: SayKey, all: boolean, at: { x: number; y: number }) {
+    if (!this.canSay()) return;
+    if (!this.sayLimit.take(performance.now())) { this.toast('Wait a moment before the next message', 'note'); sfx('ui_error'); return; }
+    const m: SayMsg = { k: 'say', m: key, all };
+    if (!all && SAYS[key].place) { m.x = Math.round(at.x); m.y = Math.round(at.y); }
+    this.sendSay!(m); this.showSay(this.me, m);
+  }
+  hearSay(pid: number, d: unknown) {
+    if (!validSay(d) || pid === this.me || this.muted.has(pid) || this.over) return;
+    const place = !d.all && !!SAYS[d.m].place && d.x !== undefined && this.world.isAlly(this.me, pid);
+    const m: SayMsg = { k: 'say', m: d.m, all: d.all };
+    if (place) { m.x = Math.max(0, Math.min(this.world.map.w, d.x!)); m.y = Math.max(0, Math.min(this.world.map.h, d.y!)); this.lastAlert = { x: m.x, y: m.y }; } // the Alert button / D-pad down goes there
+    this.showSay(pid, m); sfx(place ? 'ui_command' : 'ui_radial');
+  }
+  private showSay(pid: number, m: SayMsg) {
+    this.heard.push({ pid, key: m.m, all: m.all, x: m.x, y: m.y, t: performance.now(), n: ++this.heardN });
+    if (this.heard.length > 4) this.heard.shift();
+    if (m.x !== undefined) this.fx.push({ t: 'ring', x: m.x, y: m.y!, x2: 70, y2: 0, life: 40, max: 40, color: PCOL[pid] });
+  }
+  // messages still on screen
+  heardNow() { const now = performance.now(); this.heard = this.heard.filter(h => now - h.t < SAY_SHOW_MS); return this.heard; }
 
   // ----- camera helpers -----
   // high ground lifts what stands on it (iso view): w2s adds the lift, s2w finds the ground point that is on screen there
@@ -604,7 +673,7 @@ export class Game {
       case 'selectScreen': {
         const us = this.ownUnits().filter(u => this.onScreen(u.x, u.y));
         this.setSel(us.map(u => u.id));
-        if (!us.length) this.toast('No units on screen');
+        if (!us.length) this.toast('No units on screen', 'note');
         break;
       }
       case 'selectAll': this.setSel(this.ownUnits().map(u => u.id)); break;
@@ -615,18 +684,17 @@ export class Game {
         if (kinds.length < 2) return;
         this.cycleIdx = (this.cycleIdx + 1) % (kinds.length + 1);
         this.sel = new Set(this.cycleIdx === kinds.length ? units.map(u => u.id) : units.filter(u => u.kind === kinds[this.cycleIdx]).map(u => u.id));
-        this.toast(this.cycleIdx === kinds.length ? 'Whole group' : UNITS[kinds[this.cycleIdx]].name + ' only');
         break;
       }
       case 'ability': {
         const ids = [...this.sel].filter(i => { const u = this.world.get(i); return u && u.abilCd <= 0; });
-        if (ids.length) this.issue({ t: 'ability', ids }); else if (this.sel.size) { this.toast('Ability recharging'); sfx('ui_error'); }
+        if (ids.length) this.issue({ t: 'ability', ids }); else if (this.sel.size) { this.toast('Ability recharging', 'note'); sfx('ui_error'); }
         break;
       }
       case 'stop': if (this.sel.size) this.issue({ t: 'stop', ids: [...this.sel] }); break;
       case 'cancel':
         if (this.targetMode) { this.targetMode = null; break; }
-        if (this.steering()) { this.windFree = true; this.toast('The wind keeps going where you last sent it'); break; }
+        if (this.steering()) { this.windFree = true; this.toast('The wind keeps its course', 'note'); break; }
         if (this.radial) { this.radialBack(); break; }
         this.sel.clear(); this.selBld = 0; this.cycleSet = [];
         break;
@@ -635,7 +703,7 @@ export class Game {
         if (hq) { this.lookAt(hq.x, hq.y); this.sel.clear(); this.selBld = hq.id; this.radial = null; }
         break;
       }
-      case 'alert': if (this.lastAlert) this.lookAt(this.lastAlert.x, this.lastAlert.y); else this.toast('No alerts yet'); break;
+      case 'alert': if (this.lastAlert) this.lookAt(this.lastAlert.x, this.lastAlert.y); else this.toast('No alerts yet', 'note'); break;
       case 'cycleBase': {
         const bases = [...this.world.ents.values()].filter(e => e.type === 'bld' && e.owner === this.me && (e.kind === 'hq' || e.kind === 'outpost'));
         if (!bases.length) return;
@@ -660,9 +728,12 @@ export class Game {
         const n = this.radial.items.length;
         if (Math.hypot(ac.dx, ac.dy) < 0.5) return;
         let ang = Math.atan2(ac.dx, -ac.dy); if (ang < 0) ang += Math.PI * 2; // 0 = up, clockwise
-        this.radial.hi = Math.round(ang / (Math.PI * 2 / n)) % n;
+        // the chosen option holds on a little (up to 5 degrees) past its edge, so a stick resting between two of them does not flicker
+        const at = ang / (Math.PI * 2 / n), off = Math.abs(((at - this.radial.hi + n * 1.5) % n) - n / 2);
+        if (off > 0.5 + Math.min(0.12, 5 * n / 360)) this.radial.hi = Math.round(at) % n;
         break;
       }
+      case 'radialStep': if (this.radial) { const n = this.radial.items.length; this.radial.hi = (this.radial.hi + ac.d + n) % n; } break;
       case 'radialConfirm': this.radialConfirm(); break;
       case 'radialBack': this.radialBack(); break;
       case 'sell': this.sellSelected(); break;
@@ -687,6 +758,12 @@ export class Game {
         if (!this.pl.alive) break;
         this.sel.clear(); this.selBld = 0; this.radial = this.powersRadial(); sfx('ui_radial');
         break;
+      case 'messages':
+        if (this.targetMode) this.targetMode = null;
+        if (this.radial?.says) { this.closeRadial(); break; }
+        if (!this.canSay()) { this.toast('Quick messages are for online matches', 'note'); break; }
+        this.selBld = 0; this.radial = this.saysRadial(); sfx('ui_radial');
+        break;
       case 'pause': this.paused = !this.paused; break;
     }
     this.onChange();
@@ -709,18 +786,18 @@ export class Game {
     const inf = sel.filter(u => UNITS[u.kind].cls === 'inf');
     if (!inf.length) return false;
     const name = nameOfUnit(e.kind), seats = UNITS[e.kind].seats!, free = seats - e.cargo.length;
-    if (free <= 0) { this.toast(`${name} full (${seats} infantry)`); sfx('ui_error'); return true; }
+    if (free <= 0) { this.toast(`${name} full`, 'note'); sfx('ui_error'); return true; }
     const go = inf.sort((a, b) => ((a.x - e.x) ** 2 + (a.y - e.y) ** 2) - ((b.x - e.x) ** 2 + (b.y - e.y) ** 2)).slice(0, free);
     this.issue({ t: 'load', ids: go.map(u => u.id), apc: e.id });
     const rest = sel.filter(u => !go.includes(u));
     if (rest.length) this.issue({ t: 'move', ids: rest.map(u => u.id), x: e.x, y: e.y });
     this.fx.push({ t: 'ring', x: e.x, y: e.y, x2: e.radius + 14, y2: 0, life: 14, max: 14, color: '#9fffb0' });
-    this.toast(inf.length > free ? `${go.length} boarding, ${name} seats ${seats}` : `${go.length} boarding the ${name}`);
+    if (inf.length > free) this.toast(`Room for ${free} only`, 'note');
     sfx('ui_command'); say(e.kind, 'load');
     return true;
   }
   unloadApc(e: Ent) {
-    if (!e.cargo.length) { this.toast(this.emptyWhy(e.kind)); sfx('ui_error'); return; }
+    if (!e.cargo.length) { this.toast(this.emptyWhy(e.kind), 'note'); sfx('ui_error'); return; }
     this.issue({ t: 'unload', ids: [e.id] }); sfx('ui_command'); say(e.kind, 'unload');
   }
 
@@ -732,16 +809,16 @@ export class Game {
     const inf = sel.filter(u => UNITS[u.kind].cls === 'inf');
     if (!inf.length) return false;
     const word = FIELD_WORD[b.kind], seats = FIELD[b.kind].seats;
-    if (!b.built) { this.toast(`The ${word} is still being built`); sfx('ui_error'); return true; }
+    if (!b.built) { this.toast(`The ${word} is still being built`, 'note'); sfx('ui_error'); return true; }
     const free = seats - this.world.occupants(b).length;
-    if (free <= 0) { this.toast(`${cap(word)} full (${seats} infantry)`); sfx('ui_error'); return true; }
+    if (free <= 0) { this.toast(`${cap(word)} full`, 'note'); sfx('ui_error'); return true; }
     const go = inf.sort((a, c) => ((a.x - b.x) ** 2 + (a.y - b.y) ** 2) - ((c.x - b.x) ** 2 + (c.y - b.y) ** 2)).slice(0, free);
     this.issue({ t: 'load', ids: go.map(u => u.id), apc: b.id });
     const rest = sel.filter(u => !go.includes(u));
     if (rest.length) this.issue({ t: 'move', ids: rest.map(u => u.id), x: b.x, y: b.y });
     for (const u of go) this.sel.delete(u.id); // once inside they are run from the bunker
     this.fx.push({ t: 'ring', x: b.x, y: b.y, x2: b.radius + 14, y2: 0, life: 14, max: 14, color: '#9fffb0' });
-    this.toast(inf.length > free ? `${go.length} heading into the ${word} (room for ${free})` : `${go.length} heading into the ${word}`);
+    if (inf.length > free) this.toast(`Room for ${free} only`, 'note');
     sfx('ui_command'); sayGroup(go.map(u => u.kind), 'move');
     return true;
   }
@@ -779,16 +856,16 @@ export class Game {
   }
   placeBunker(apc: Ent, x: number, y: number) {
     const name = nameOfUnit(apc.kind), kind = UNITS[apc.kind].field!, word = FIELD_WORD[kind];
-    if (!this.world.get(apc.id)) { this.toast(`${name}: gone`); sfx('ui_error'); return; }
+    if (!this.world.get(apc.id)) { this.toast(`${name}: gone`, 'note'); sfx('ui_error'); return; }
     const why = this.world.bunkerBlock(this.me, x, y, this.bunkersPending(kind) - (apc.order.t === 'build' ? 1 : 0), kind);
     if (why) { // say why and keep aiming
-      this.toast(this.bunkerWhy(why, kind)); sfx('ui_error');
+      this.toast(this.bunkerWhy(why, kind), 'note'); sfx('ui_error');
       if (why !== 'limit' && why !== 'money') this.targetMode = { label: `Place ${word}`, bunker: apc.id, run: (a, b) => this.placeBunker(apc, a, b) };
       return;
     }
     this.issue({ t: 'bunker', apc: apc.id, x, y });
     this.fx.push({ t: 'ring', x, y, x2: BLDS[kind].radius + 8, y2: 0, life: 18, max: 18, color: '#ffe066' });
-    this.toast(`${name} on the way to ${kind === 'trench' ? 'dig' : 'build'} a ${word}`); sfx('ui_command'); say(apc.kind, 'move');
+    sfx('ui_command'); say(apc.kind, 'move');
   }
   bunkerRadial(b: Ent): Radial {
     const word = FIELD_WORD[b.kind], name = BLDS[b.kind].name;
@@ -810,15 +887,16 @@ export class Game {
   fooledBy(e: Ent) { return this.pl.alive && this.world.winner < 0 && this.world.disguisedTo(e, this.me); }
 
   inspect(e: Ent) {
-    if (this.fooledBy(e)) { this.toast(`${UNITS[startInf(this.pl.side)].name}: not answering orders`); return; }
-    if (e.type === 'derrick') this.toast(e.owner === this.me ? `Your derrick: +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second, and each derrick you hold trains units ${Math.round(DERRICK.build * 100)}% faster (up to ${DERRICK.buildMax})` : `Derrick: stand a unit next to it, then pay ${DERRICK.cost} supply to switch it on. Pays +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second and trains your units ${Math.round(DERRICK.build * 100)}% faster`);
-    else if (e.type === 'tower') this.toast(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply per second. Stand a unit next to it to capture.`);
-    else if (e.type === 'crate' && e.rig >= 0 && (this.world.isAlly(e.rig, this.me) || this.world.foundBy(e, this.me))) this.toast(this.world.isAlly(e.rig, this.me) ? 'Rigged crate: it blows up under the enemy who takes it' : 'Rigged crate! Send Engineers to defuse it, or keep away');
-    else if (e.type === 'crate') this.toast(e.kind === 'power' ? 'Power crate: drive any ground unit over it for 25, 50 or 75 power'
-      : e.kind === 'vehicle' ? 'Vehicle crate: drive any ground unit over it for a free random vehicle'
-      : `Supply crate: drive any ground unit over it for +${e.value || RULES.crateValue}`);
-    else if (e.type === 'unit') { const d = UNITS[e.kind]; this.toast(`${this.whose(e.owner)} ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
-    else if (e.type === 'bld') this.toast(`${this.whose(e.owner)} ${this.bldName(e.kind, e.owner)}`);
+    const tell = (t: string) => this.toast(t, 'note');
+    if (this.fooledBy(e)) { tell(`${UNITS[startInf(this.pl.side)].name}: not answering orders`); return; }
+    if (e.type === 'derrick') tell(e.owner === this.me ? `Your derrick: +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply/s, units train ${Math.round(DERRICK.build * 100)}% faster (up to ${DERRICK.buildMax})` : `Derrick: stand a unit next to it, then pay ${DERRICK.cost} supply to switch it on. Pays +${+(DERRICK.income * RULES.supplyMul).toFixed(2)} supply per second and trains your units ${Math.round(DERRICK.build * 100)}% faster`);
+    else if (e.type === 'tower') tell(`Signal mast: +${+(RULES.towerPower * e.value).toFixed(2)} power, +${+(RULES.towerSupply * e.value * RULES.supplyMul).toFixed(2)} supply/s. Stand a unit next to it to capture.`);
+    else if (e.type === 'crate' && e.rig >= 0 && (this.world.isAlly(e.rig, this.me) || this.world.foundBy(e, this.me))) tell(this.world.isAlly(e.rig, this.me) ? 'Rigged crate: it blows up under the enemy who takes it' : 'Rigged crate! Send Engineers to defuse it, or keep away');
+    else if (e.type === 'crate') tell(e.kind === 'power' ? 'Power crate: drive a unit over it for 25, 50 or 75 power'
+      : e.kind === 'vehicle' ? 'Vehicle crate: drive a unit over it for a free random vehicle'
+      : `Supply crate: drive a unit over it for +${e.value || RULES.crateValue}`);
+    else if (e.type === 'unit') { const d = UNITS[e.kind]; tell(`${this.whose(e.owner)} ${d.name}: strong vs ${clsNames(d.strong)}, weak vs ${clsNames(d.weak)}`); }
+    else if (e.type === 'bld') tell(`${this.whose(e.owner)} ${this.bldName(e.kind, e.owner)}`);
   }
 
   whose(o: number) { return this.world.isAlly(this.me, o) ? `${this.nameOf(o)}'s` : this.world.players.length > 2 ? `${this.nameOf(o)}'s` : 'Enemy'; }
@@ -856,8 +934,8 @@ export class Game {
   aimSuper(pts: { x: number; y: number }[]) {
     const d = SUPERS[this.pl.side], n = d.aim === 'rods' ? SUPER_FX.rods : 1;
     this.targetMode = { label: n > 1 ? `${d.name}, rod ${pts.length + 1} of ${n}` : d.name, super: pts, run: (x, y) => {
-      const why = this.superBlock(); if (why) { this.toast(why); sfx('ui_error'); return; }
-      if (!this.world.canStrike(this.me, x, y)) { this.toast('You can only aim where your side has seen'); sfx('ui_error'); this.aimSuper(pts); return; }
+      const why = this.superBlock(); if (why) { this.toast(why, 'note'); sfx('ui_error'); return; }
+      if (!this.world.canStrike(this.me, x, y)) { this.toast('You can only aim where your side has seen', 'note'); sfx('ui_error'); this.aimSuper(pts); return; }
       const all = [...pts, { x, y }];
       this.fx.push({ t: 'ring', x, y, x2: 60, y2: 0, life: 18, max: 18, color: '#ffe066' }); sfx('ui_command', 0.8);
       if (all.length < n) this.aimSuper(all); else this.issue({ t: 'super', pts: all, dir: this.aimDir });
@@ -888,12 +966,11 @@ export class Game {
     const near = () => this.ownNear(e.x, e.y, d.aim === 'lane' ? SUPER_FX.lane.len / 2 : (e.x2 || 0) + 60) || this.world.shots.some(s => s.owner === e.owner && s.pts.some(p => this.ownNear(p.x, p.y, d.r + 40)));
     const bare = d.name.replace(/^The /, ''); // after "Your" or "Enemy"
     switch (e.cls) {
-      case 'start': if (!mine) { this.toast(`${who} ${d.bld} is going up: ${d.name} on the way`); if (!ally) { sfx('under_attack', 0.7); this.lastAlert = { x: e.x, y: e.y }; } } break;
-      case 'ready': this.toast(mine ? `${d.name} is ready to fire` : `${who} ${bare} is ready`); superSfx('ready', side, mine || ally ? 0.8 : 1); if (!mine && !ally) this.lastAlert = { x: e.x, y: e.y }; break;
+      case 'start': if (!mine) { this.toast(`${who} ${d.bld} is going up`, ally ? 'info' : 'alert'); if (!ally) { sfx('under_attack', 0.7); this.lastAlert = { x: e.x, y: e.y }; } } break;
+      case 'ready': if (!ally) this.toast(mine ? `${d.name} is ready to fire` : `${who} ${bare} is ready`, mine ? 'info' : 'alert'); superSfx('ready', side, mine || ally ? 0.8 : 1); if (!mine && !ally) this.lastAlert = { x: e.x, y: e.y }; break;
       case 'aim':
         superSfx('aim', side); hush(3);
-        if (mine || ally) this.toast(`${who} ${bare}: ${SUPER.delay / TICK_HZ} seconds`);
-        else { this.toast(near() ? `${d.name} is coming down on you! ${d.tip}` : `Enemy ${bare} incoming. ${d.tip}`); this.lastAlert = { x: e.x, y: e.y }; }
+        if (!mine && !ally) { this.toast(near() ? `${d.name} is coming down on you! ${d.tip}` : `Enemy ${bare} incoming`, 'alert'); this.lastAlert = { x: e.x, y: e.y }; }
         break;
       case 'hit': case 'rod':
         if (ear > 0) superSfx(e.cls, side, ear, pan);
@@ -923,8 +1000,8 @@ export class Game {
   // the DIR8 direction closest to "left to right on screen", so the airstrike line starts level with the camera
   screenRightDir() { const a = this.s2w(0, 0), b = this.s2w(100, 0); const ang = Math.atan2(b.y - a.y, b.x - a.x); return ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8; }
   castPower(k: PowerKind, x: number, y: number) {
-    if (!this.powerReady(k)) { this.toast(this.powerReason(k) || 'Not ready'); sfx('ui_error'); return; }
-    if (!this.world.canAim(this.me, k, x, y)) { this.toast('You can only aim where your side has seen. A Recon flare lights up the dust.'); sfx('ui_error'); this.targetMode = { label: this.power(k).name, power: k, run: (a, b) => this.castPower(k, a, b) }; return; }
+    if (!this.powerReady(k)) { this.toast(this.powerReason(k) || 'Not ready', 'note'); sfx('ui_error'); return; }
+    if (!this.world.canAim(this.me, k, x, y)) { this.toast('You can only aim where your side has seen', 'note'); sfx('ui_error'); this.targetMode = { label: this.power(k).name, power: k, run: (a, b) => this.castPower(k, a, b) }; return; }
     this.issue({ t: 'power', kind: k, x, y, dir: this.aimDir });
     this.fx.push({ t: 'ring', x, y, x2: Math.min(80, this.power(k).r), y2: 0, life: 18, max: 18, color: '#ffe066' });
   }
@@ -935,7 +1012,6 @@ export class Game {
   setRally(b: Ent, x: number, y: number) {
     this.issue({ t: 'rally', base: b.id, x, y });
     this.fx.push({ t: 'ring', x, y, x2: 26, y2: 0, life: 18, max: 18, color: '#ffe066' });
-    this.toast('Rally point set');
   }
 
   // ----- radial menus -----
@@ -944,7 +1020,7 @@ export class Game {
   radialConfirm() {
     const r = this.radial; if (!r) return;
     const it = r.items[r.hi]; if (!it) return;
-    if (!it.enabled()) { this.toast(it.reason ? it.reason() : 'Not available'); sfx('ui_error'); return; }
+    if (!it.enabled()) { this.toast(it.reason ? it.reason() : 'Not available', 'note'); sfx('ui_error'); return; }
     sfx('ui_radial');
     it.run();
     this.onChange();
@@ -984,7 +1060,7 @@ export class Game {
       enabled: () => !this.upgradeBlock(b), reason: () => this.upgradeBlock(b),
       badge: () => { const nx = this.world.nextLevel(b), lv = b.type === 'tower' ? b.laser : b.lvl; return b.upProg > 0 && nx && !b.upGen ? `${Math.floor(100 * b.upProg / sec(nx.time))}%` : !nx ? 'L' + lv : this.pl.tier < nx.tier ? '🔒' : `L${lv + 1}`; },
       progress: () => { const nx = this.world.nextLevel(b); return b.upProg > 0 && nx && !b.upGen ? b.upProg / sec(nx.time) : 0; },
-      run: () => { this.issue({ t: 'upgrade', bld: b.id }); this.toast(b.type === 'tower' ? `Fitting a Level ${b.laser + 1} laser (uses ${LASER.levels[b.laser].drain * b.value}⚡/s of this mast's power)` : `Upgrading ${BLDS[b.kind].name} to Level ${b.lvl + 1}`); },
+      run: () => { this.issue({ t: 'upgrade', bld: b.id }); },
     };
     if (b.type === 'tower' || !BLDS[b.kind].trains) {
       liveSub(it, () => { const nx = this.world.nextLevel(b); return !nx ? 'max' : this.pl.tier < nx.tier ? `🔒 T${nx.tier}` : this.costText(nx.s, nx.p); });
@@ -1030,19 +1106,18 @@ export class Game {
   }
   sellNow(b: Ent) {
     const why = this.sellBlock(b);
-    if (why) { this.toast(why); sfx('ui_error'); return false; }
+    if (why) { this.toast(why, 'note'); sfx('ui_error'); return false; }
     this.issue(b.built ? { t: 'sell', bld: b.id } : { t: 'cancel', bld: b.id });
     this.radial = null; this.selBld = 0;
-    this.toast(b.built ? `Selling ${this.bldName(b.kind, b.owner)}` : `${this.bldName(b.kind, b.owner)} cancelled, full refund`);
     return true;
   }
   // Delete key: sell the selected building (asks once through the confirm radial)
   sellSelected() {
     const b = this.selBld ? this.world.get(this.selBld) : undefined;
-    if (!b || b.type !== 'bld' || b.owner !== this.me) { this.toast('Select one of your buildings to sell'); return; }
+    if (!b || b.type !== 'bld' || b.owner !== this.me) { this.toast('Select one of your buildings to sell', 'note'); return; }
     if (this.radial && this.radial.title.startsWith('Sell ')) { this.sellNow(b); return; }
     const why = this.sellBlock(b);
-    if (why) { this.toast(why); sfx('ui_error'); return; }
+    if (why) { this.toast(why, 'note'); sfx('ui_error'); return; }
     this.radial = this.confirmSell(b, null);
     sfx('ui_radial');
   }
@@ -1079,7 +1154,7 @@ export class Game {
       enabled: () => !this.genBlock(t), reason: () => this.genBlock(t),
       badge: () => { const nx = this.world.nextGen(t); return t.upProg > 0 && t.upGen && nx ? `${Math.floor(100 * t.upProg / sec(nx.time))}%` : !nx ? 'L' + (t.gen + 1) : this.pl.tier < nx.tier ? '🔒' : `L${t.gen + 2}`; },
       progress: () => { const nx = this.world.nextGen(t); return t.upProg > 0 && t.upGen && nx ? t.upProg / sec(nx.time) : 0; },
-      run: () => { this.issue({ t: 'upgrade', bld: t.id, gen: true }); this.toast(`Upgrading the mast generator to Level ${t.gen + 2}`); },
+      run: () => { this.issue({ t: 'upgrade', bld: t.id, gen: true }); },
     };
     liveSub(gen, () => { const nx = this.world.nextGen(t); return !nx ? 'max' : this.pl.tier < nx.tier ? `🔒 T${nx.tier}` : this.costText(nx.s, nx.p); });
     Object.defineProperty(gen, 'info', { get: () => genInfo(t.gen, t.value) });
@@ -1118,7 +1193,7 @@ export class Game {
         reason: () => this.pl.salvage ? 'Already researched' : this.pl.salvageProg ? 'Already researching' : this.shortReason(SALVAGE.s, SALVAGE.p, SALVAGE.tier),
         badge: () => this.pl.salvage ? '✓' : this.pl.salvageProg ? `${Math.floor(100 * this.pl.salvageProg / sec(SALVAGE.time))}%` : this.pl.tier < SALVAGE.tier ? '🔒' : '',
         progress: () => this.pl.salvageProg ? this.pl.salvageProg / sec(SALVAGE.time) : 0,
-        run: () => { this.issue({ t: 'research', base: base.id, kind: 'salvage' }); this.toast(`Researching ${SALVAGE.name}`); } };
+        run: () => { this.issue({ t: 'research', base: base.id, kind: 'salvage' }); } };
       liveSub(sv, () => this.pl.salvage ? 'done' : this.pl.tier < SALVAGE.tier ? `🔒 T${SALVAGE.tier}` : this.costText(SALVAGE.s, SALVAGE.p));
       r.items.push(sv);
       r.items.push({ label: 'Expand', sub: `outpost ${this.world.costOf('outpost', this.me).s}`, info: 'Jump to the nearest free expansion site', enabled: () => !!this.nearestSite(base),
@@ -1142,7 +1217,7 @@ export class Game {
         badge: () => d.tier > this.pl.tier ? '🔒' : '',
         enabled: () => d.tier <= this.pl.tier && this.afford(c.s, c.p) && !base.slots[slot] && !this.atMax(k),
         reason: () => (base.slots[slot] ? 'Slot taken' : this.atMax(k) ? `Only ${d.max} each` : this.shortReason(c.s, c.p, d.tier)),
-        run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; this.toast(`Building ${this.bldName(k, this.me)}`); },
+        run: () => { this.issue({ t: 'build', base: base.id, slot, kind: k }); this.radial = null; this.selBld = 0; },
       };
     });
     items.forEach((it, i) => { const k = builds[i], d = BLDS[k], c = this.world.costOf(k, this.me); liveSub(it, () => d.tier > this.pl.tier ? `🔒 T${d.tier}` : this.atMax(k) ? 'built' : this.costText(c.s, c.p)); });
@@ -1189,7 +1264,7 @@ export class Game {
       reason: () => pl().camo ? 'Already researched' : pl().camoProg ? 'Already researching' : this.shortReason(R.s, R.p, R.tier),
       badge: () => pl().camo ? '✓' : pl().camoProg ? `${Math.floor(100 * pl().camoProg / sec(R.time))}%` : pl().tier < R.tier ? '🔒' : '',
       progress: () => pl().camoProg ? pl().camoProg / sec(R.time) : 0,
-      run: () => { const b = at(); if (b) { this.issue({ t: 'research', base: b.id, kind: 'camo' }); this.toast(`Researching ${R.name}`); } } };
+      run: () => { const b = at(); if (b) { this.issue({ t: 'research', base: b.id, kind: 'camo' }); } } };
     liveSub(it, () => pl().camo ? 'done' : pl().tier < R.tier ? `🔒 T${R.tier}` : this.costText(R.s, R.p));
     return it;
   }
@@ -1210,11 +1285,11 @@ export class Game {
         reason: () => site.taken ? 'Already built on' : !ground().length ? 'You need a unit to send there' : this.shortReason(cost, 0),
         run: () => {
           this.radial = null; this.selBld = 0;
-          if (near()) { this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost'); return; }
+          if (near()) { this.issue({ t: 'outpost', site: site.id }); return; }
           const u = ground().sort((a, b) => ((a.x - site.x) ** 2 + (a.y - site.y) ** 2) - ((b.x - site.x) ** 2 + (b.y - site.y) ** 2))[0];
           this.issue({ t: 'move', ids: [u.id], x: site.x + (u.x < site.x ? -70 : 70), y: site.y });
           this.pendingOutpost = { site: site.id, unit: u.id };
-          this.toast(`${UNITS[u.kind].name.replace(' (super unit)', '')} on the way, outpost starts on arrival`);
+          this.toast(`${UNITS[u.kind].name.replace(' (super unit)', '')} on the way to build`, 'note');
         } },
     ] };
   }
@@ -1229,7 +1304,7 @@ export class Game {
       this.pendingOutpost = null;
       const cost = this.world.costOf('outpost', this.me).s;
       if (!this.afford(cost, 0)) { this.toast(this.shortReason(cost, 0) + ' for the outpost'); return; }
-      this.issue({ t: 'outpost', site: site.id }); this.toast('Building outpost');
+      this.issue({ t: 'outpost', site: site.id });
     }
   }
 

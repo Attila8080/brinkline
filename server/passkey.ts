@@ -63,7 +63,7 @@ function checkClient(cd: ClientData, type: string, challenge: string, allowed: s
 }
 
 // Registration ("Save a passkey"): returns the credential id and its public key to store
-export async function verifyCreate(cred: { id: string; clientDataJSON: string; attestationObject: string }, challenge: string, allowed: string[]) {
+export async function verifyCreate(cred: { id: string; clientDataJSON: string; attestationObject: string }, challenge: string, allowed: string[], uv = false) {
   const cdRaw = b64u.dec(cred.clientDataJSON);
   const rpId = checkClient(clientData(cdRaw), 'webauthn.create', challenge, allowed);
   const att = cbor(b64u.dec(cred.attestationObject)).v as Map<string, any>;
@@ -71,6 +71,7 @@ export async function verifyCreate(cred: { id: string; clientDataJSON: string; a
   if (!same(ad.slice(0, 32), await sha256(rpId))) throw new Error('wrong site');
   const flags = ad[32];
   if (!(flags & 0x01) || !(flags & 0x40)) throw new Error('no user presence or no key');
+  if (uv && !(flags & 0x04)) throw new Error('no Face ID, fingerprint or PIN'); // the admin console insists on it
   const idLen = (ad[53] << 8) | ad[54];
   const cid = ad.slice(55, 55 + idLen);
   if (b64u.enc(cid) !== cred.id) throw new Error('id mismatch');
@@ -79,12 +80,13 @@ export async function verifyCreate(cred: { id: string; clientDataJSON: string; a
 }
 
 // Sign-in ("Sign in with passkey"): checks the signature with the stored key
-export async function verifyGet(cred: { clientDataJSON: string; authenticatorData: string; signature: string }, key: { jwk: string; alg: number }, challenge: string, allowed: string[]) {
+export async function verifyGet(cred: { clientDataJSON: string; authenticatorData: string; signature: string }, key: { jwk: string; alg: number }, challenge: string, allowed: string[], uv = false) {
   const cdRaw = b64u.dec(cred.clientDataJSON);
   const rpId = checkClient(clientData(cdRaw), 'webauthn.get', challenge, allowed);
   const ad = b64u.dec(cred.authenticatorData);
   if (!same(ad.slice(0, 32), await sha256(rpId))) throw new Error('wrong site');
   if (!(ad[32] & 0x01)) throw new Error('no user presence');
+  if (uv && !(ad[32] & 0x04)) throw new Error('no Face ID, fingerprint or PIN');
   const data = new Uint8Array(ad.length + 32); data.set(ad); data.set(await sha256(cdRaw), ad.length);
   const sig = b64u.dec(cred.signature), jwk = JSON.parse(key.jwk);
   const ok = key.alg === -7

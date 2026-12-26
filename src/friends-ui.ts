@@ -7,6 +7,7 @@ import { FourwayUi } from './fourway-ui';
 import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc, hasPasskeys } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
+import { setMyTag, takeUnsentTag, who } from './tags';
 import type { OnlineUi } from './online-ui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -51,6 +52,8 @@ export class FriendsUi {
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
     this.fc.onSignedIn = n => on.saveName(n);
+    this.fc.takeTag = takeUnsentTag;
+    this.fc.onTag = t => setMyTag(t, false);
     this.fc.onIncoming = i => this.incoming(i);
     $('#fr-box').hidden = false;
     $('#b-invite').hidden = false;
@@ -100,7 +103,7 @@ export class FriendsUi {
 
   note(t: string) {
     for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note']) $(id).textContent = t;
-    if (!this.on.host.current()) this.on.host.toast(t);
+    if (!this.on.host.current()) this.on.host.toast(t); // a quiet note
   }
 
   // what friends see about us, and invites that waited for the end of a match
@@ -121,7 +124,7 @@ export class FriendsUi {
       if (this.pendingAdd !== this.fc.me.code) { this.fc.add(this.pendingAdd); this.note(`Friend request sent to ${fmtFc(this.pendingAdd)}`); }
       this.pendingAdd = '';
     }
-    $('#fr-code').textContent = this.fc.me ? fmtFc(this.fc.me.code) : this.fc.connected ? '…' : 'connecting…';
+    $('#fr-code').textContent = this.fc.me ? fmtFc(this.fc.me.code) : this.fc.closed ? 'closed' : this.fc.connected ? '…' : 'connecting…';
     const box = $('#fr-list');
     const focused = this.focusKey(box);
     box.innerHTML = '';
@@ -145,7 +148,7 @@ export class FriendsUi {
   row(f: FriendEntry) {
     const b = document.createElement('button'); b.className = 'mb fr' + (f.rel === 'in' ? ' req' : ''); b.dataset.code = f.code;
     const dot = document.createElement('i'); dot.className = 'dot ' + (f.rel === 'f' ? f.st || 'off' : '');
-    const name = document.createElement('span'); name.textContent = f.name;
+    const name = who(f.tag || '', f.name); name.classList.add('plate');
     const em = document.createElement('em');
     em.textContent = f.rel === 'in' ? 'wants to be friends' : f.rel === 'out' ? 'request sent' : f.rel === 'x' ? 'blocked' : STATUS_TEXT[f.st || 'off'] + (f.st === 'lobby' && f.open ? ' · seat free' : '');
     b.append(dot, name, em);
