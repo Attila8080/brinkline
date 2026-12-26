@@ -1,7 +1,7 @@
 // The Recast on screen: every unit, falling to pieces and coming back, the Relay's circle, a vehicle taken over, in both
 // views, played as the Recast and against them. Also the side picker, the train menu and the unit guide tab.
 // Run: node build.mjs && node test/android-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { createServer } from 'http';
 import { readFileSync } from 'fs';
 const MIME = { html: 'text/html', js: 'text/javascript', webp: 'image/webp', png: 'image/png', m4a: 'audio/mp4' };

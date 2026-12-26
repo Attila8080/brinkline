@@ -1,5 +1,5 @@
 // Start menu cards and panels, as a player sees them (not the inline test layout): touch, mouse and controller.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + name, extra); if (!ok) fails++; };

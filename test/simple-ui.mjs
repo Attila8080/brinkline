@@ -8,6 +8,7 @@ const URL = 'file:///home/user/brinkline/dist/index.html';
 // who starts where: tests (webdriver) start in Advanced; a device that played before is a veteran and keeps Advanced
 {
   const ctx = await browser.newContext(); const page = await ctx.newPage();
+  await page.addInitScript(() => { window.__agreed = true; });
   await page.goto(URL); await page.waitForTimeout(300);
   check('fresh test browser starts in Advanced', await page.evaluate(() => localStorage.getItem('brinkline.menus')) === 'advanced');
   check('fresh device is not a veteran', await page.evaluate(() => localStorage.getItem('brinkline.menus.vet')) === null);
@@ -17,12 +18,26 @@ const URL = 'file:///home/user/brinkline/dist/index.html';
   await ctx.close();
 }
 
+// a real new player (no webdriver): the welcome page first, then the Simple menus; someone who played before: the notice, then Advanced
+for (const who of ['new', 'veteran']) {
+  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }); const page = await ctx.newPage();
+  await page.addInitScript(w => { Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); if (!sessionStorage.getItem('x')) { localStorage.clear(); if (w === 'veteran') localStorage.setItem('brinkline.diff', 'normal'); sessionStorage.setItem('x', '1'); } }, who);
+  await page.goto(URL); await page.waitForTimeout(500); await page.tap('#b-press'); await page.waitForTimeout(300);
+  const first = await page.evaluate(() => document.querySelector('.overlay.show')?.id);
+  check(`${who}: ${who === 'new' ? 'welcome page' : 'statistics notice'} comes first`, first === (who === 'new' ? 'welcome' : 'notice'), first);
+  await page.evaluate(() => document.querySelector('.overlay.show #b-accept, .overlay.show #b-nt-yes')?.click()); await page.waitForTimeout(400);
+  const st = await page.evaluate(() => ({ ov: document.querySelector('.overlay.show')?.id, m: localStorage.getItem('brinkline.menus'), cards: [...document.querySelectorAll('#start .scard')].filter(e => e.offsetParent).length }));
+  check(`${who}: then the start screen in ${who === 'new' ? 'Simple' : 'Advanced'}`, st.ov === 'start' && st.m === (who === 'new' ? 'simple' : 'advanced') && st.cards === (who === 'new' ? 2 : 0), JSON.stringify(st));
+  await ctx.close();
+}
+
 for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width: 1920, height: 1080, n: 'tv' }, { width: 390, height: 844, n: 'portrait', touch: true }]) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: !!vp.touch, isMobile: !!vp.touch });
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(() => {
+    window.__agreed = true;
     if (!sessionStorage.getItem('x')) { localStorage.clear(); localStorage.setItem('brinkline.menus', 'simple'); sessionStorage.setItem('x', '1'); }
     const pad = { id: 'fake xbox', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
     window.__pad = pad; navigator.getGamepads = () => [pad];
@@ -54,11 +69,11 @@ for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width:
   // Settings: one short list
   await tap('#b-settings'); await page.waitForTimeout(200);
   const rows = await page.evaluate(() => [...document.querySelectorAll('#sh-settings .row')].filter(r => r.offsetParent).map(r => r.querySelector('label').textContent));
-  check(`${vp.n}: Simple Settings = Menus, Interface size, Sound, Music, Subtitles`, rows.join() === 'Menus,Interface size,Sound,Music,Subtitles', rows.join());
+  check(`${vp.n}: Simple Settings = Menus, Interface size, Sound, Music, Subtitles, statistics switch`, rows.join() === 'Menus,Interface size,Sound,Music,Subtitles,Help improve the game', rows.join());
   check(`${vp.n}: no tabs in Simple Settings`, await seen('#sh-settings .tab') === 0);
   // switch to Advanced from Settings: everything comes back, choices kept
   await tap('#sh-settings [data-dd=menus] .ddb'); await tap('#sh-settings [data-dd=menus] li[data-v=advanced]');
-  check(`${vp.n}: Advanced Settings has the tabs again`, await seen('#sh-settings .tab') === 3);
+  check(`${vp.n}: Advanced Settings has the tabs again`, await seen('#sh-settings .tab') === 4);
   await tap('#sh-settings [data-shclose]'); await tap('[data-mode=ai]');
   check(`${vp.n}: Advanced shows the four cards`, await seen('#start .cards [data-sheet]') === 4 && await seen('#start .scard') === 0);
   check(`${vp.n}: the switch says Advanced`, await page.evaluate(() => document.querySelector('[data-menus=advanced]').classList.contains('on')));

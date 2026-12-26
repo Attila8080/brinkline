@@ -20,6 +20,8 @@ const no = (msg: string): never => { throw new AdminError(msg); };
 const fc = (c: string) => c.slice(0, 3) + '-' + c.slice(3);
 
 export class AdminHub {
+  /** the match statistics' own store: view, dump, load */
+  stats: (op: 'view' | 'dump' | 'load', a?: unknown) => Promise<any> = async () => null;
   constructor(public hub: Hub, public tx: (f: () => void) => void = f => f()) {}
   get sql() { return this.hub.sql; }
 
@@ -173,7 +175,8 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     }
     return { note: `Exported the data of ${h.label(p)}`, data: out };
   },
-  dump(h) { return { dump: h.dump() }; },
+  async stats(h, a) { return { stats: { ...await h.stats('view', a.ver), players: h.hub.acc.players() } }; },
+  async dump(h) { return { dump: { ...h.dump(), stats: await h.stats('dump').catch(() => null) } }; }, // accounts are copied even when the statistics can't be
   due(h) { // nightly: accounts whose 30 days are over
     const due = h.sql("SELECT pid FROM acct WHERE state = 'deleted' AND purge_at <= ?", h.hub.now()).map(r => r.pid as string);
     const names = due.map(d => { const p = h.hub.player(d); return p ? h.label(p) : d; });
@@ -287,7 +290,7 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     h.kick(p.id, 'Account restored'); h.refresh(p.id);
     return { note: `Rolled ${h.label(p)} back to the copy of ${new Date(d.at).toISOString().slice(0, 16).replace('T', ' ')} UTC${n ? `, with ${n} newer result${n > 1 ? 's' : ''} added` : ''}${readable ? '' : '. That copy has no readable record, so their results stay as they are now'}` };
   },
-  restoreAll(h, a) { h.restoreAll(a.dump); return { note: `Restored everyone to the copy of ${new Date(a.dump.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` }; },
+  async restoreAll(h, a) { h.restoreAll(a.dump); if (a.dump.stats) await h.stats('load', a.dump.stats).catch(() => {}); return { note: `Restored everyone to the copy of ${new Date(a.dump.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` }; },
   claimYes(h, a) {
     const s = SLOTS.find(x => x.id === a.slot) || no('Unknown profile'), p = h.who(a.pid);
     if (s.id === ADMIN_SLOT || pidOf(h.sql, s.id) || slotOf(h.sql, p.id) || !h.sql('SELECT 1 FROM fwreq WHERE slot = ? AND pid = ?', s.id, p.id).length) no('That claim is not waiting any more');

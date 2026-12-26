@@ -1,7 +1,7 @@
 // Browser test: save a passkey, wipe the browser's storage, sign back in with the passkey.
 // Uses Chromium's virtual authenticator (like Face ID / a fingerprint that always says yes).
 // Run the relay first (npm run relay), build with RELAY_URL=ws://localhost:8787, then: node test/passkey-ui.mjs
-import { chromium, devices } from 'playwright-core';
+import { chromium, devices } from './browser.mjs';
 import { createServer } from 'http';
 import { readFileSync, existsSync } from 'fs';
 import { join, extname } from 'path';

@@ -1,6 +1,6 @@
 // Sniper on a phone-sized screen and on PC: Barracks menu (Sniper + Camouflage), camouflaged snipers, Aimed shot.
 // Build first (npm run build). Saves screenshots to /tmp/sniper-*.png.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = [];
 async function open(phone) {

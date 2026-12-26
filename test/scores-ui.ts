@@ -2,7 +2,7 @@
 // that ends with points for both. Starts its own relay with a few made-up players.
 // Run: npm run scoresuitest [-- folder for screenshots]
 import './env';
-import { chromium, Page } from 'playwright-core';
+import { chromium, Page } from './browser.mjs';
 import { startRelay } from '../server/node-relay';
 import { R, tagNorm } from '../src/record';
 import { MatchOver, Seat } from '../server/account';
@@ -16,7 +16,7 @@ const names = ['Dust Lord', 'Iron Bea', 'Copper Fox', 'Mike Tango', 'Night Heron
 const tags = ['BT81G15022B', '', '', '', '', '', '', '', '', '', '', ''], ABC = 'CDEFGHJKLMNPQRTVWXYZ';
 const bots = names.map((n, i) => { const id = (i + 1).toString(16).padStart(2, '0').repeat(12), code = 'BCDF' + ABC[i % 20] + ABC[(i * 7) % 20]; sql('INSERT INTO players(id, khash, code, name, norm, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'h' + i, code, n, tagNorm(n), day, day); return { id, code, name: n }; });
 let mid = 1;
-const play = (codes: string[], sides: string[], mode = 'score15') => { const seats: Seat[] = codes.map((fc, i) => ({ fc, side: sides[i % sides.length], team: i, foes: ['us'], r: i ? R.loss : R.win, left: false, place: i + 1, score: 14000 - i * 2700 + mid * 13, kills: 5, lost: 5, masts: 1, caps: 0, powers: 1, grade: 60, apm: 40 })); const over: MatchOver = { id: mid++, secs: 900, mode, size: codes.length === 4 ? 'ffa4' : '1v1', map: 'fault-line', versus: true, seats }; hub.result({ players: [], winners: [], over }); };
+const play = (codes: string[], sides: string[], mode = 'score15') => { const seats: Seat[] = codes.map((fc, i) => ({ fc, side: sides[i % sides.length], team: i, foes: ['us'], r: i ? R.loss : R.win, left: false, place: i + 1, score: 14000 - i * 2700 + mid * 13, kills: 5, lost: 5, masts: 1, caps: 0, powers: 1, grade: 60, apm: 40, seat: 0, skip: false, dev: 0, units: [], used: [] })); const over: MatchOver = { id: mid++, secs: 900, mode, size: codes.length === 4 ? 'ffa4' : '1v1', map: 'fault-line', versus: true, bots: false, seats }; hub.result({ players: [], winners: [], over }); };
 const clan = (name: string, tag: string, who: number[]) => { sql("INSERT INTO clan(name, norm, tag, badge, open, created, season, pts, peak, w, l, reports) VALUES (?, ?, ?, 'BT81G15022B', 1, ?, ?, 0, 0, 3, 1, 0)", name, tagNorm(name), tag, day - 1, hub.scores.season); const id = sql('SELECT id FROM clan WHERE tag = ?', tag)[0].id; who.forEach((w, i) => sql("INSERT INTO clanpts VALUES (?, ?, '', 0, ?, ?, ?, ?)", id, bots[w].id, hub.scores.season, day, day, i ? 0 : 2)); hub.scores.clans.count(id); };
 clan('Iron Wolves', 'IW', [0, 3, 6]); clan('Dust Devils', 'DD', [1, 4]); clan('Night Shift', 'NS', [2, 5, 7, 8, 9]);
 for (let r = 0; r < 14; r++) play([0, 1, 2, 3].map(k => bots[(k * k + k * r + r) % 12].code).filter((c, i, l) => l.indexOf(c) === i), ['us', 'china', 'us'], r % 2 ? 'score30' : 'score15');

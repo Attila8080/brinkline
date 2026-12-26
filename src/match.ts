@@ -5,6 +5,8 @@ import { Game, Setup } from './game';
 import { RelayClient, MatchCfg, NetEvent, speedOf, resolveMap } from './net';
 import { Frame } from './lockstep';
 import { baseReport, Device } from './report';
+import { ST_DEVICES, powerList, unitList } from './stats';
+import { counted } from './consent';
 import { winOf, teamsLabel, weatherOf, sideOf } from './data';
 
 export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
@@ -42,7 +44,7 @@ export class OnlineMatch {
     // the match was decided: tell the relay which people won (it only rates 4-way members)
     this.game.onOver = () => {
       const wt = this.game.world.winTeam;
-      client.send({ k: 'res', w: cfg.players.filter(p => p.peer !== undefined && p.team === wt).map(p => p.peer), p: cfg.map, s: this.rows(), m: this.mine() });
+      client.send({ k: 'res', w: cfg.players.filter(p => p.peer !== undefined && p.team === wt).map(p => p.peer), p: cfg.map, s: this.rows(), m: this.mine(), x: this.game.world.players.map(p => [unitList(p.stats.made, p.stats.gone), powerList(p.stats.pw)]), n: counted() ? 0 : 1 });
     };
     // knocked out while the others play on: my own grade now, in case I leave before the end
     this.game.onOut = () => client.send({ k: 'mine', m: this.mine() });
@@ -57,7 +59,7 @@ export class OnlineMatch {
   }
   mine(): number[] {
     const g = this.game, r = baseReport(g.world, g.me, g.selections, g.mainDevice() as Device, g.speed);
-    return [Math.round(r.absolute), Math.min(999, Math.round(r.apm))];
+    return [Math.round(r.absolute), Math.min(999, Math.round(r.apm)), ST_DEVICES.indexOf(g.mainDevice()) + 1];
   }
   handle(e: NetEvent) {
     if (e.k === 'msg' && e.d && e.d.k === 'f') {

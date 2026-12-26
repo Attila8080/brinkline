@@ -1,6 +1,6 @@
 // Voices of the other sides: every line of China and the Ashen has a file that plays, only the player's
 // own side is preloaded, and each unit says its own words.  npm run build && node test/voice-sides.mjs
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { spawn, execFileSync } from 'child_process';
 import { readdirSync } from 'fs';
 execFileSync('npx', ['esbuild', 'src/voice-lines.ts', '--format=esm', '--outfile=/tmp/voice-lines.mjs', '--log-level=warning']);

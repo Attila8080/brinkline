@@ -1,7 +1,7 @@
 // Elevated maps through the real start menu: Terrain = Elevated, pick a map, the match is forced to iso and the
 // view toggle stays locked; then the player's own top-down view comes back. Screenshots to /tmp/elev-*.png.
 // Run: npm run build && node test/elev-ui.mjs [map-id]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const MAP = process.argv[2] || 'mesa-divide';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = [];

@@ -23,6 +23,10 @@ class_name = "FriendsDO"
 name = "MATCH"
 class_name = "MatchDO"
 
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "StatsDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -36,3 +40,8 @@ new_sqlite_classes = ["FriendsDO"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["MatchDO"]
+
+# v4: match statistics for game development (totals only, nothing about who played)
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["StatsDO"]

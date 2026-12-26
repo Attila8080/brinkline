@@ -10,6 +10,7 @@ import { CODE_ALPHABET, cleanName, validCode } from './room';
 import { tagNorm } from '../src/record';
 import { verifyCreate, verifyGet, b64u } from './passkey';
 import { Accounts, initAccount, MatchOver } from './account';
+import { STATS_VER, expOf, noteDeltas } from '../src/stats';
 import { Scores, initScores } from './scores';
 import { initClans } from './clans';
 import { Ways, What, initWays, wayId, passId } from './ways';
@@ -26,6 +27,7 @@ export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts
 const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
 const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
+const STATS_PER_DAY = 80, NOTES = 5;
 const ADD_PER_HOUR = 10, AI_PER_HOUR = 120, NAME_PER_HOUR = 20, TAG_PER_HOUR = 60, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
@@ -243,6 +245,16 @@ export class Hub {
         if (this.limited('ai:' + me.id, AI_PER_HOUR, 3600e3)) break; // the browser keeps it and tries again later
         this.acc.ai(me.id, d.id, d.side, d.won === true, d.secs);
         c.send(JSON.stringify({ k: 'aiok', id: d.id })); break;
+      }
+      case 'gs': { // match statistics: a match against the computer or a mission began or ended, or a first step. Added to the totals, then forgotten
+        if (Array.isArray(d.n) && Number.isInteger(d.id)) {
+          for (const n of d.n.slice(0, NOTES)) { // too many from one player are dropped, so nobody can fill the totals
+            if (this.limited('gs:' + me.id, STATS_PER_DAY, 864e5)) break;
+            if (n?.v === STATS_VER) { const ds = noteDeltas(n, expOf(this.acc.matches(me.id))); if (ds.length) this.acc.onStats(ds); }
+          }
+          c.send(JSON.stringify({ k: 'gsok', id: d.id }));
+        }
+        break;
       }
       case 'prog': c.send(JSON.stringify({ k: 'prog', d: this.acc.mission(me.id, d.d) })); break; // missions won: joined with what the account has
       case 'tag': { // a new insignia from the tag designer

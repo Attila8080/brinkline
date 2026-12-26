@@ -1,6 +1,6 @@
 // Browser test: three players in separate browsers (desktop, phone, desktop) through a local relay.
 // Run the relay first:  npm run relay   then: RELAY_URL=ws://localhost:8787 npm run build && node test/online.mjs
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const exe = process.env.CHROME || '/opt/pw-browsers/chromium';
 const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
 // BASE: page address; RELAY (optional): relay address passed as ?relay=

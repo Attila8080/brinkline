@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { Room, ConnLimiter, randomCode, validCode, PROTOCOL, MAX_PEERS } from './room';
 import { Matchmaker } from './quick';
 import { AdminHub } from './admin-hub';
+import { Stats } from './stats';
+import { STATS_VER } from '../src/stats';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number; fwAdmin?: string; geo?: { c: string; p: string } } = {}) {
@@ -28,9 +30,11 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
   const db = new DatabaseSync(':memory:');
   const sql: Sql = (q, ...a) => (/^\s*select/i.test(q) ? db.prepare(q).all(...a) : (db.prepare(q).run(...a), []));
   initSchema(sql);
+  const db2 = new DatabaseSync(':memory:'), sql2: Sql = (q, ...a) => (/^\s*select/i.test(q) ? db2.prepare(q).all(...a) : (db2.prepare(q).run(...a), [])); // the statistics have a store of their own
   const hubConns = new Map<any, HubConn>();
   const hub = new Hub(sql, () => [...hubConns.values()], opts.now);
   const admin = new AdminHub(hub, f => { db.exec('BEGIN'); try { f(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } });
+  const stats = new Stats(sql2, opts.now); hub.acc.onStats = d => stats.add(STATS_VER, d); admin.stats = async (op, a) => (op === 'dump' ? stats.dump() : op === 'load' ? stats.load(a) : stats.view(a));
   hub.acc.tx = admin.tx; hub.closeAccount = pid => admin.softDelete(pid);
   hub.fwAdmin = opts.fwAdmin ?? process.env.FOURWAY_ADMIN ?? '';
   hub.origins = ['http://localhost:*', 'http://127.0.0.1:*'];
@@ -75,13 +79,13 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     const r = room;
     r.onResult = res => hub.result(res);
     const v = hub.redeem(url.searchParams.get('t'));
-    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '', v ? v.tag : '');
+    const id = r.join(sock, v ? v.name : name, creating, v ? v.fc : '', v ? v.tag : '', url.searchParams.get('ns') === '1');
     if (id < 0) return;
     ws.on('message', (data, isBinary) => r.message(id, isBinary ? new ArrayBuffer(0) : data.toString()));
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });
   });
   const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 1000); // 1 s: quick rooms count down
-  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub; mm: Matchmaker; admin: AdminHub }>(res => http.listen(port, () => res({ rooms, hub, mm, admin, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
+  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub; mm: Matchmaker; admin: AdminHub; stats: Stats }>(res => http.listen(port, () => res({ rooms, hub, mm, admin, stats, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
 }
 
 if (process.argv[1] && /relay\.(m?js|ts)$/.test(process.argv[1])) startRelay(+(process.env.PORT || 8787)).then(() => console.log('relay on ws://localhost:' + (process.env.PORT || 8787)));
