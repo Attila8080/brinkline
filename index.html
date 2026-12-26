@@ -477,6 +477,17 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 @media(max-height:500px) and (min-width:560px){.gsides{grid-template-columns:repeat(7,1fr)}.gsides button:nth-child(n){grid-column:auto}.ghead{grid-template-columns:minmax(0,1fr) auto;gap:6px}.ghead h2{display:none}.gsides{grid-column:1;grid-row:1}.gback{grid-column:2;grid-row:1;min-height:40px}.gsides button,.gtypes button{min-height:40px;font-size:14px}.gtypes{grid-row:2}
 .glist article{grid-template-columns:170px minmax(0,1fr) minmax(0,1fr);font-size:14px}.gbar{width:78px}.glist dl div{grid-template-columns:22px 62px minmax(0,1fr)}.glist .wide{display:none}.gpic h3{font-size:16px}.gtxt{padding:10px 12px}.gvs{padding:10px 12px 10px 0}}
 @media(min-width:1600px){#guide.pad-on .gwrap{width:min(1500px,100%)}#guide.pad-on .ghead,#guide.pad-on .glist{zoom:1.35}}
+
+/* Simple menus (body.simple): only what a player needs to start a match. Advanced = everything. */
+.mtog{margin-left:auto;order:2}#b-account:not([hidden])~.mtog{margin-left:0}
+.mtog .mb{min-height:34px;padding:0 12px;font-size:13px}.mtog .mb.on{background:#24361f}
+#start .cards .scard,.sonly{display:none}.mb.card.scard::after{content:"◂ ▸";font-size:12px;top:auto;bottom:9px}
+body.simple #start:not(.m-online):not(.m-training) .cards .scard{display:flex}
+body.simple #start .cards:not(.ocards):not(.tcards) [data-sheet],body.simple [data-mode=sandbox],body.simple #b-scores,body.simple #b-clan{display:none!important}
+body.simple #sh-settings .tabs,body.simple #sh-settings .row:not(.skeep):not(#row-menus),body.simple #sh-settings .tracks,body.simple #sh-settings .fine:not(.sonly){display:none}
+body.simple #sh-settings .tabp{display:block}body.simple #sh-settings .sonly{display:block}
+body.simple #row-powers,body.simple #row-color{display:none!important}
+body.simple #lc-bf,body.simple #lc-rules{display:none!important}
 </style>
 </head>
 <body data-mode="touch">
@@ -530,8 +541,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
-  <div class="logo"><h1>BRINK<span>LINE</span></h1><button class="mb" id="b-account" aria-label="Your account" hidden></button><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Campaign</button></div></div>
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><button class="mb" id="b-account" aria-label="Your account" hidden></button><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Campaign</button></div><div class="seg mtog" role="group" aria-label="Menus"><button class="mb" data-menus="simple">Simple</button><button class="mb" data-menus="advanced">Advanced</button></div></div>
   <div class="cards">
+    <button class="mb card scard" id="s-side"><b>Your side</b><span class="cs"></span><small class="cs2"></small></button>
+    <button class="mb card scard" id="s-diff"><b>Opponent</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="commander"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="opponents"><b>Opponents</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="battlefield"><b>Battlefield</b><span class="cs"></span><small class="cs2"></small></button>
@@ -583,11 +596,12 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="row" id="row-supers"><label>Superweapons</label><div class="dd" data-dd="supers"></div></div>
   </div></div>
   <div class="sh" id="sh-settings"><div class="shp"><div class="shtop"><h2><small>Setup</small>Settings</h2><button class="mb" data-shclose>Done</button></div>
+    <div class="row" id="row-menus"><label>Menus</label><div class="dd" data-dd="menus"></div></div>
     <div class="tabs"><button class="mb tab" data-tab="display">Display</button><button class="mb tab" data-tab="effects">Effects</button><button class="mb tab" data-tab="sound">Sound</button></div>
     <div class="tabp" data-tab="display">
       <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
       <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
-      <div class="row"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div>
+      <div class="row skeep"><label>Interface size</label><div class="dd" data-dd="uisize"></div></div>
     </div>
     <div class="tabp" data-tab="effects">
       <div class="row"><label>Weather effects</label><div class="dd" data-dd="wfx"></div></div>
@@ -599,13 +613,13 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="row"><label>Dust motion</label><div class="dd" data-dd="dust"></div></div>
     </div>
     <div class="tabp" data-tab="sound">
-      <div class="row"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
-      <div class="row"><label>Music</label><div class="dd" data-dd="music"></div></div>
+      <div class="row skeep"><label>Sound</label><div class="dd" data-dd="snd"></div></div>
+      <div class="row skeep"><label>Music</label><div class="dd" data-dd="music"></div></div>
       <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
       <div class="row"><label>Voices</label><div class="dd" data-dd="voice"></div></div>
-      <div class="row"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div><div class="tracks"></div>
+      <div class="row skeep"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div><div class="tracks"></div>
     </div>
-    <p class="fine">Saved on this device and used in every match until you change them.</p>
+    <p class="fine">Saved on this device and used in every match until you change them.</p><p class="fine sonly">Camera, effects and every volume are under Menus: Advanced. Your choices are kept.</p>
   </div></div>
   <div class="sh" id="sh-controls"><div class="shp"><div class="shtop"><h2><small>Help</small>Controls and rules</h2><button class="mb" data-shclose>Done</button></div>
     <div class="tabs"><button class="mb tab" data-tab="touch">Touch</button><button class="mb tab" data-tab="pad">Controller</button><button class="mb tab" data-tab="keys">Keyboard</button><button class="mb tab" data-tab="rules">How it works</button></div>

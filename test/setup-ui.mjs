@@ -55,7 +55,7 @@ for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width:
   check(`${vp.n}: sandbox Opponents card is the passive AI`, (await page.textContent('[data-sheet=opponents] .cs')).includes('Passive'));
   await page.click('[data-mode=online]');
   const on = await page.evaluate(() => [...document.querySelectorAll('#start .card')].filter(c => c.offsetParent).map(c => c.dataset.sheet || c.id).join(','));
-  check(`${vp.n}: online shows Commander and Friends`, on === 'commander,b-friends', on);
+  check(`${vp.n}: online shows Commander, Friends, High scores and Clan`, on === 'commander,b-friends,b-scores,b-clan', on);
   check(`${vp.n}: online START is Quick Match, with Create room and Join with code`, (await page.textContent('#b-go')).startsWith('QUICK MATCH') && await page.isVisible('#b-create') && await page.isVisible('#b-join'));
   // Training tab: next mission, difficulty and the list, START opens the briefing
   await page.click('[data-mode=training]');
