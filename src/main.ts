@@ -1,6 +1,7 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
 import { accept, counted, mustAsk, mustTell, setCounted, tell } from './consent'; // first: it looks at what is stored before anything else writes
+import { isSimple, setMenuLevel, menuLevel, ADVANCED_LOCKED, veteran } from './menus'; // after consent: it asks consent who is new
 
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { dayNight, clockText, DN_SET } from './daynight';
@@ -22,7 +23,7 @@ import { PowersUi, myLoadout, isUsual } from './powers-ui';
 import { StoreUi } from './store-ui';
 import { TagUi } from './tag-ui';
 import { myTag, onMyTag, setMyTag, tagSvg, who } from './tags';
-import { STORE, openSides, sideOpen, onUnlock } from './unlocks';
+import { STORE, openSides, sideOpen, onUnlock, isCore } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
@@ -173,7 +174,12 @@ function useGame(g: Game | null, m: OnlineMatch | null) {
 function start(level: AiLevel) {
   lastLevel = level; lastMission = null;
   const prevMode = guessMode();
-  const seed = (Date.now() & 0xffff) + 1, n = level === 'passive' ? 2 : +soloPlayers;
+  const seed = (Date.now() & 0xffff) + 1;
+  if (isSimple()) { // Simple menus: one AI and the usual match (the Advanced choices stay saved for later)
+    const g = new Game(soloSetup(level, seed, SPEEDS.normal, 2, pickMap('random-flat', 2, seed), { teams: 'ffa', color: 0, side: soloSide, aiSides: [aiSide()], win: 'destroy', weather: 'random', supers: true }));
+    g.mode = prevMode; useGame(g, null); return;
+  }
+  const n = level === 'passive' ? 2 : +soloPlayers;
   const g = new Game(soloSetup(level, seed, SPEEDS[soloSpeed], n, pickMap(soloMapFor(n), n, seed), { teams: soloTeamsFor(n), color: +soloColor, side: soloSide, aiSides: Array.from({ length: n - 1 }, aiSide), win: level === 'passive' ? 'destroy' : soloWin, weather: soloWeather, supers: soloSupers !== 'off' }));
   g.mode = prevMode;
   useGame(g, null);
@@ -187,6 +193,16 @@ const UI_KEY = 'brinkline.uisize';
 function uiEff() { const v = uiSize; return v === 'auto' ? (isPhone() ? 'large' : 'normal') : v; }
 registerDropdown('uisize', { get: () => uiSize, set: v => { uiSize = v; store(UI_KEY, v); resize(); },
   opts: () => [['auto', 'Auto', isPhone() ? 'Large on this phone' : 'Normal on this screen'], ['normal', 'Normal'], ['large', 'Large', 'bigger top bar and text'], ['xl', 'Extra large']] });
+// Settings > Menus: Simple or Advanced (src/menus.ts). Advanced can be locked for new players later (ADVANCED_LOCKED, off for now).
+const advancedOpen = () => !ADVANCED_LOCKED || veteran() || isCore();
+function applyMenus(v: string) {
+  if (v === 'advanced' && !advancedOpen()) { toStore(); return; }
+  setMenuLevel(v === 'simple' ? 'simple' : 'advanced');
+  if (isSimple() && soloMode === 'sandbox') { setMode('ai'); return; }
+  refreshDropdowns(); startLabels();
+}
+registerDropdown('menus', { get: menuLevel, set: applyMenus, locked: () => toStore(),
+  opts: () => [['simple', 'Simple', 'only what you need to start a match'], ['advanced', 'Advanced', 'every option: players, teams, maps, rules, camera, effects', !advancedOpen()]] });
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const recall = (k: string, def: string, ok: string[]) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : def; } catch { return def; } };
 const MODES = ['ai', 'sandbox', 'online', 'training'];
@@ -263,9 +279,15 @@ function startLabels() {
   const sp = SPEED_NAMES[soloSpeed].replace(/ \(.*\)/, '');
   $('#b-go').firstChild!.textContent = online ? 'QUICK MATCH' : 'START';
   const tm = soloMode === 'training' ? nextTraining() : null;
-  $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `${camp.name} · mission ${tm.num} · ${tm.title}` : noNext()) : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
+  const dn = soloDiff[0].toUpperCase() + soloDiff.slice(1);
+  if (isSimple() && soloMode === 'ai') $('#go-sub').textContent = `vs ${dn} AI · random map`;
+  else $('#go-sub').textContent = online ? ($<HTMLButtonElement>('#b-quick').disabled ? 'online play is not switched on yet' : 'anyone online · the AI fills empty seats after 45 s') : soloMode === 'training' ? (tm ? `${camp.name} · mission ${tm.num} · ${tm.title}` : noNext()) : soloMode === 'sandbox' ? `sandbox · ${mapName} · ${sp} speed` : `${curN() > 2 && soloTeamsFor(curN()) !== 'ffa' ? TEAM_PRESETS[soloTeamsFor(curN())].name + ' · ' : 'vs ' + (+soloPlayers > 2 ? +soloPlayers - 1 + ' ' : '')}${soloDiff[0].toUpperCase() + soloDiff.slice(1)} AI · ${WIN_MODES[soloWin].name} · ${mapName} · ${sp} speed`;
   updateCards();
 }
+// Simple start screen: two cards, pressing one changes it
+$('#s-side').addEventListener('click', () => { const o = openSides(); soloSide = o[(o.indexOf(soloSide) + 1) % o.length]; store('brinkline.side', soloSide); refreshDropdowns(); startLabels(); powerLabels(); });
+$('#s-diff').addEventListener('click', () => { const o: AiLevel[] = ['easy', 'normal', 'hard']; soloDiff = o[(o.indexOf(soloDiff) + 1) % o.length]; store('brinkline.diff', soloDiff); refreshDropdowns(); startLabels(); });
+document.querySelectorAll<HTMLButtonElement>('[data-menus]').forEach(b => b.addEventListener('click', () => { applyMenus(b.dataset.menus!); const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } }));
 $('#b-go').addEventListener('click', () => {
   if (soloMode === 'online') $('#b-quick').click();
   else if (soloMode === 'training') { const m = nextTraining(); if (m) openBrief(m); else openTraining(); }
@@ -429,6 +451,7 @@ const ddText = (k: string) => document.querySelector(`#start .dd[data-dd="${k}"]
 const rowOn = (k: string) => { const r = document.querySelector<HTMLElement>(`#start .dd[data-dd="${k}"]`)?.closest<HTMLElement>('.row'); return !!r && r.style.display !== 'none'; };
 function updateCards() {
   document.querySelectorAll<HTMLElement>('.segb').forEach(b => b.classList.toggle('on', b.dataset.mode === soloMode));
+  document.querySelectorAll<HTMLElement>('[data-menus]').forEach(b => b.classList.toggle('on', b.dataset.menus === menuLevel()));
   const st = $('#start'); st.classList.toggle('m-training', soloMode === 'training'); st.classList.toggle('m-online', soloMode === 'online');
   const sideName = document.body.classList.contains('portrait') ? SIDES[soloSide]?.short || ddText('side') : ddText('side');
   const sum: Record<string, [string, string]> = {
@@ -439,6 +462,9 @@ function updateCards() {
   };
   const keys: Record<string, string[]> = { commander: ['side', 'color'], opponents: ['players', 'teams', 'diff', 'aiside'], battlefield: ['terrain', 'map', 'weather'], rules: ['win', 'speed', 'supers'] };
   const card = (c: Element, a: string, b: string) => { for (const [sel, t] of [['.cs', a], ['.cs2', b]]) { const e = c.querySelector(sel)!; if (e.textContent !== t) e.textContent = t; } };
+  // Simple tab cards
+  card($('#s-side'), SIDES[soloSide]?.name || ddText('side'), SIDES[soloSide]?.info || '');
+  card($('#s-diff'), `${ddText('diff')} AI · 1 v 1`, 'Easy · Normal · Hard');
   // Online tab: who you are, and your friends
   const name = $<HTMLInputElement>('#on-name').value || 'Commander';
   card($('#o-cmd'), `${name} · ${sideName}`, 'name, side and powers; colour and team in the room');
