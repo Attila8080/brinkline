@@ -141,6 +141,9 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .mb.focus,.mb:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 .snd-status{font-size:12px;opacity:.8;margin-top:10px}.snd-status.bad{color:#ffb35c;opacity:1;font-weight:600}
 .press{text-align:center}.press .mbs{justify-content:center}
+/* the publisher's seal: above the title, or beside it on a phone held sideways */
+.press .seal{display:block;width:min(260px,64vw);height:auto;aspect-ratio:1;margin:0 auto 14px;border-radius:50%;background:#0a0c0899}.press .mbs{margin-top:12px}body.tv .press .seal{width:min(260px,25vh)}
+@media(max-height:460px) and (orientation:landscape){.press{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 28px}.press .seal{width:min(240px,62vh);margin:0}}
 .mb small{display:block;font-weight:500;font-size:11px;color:var(--dim)}
 .help{display:none;margin-top:16px}
 .help.open{display:block}
@@ -520,9 +523,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div>
 
 <div class="overlay bgart" id="press"><div class="panel press">
-  <h1>BRINK<span>LINE</span></h1>
+  <img class="seal" src="ui/seal-light.png" width="800" height="800" alt="Attila House Publishing, est. MMXXVI">
+  <div><h1>BRINK<span>LINE</span></h1>
   <div class="mbs"><button class="mb primary" id="b-press">Press A to start<small>or tap, click, or press Enter</small></button></div>
-  <p class="sub snd-status"></p>
+  <p class="sub snd-status"></p></div>
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
