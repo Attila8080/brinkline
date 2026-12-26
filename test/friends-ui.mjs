@@ -1,6 +1,7 @@
 // Browser test: friends list, presence, invite into a room, ask to join, verified tick.
 // Run the relay first:  npm run relay   then: npm run build && RELAY=ws://localhost:8787 node test/friends-ui.mjs
 // SHOTS=dir saves screenshots.
+// BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
 import { chromium } from 'playwright-core';
 const exe = process.env.CHROME || '/opt/pw-browsers/chromium';
 const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
@@ -34,7 +35,7 @@ ok(codeTxt, `A has a friend code (${codeTxt})`);
 const code = codeTxt.replace('-', '');
 
 // B opens A's WhatsApp link: a request goes out on its own
-await B.addInitScript(() => { if (!localStorage.getItem('brinkline.name')) localStorage.setItem('brinkline.name', 'Bea'); }); // before the account is made: the account keeps its first name
+await B.addInitScript(() => { if (!localStorage.getItem('brinkline.name')) localStorage.setItem('brinkline.name', 'Bea'); });
 await B.goto(withQ('friend=' + code));
 await B.tap('#b-press'); await B.evaluate(() => document.querySelector('#b-online').click()); await toFriends(B);
 ok(await waitText(B, '#fr-list', /Attila.*request sent/), 'B: request to Attila sent from the link');
@@ -113,7 +114,7 @@ await shot(X, 'xbox-qr');
 const pcode = (await X.textContent('#me-qr-text')).match(/Code ([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
 await B.goto(withQ('pair=' + pcode));
 await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
-ok(await waitText(B, '#pq-title', /Sign in your Xbox as Bea\?/), 'the phone asks: Sign in your Xbox as Bea?');
+ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
 await shot(B, 'phone-approve');
 await B.tap('#b-pq-yes');
 ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#fr-code'))), 'the Xbox is now signed in as Bea');

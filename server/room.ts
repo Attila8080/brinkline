@@ -17,6 +17,10 @@ export const STALL_MS = 20 * 1000;  // in a match, a player silent this long whi
 import { MatchOver, LEAVE_MS } from './account';
 import { R } from '../src/record';
 import { cleanTag } from '../src/tagcode';
+// Quick messages (ready-made lines): the only ones that exist, and how often one person may send them
+export const SAY_KEYS = ['attack', 'help', 'defend', 'omw', 'wait', 'yes', 'no', 'luck', 'gg', 'nice', 'thanks', 'sorry', 'truce', 'leader', 'minute']; // keep in sync with src/say.ts
+export const SAY_BURST = 4, SAY_EVERY_MS = 3000;
+
 import { quickStartCfg, QUICK_TIMES } from './quick';
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -85,7 +89,7 @@ const sizeOf = (teams: number[]) => {
   return ({ 11: '1v1', 111: 'ffa3', 1111: 'ffa4', 22: '2v2', 12: '1v2', 13: '1v3' } as Record<string, string>)[n] || 'other';
 };
 
-interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
+interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -100,6 +104,7 @@ export class Room {
   // match result for 4-way rankings: who played (peer -> friend code, '' for guests) and each player's report
   starters = new Map<number, string>();
   results = new Map<number, string>();
+  teams = new Map<number, number>(); // peer -> team, for team messages
   reported = false;
   cfg: any = null; startedAt = 0; matchId = 0;
   rows = new Map<number, { map: string; rows: number[][] }>(); // each game's facts about every seat
@@ -133,7 +138,7 @@ export class Room {
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
@@ -171,10 +176,23 @@ export class Room {
     }
     if (d.k === 'res') { this.result(id, d.w, d); return; }
     if (d.k === 'mine') { this.own(id, d.m); return; } // knocked out, the others play on
+    if (d.k === 'say') { this.say(p, d, now); return; }
     if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
     p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
     if (Array.isArray(d.h) && Number.isInteger(d.h[0]) && typeof d.h[1] === 'number') this.vote(id, d.h[0], d.h[1]);
+  }
+
+  // A quick message in a match: a known line only, rebuilt here so nothing else can ride along.
+  // Team lines (with the place they mark) go to the sender's own team only. Too many are dropped quietly.
+  private say(p: PeerConn, d: any, now: number) {
+    if (!SAY_KEYS.includes(d.m) || !this.teams.has(p.id)) return;
+    p.says = Math.min(SAY_BURST, p.says + (now - p.saidAt) / SAY_EVERY_MS); p.saidAt = now;
+    if (p.says < 1) return;
+    p.says--;
+    const all = d.all === true, m: any = { k: 'say', m: d.m, all };
+    if (!all && Number.isFinite(d.x) && Number.isFinite(d.y)) { m.x = Math.round(d.x); m.y = Math.round(d.y); }
+    for (const q of this.peers.values()) if (q.id !== p.id && (all || this.teams.get(q.id) === this.teams.get(p.id))) this.sendTo(q, { k: 'm', f: p.id, d: m });
   }
 
   // The host's start: checked, seeded and sent to everyone (the host too), and the room locks.
@@ -186,6 +204,7 @@ export class Room {
     for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
     this.locked = true;
     for (const q of this.peers.values()) if (seated.has(q.id)) this.starters.set(q.id, q.fc);
+    for (const q of r.cfg.players) if (q.peer !== undefined) this.teams.set(q.peer, q.team);
     const now = Date.now(), b = new Uint32Array(1); crypto.getRandomValues(b);
     this.cfg = r.cfg; this.startedAt = now; this.matchId = (b[0] >>> 2) || 1;
     for (const q of this.peers.values()) q.heard = now;

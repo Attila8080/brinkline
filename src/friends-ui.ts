@@ -127,7 +127,7 @@ export class FriendsUi {
 
   note(t: string) {
     for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note', '#cl-note', '#hs-note']) $(id).textContent = t;
-    if (!this.on.host.current()) this.on.host.toast(t);
+    if (!this.on.host.current()) this.on.host.toast(t); // a quiet note
   }
 
   // what friends see about us, and invites that waited for the end of a match
