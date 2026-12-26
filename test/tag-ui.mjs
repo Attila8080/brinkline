@@ -1,11 +1,12 @@
 // Player tags in the browser: the designer with touch, mouse and controller, saving to the account, and tags in the friends list,
 // a room, the 4-way area, Quick Match and the results of an online match.
 // Run the relay first:  npm run relay   then: npm run build && node test/tag-ui.mjs [folder for screenshots]
+// BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
 import { chromium } from 'playwright-core';
 const out = process.argv[2], relay = process.env.RELAY || 'ws://localhost:8787'; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
-const url = q => 'file://' + process.cwd() + '/dist/index.html?relay=' + encodeURIComponent(relay) + (q ? '&' + q : ''), errs = [];
+const url = q => (process.env.BASE || 'file://' + process.cwd() + '/dist/index.html') + '?relay=' + encodeURIComponent(relay) + (q ? '&' + q : ''), errs = [];
 async function open(name, w, h, touch, q) {
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: out ? 2 : 1 }), p = await c.newPage();
   p.on('pageerror', e => errs.push(name + ': ' + e.message));

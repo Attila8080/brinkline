@@ -1,6 +1,7 @@
 // Browser test: friends list, presence, invite into a room, ask to join, verified tick.
 // Run the relay first:  npm run relay   then: npm run build && RELAY=ws://localhost:8787 node test/friends-ui.mjs
 // SHOTS=dir saves screenshots.
+// BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
 import { chromium } from 'playwright-core';
 const exe = process.env.CHROME || '/opt/pw-browsers/chromium';
 const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
@@ -34,9 +35,8 @@ ok(codeTxt, `A has a friend code (${codeTxt})`);
 const code = codeTxt.replace('-', '');
 
 // B opens A's WhatsApp link: a request goes out on its own
+await B.addInitScript(() => { if (!localStorage.getItem('brinkline.name')) localStorage.setItem('brinkline.name', 'Bea'); }); // before the account is made: the account keeps its first name
 await B.goto(withQ('friend=' + code));
-await B.evaluate(() => { localStorage.setItem('brinkline.name', 'Bea'); });
-await B.reload(); await B.goto(withQ('friend=' + code));
 await B.tap('#b-press'); await B.evaluate(() => document.querySelector('#b-online').click()); await toFriends(B);
 ok(await waitText(B, '#fr-list', /Attila.*request sent/), 'B: request to Attila sent from the link');
 ok(await waitText(A, '#fr-list', /Bea.*wants to be friends/), 'A: Bea wants to be friends');
@@ -83,7 +83,7 @@ ok(await B.isVisible('#lobby.show'), 'B joined the room after A let them in');
 
 // backup screen
 await B.tap('#b-leave'); await B.waitForSelector('#start.show'); await toFriends(B); await B.waitForSelector('#online.show');
-await B.tap('#b-fr-me'); await B.waitForSelector('#me.show');
+await B.tap('#b-fr-me'); await B.waitForSelector('#me.show'); await B.tap('[data-mtab=signin]');
 await B.tap('#b-me-show');
 ok(/^[A-Z]{5} [A-Z]{5} [A-Z]{5} [A-Z]{5}$/.test(await B.textContent('#me-key')), 'backup code shows as 4 groups of 5');
 // sign in on another device: B makes a code, a fresh browser types it and becomes Bea
@@ -95,7 +95,7 @@ const N = await page('N', { viewport: { width: 1280, height: 720 }, deviceScaleF
 await N.goto(withQ('')); await N.click('#b-press'); await N.evaluate(() => document.querySelector('#b-online').click());
 await N.fill('#on-name', 'Someone'); await N.press('#on-name', 'Enter'); await toFriends(N); await N.waitForSelector('#online.show');
 await sleep(500);
-await N.click('#b-fr-me'); await N.waitForSelector('#me.show');
+await N.click('#b-fr-me'); await N.waitForSelector('#me.show'); await N.click('[data-mtab=signin]');
 await N.click('#b-me-uselink'); await N.waitForSelector('#join.show');
 await N.keyboard.type(linkCode); await N.click('#b-join-go');
 ok(await waitText(N, '#me-note', /Signed in as Bea/), 'the new device is signed in as Bea');
@@ -106,7 +106,7 @@ const X = await page('X', { viewport: { width: 1280, height: 720 }, deviceScaleF
 await X.goto(withQ('')); await X.click('#b-press'); await X.evaluate(() => document.querySelector('#b-online').click());
 await X.fill('#on-name', 'Couch'); await X.press('#on-name', 'Enter'); await toFriends(X); await X.waitForSelector('#online.show');
 await sleep(500);
-await X.click('#b-fr-me'); await X.waitForSelector('#me.show');
+await X.click('#b-fr-me'); await X.waitForSelector('#me.show'); await X.click('[data-mtab=signin]');
 await X.click('#b-me-pair');
 ok(await waitText(X, '#me-qr-text', /approve this Xbox\. Code [A-Z]{3}-[A-Z]{3}/), 'the Xbox shows a QR code and its code');
 ok(await X.isVisible('#me-qr .qr svg'), 'QR code is drawn');
@@ -117,7 +117,7 @@ await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
 ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
 await shot(B, 'phone-approve');
 await B.tap('#b-pq-yes');
-ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#me-code'))), 'the Xbox is now signed in as Bea');
+ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#fr-code'))), 'the Xbox is now signed in as Bea');
 await shot(X, 'xbox-signed-in');
 await shot(B, 'phone-backup');
 

@@ -5,6 +5,7 @@ import { createServer } from 'http';
 import { DatabaseSync } from 'node:sqlite';
 import { Room, ConnLimiter, randomCode, validCode, PROTOCOL, MAX_PEERS } from './room';
 import { Matchmaker } from './quick';
+import { AdminHub } from './admin-hub';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 
 export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate?: number; now?: () => number; fwAdmin?: string; geo?: { c: string; p: string } } = {}) {
@@ -29,6 +30,8 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
   initSchema(sql);
   const hubConns = new Map<any, HubConn>();
   const hub = new Hub(sql, () => [...hubConns.values()], opts.now);
+  const admin = new AdminHub(hub, f => { db.exec('BEGIN'); try { f(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } });
+  hub.acc.tx = admin.tx; hub.closeAccount = pid => admin.softDelete(pid);
   hub.fwAdmin = opts.fwAdmin ?? process.env.FOURWAY_ADMIN ?? '';
   hub.origins = ['http://localhost:*', 'http://127.0.0.1:*'];
   fws.on('connection', ws => {
@@ -78,7 +81,7 @@ export function startRelay(port = 8787, opts: { limitPerMinute?: number; msgRate
     ws.on('close', () => { r.leave(id); if (r.closed) rooms.delete(r.code); });
   });
   const timer = setInterval(() => { for (const [c, r] of rooms) if (r.expired()) rooms.delete(c); }, 1000); // 1 s: quick rooms count down
-  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub; mm: Matchmaker }>(res => http.listen(port, () => res({ rooms, hub, mm, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
+  return new Promise<{ close: () => void; rooms: Map<string, Room>; hub: Hub; mm: Matchmaker; admin: AdminHub }>(res => http.listen(port, () => res({ rooms, hub, mm, admin, close: () => { clearInterval(timer); for (const c of [...wss.clients, ...fws.clients]) c.terminate(); wss.close(); fws.close(); http.close(); } })));
 }
 
 if (process.argv[1] && /relay\.(m?js|ts)$/.test(process.argv[1])) startRelay(+(process.env.PORT || 8787)).then(() => console.log('relay on ws://localhost:' + (process.env.PORT || 8787)));

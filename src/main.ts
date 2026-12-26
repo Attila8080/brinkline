@@ -19,7 +19,7 @@ import { Guide } from './guide';
 import { PowersUi, myLoadout, isUsual } from './powers-ui';
 import { StoreUi } from './store-ui';
 import { TagUi } from './tag-ui';
-import { myTag, setMyTag, tagSvg, who } from './tags';
+import { myTag, onMyTag, setMyTag, tagSvg, who } from './tags';
 import { STORE, openSides, sideOpen, onUnlock } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
@@ -67,7 +67,7 @@ resize();
 setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store', '#tag'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -95,6 +95,11 @@ input.menuNav = (dx, dy) => {
   if (ddNav(menuButtons()[menuIdx], dx, dy)) return;
   if (dy && $('#store').classList.contains('show')) { // the packs are for reading: up and down scroll them, then move on to the button at that end
     const l = $('#store .panel'), was = l.scrollTop; l.scrollTop += dy * l.clientHeight * 0.6; if (Math.abs(l.scrollTop - was) > 4) return;
+  }
+  if (dy && $('#me').classList.contains('show')) { // the account page: scroll where there is no button that way, or the one we are on is out of sight
+    const p = $('#me .panel'), box = p.getBoundingClientRect(), all = menuButtons(), at = all[menuIdx]?.getBoundingClientRect();
+    const last = !!at && !all.some(b => (b.getBoundingClientRect().y - at.y) * dy > 4);
+    if (at && (last || at.bottom < box.top || at.top > box.bottom)) { const was = p.scrollTop; p.scrollTop += dy * p.clientHeight * 0.6; if (last || Math.abs(p.scrollTop - was) > 4) return; }
   }
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
@@ -143,7 +148,7 @@ function refocus() { focusMenu(); }
 
 function guessMode(): Game['mode'] { return game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'); }
 function useGame(g: Game | null, m: OnlineMatch | null) {
-  game = g; match = m; reportShown = '';
+  game = g; match = m; reportShown = ''; if (g) $('#over-score').hidden = true;
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
   if (!g) document.body.classList.remove('has-score');
@@ -286,7 +291,8 @@ powerLabels();
 const tagUi = new TagUi({
   name: () => $<HTMLInputElement>('#on-name').value || 'Commander',
   member: () => online.friends?.fc.fw?.member || null,
-  save: code => setMyTag(code, !online.friends?.fc.saveTag(code)),
+  rename: n => { if (online.friends) online.friends.rename(n); else online.saveName(n); },
+  save: code => { setMyTag(code, true); online.friends?.fc.saveTag(code); }, // counts as unsent until the server's answer has it, so closing the page right away loses nothing
   focus: b => { const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } },
 });
 let tagFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
@@ -302,7 +308,10 @@ function closeTag() {
 }
 document.querySelectorAll<HTMLElement>('[data-mytag]').forEach(b => b.addEventListener('click', () => openTag(b)));
 $('#b-tg-done').addEventListener('click', closeTag);
-online.onName = () => tagUi.labels();
+online.onName = () => { tagUi.labels(); online.friends?.acct?.button(); };
+if (online.friends) online.friends.acct.focus = b => { const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } };
+onMyTag(() => online.friends?.acct.button());
+online.friends?.acct.button();
 // the store, and what changes in the menus when a side opens or closes
 const storeUi = new StoreUi();
 onUnlock(() => {
@@ -363,7 +372,7 @@ for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener
 const guide = new Guide(() => closeGuide());
 function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-guide'))); focusMenu(); }
 $('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
-input.menuTab = d => { if (guide.isOpen()) guide.side(d); };
+input.menuTab = d => { if (guide.isOpen()) guide.side(d); else if ($('#me').classList.contains('show')) online.friends?.acct.step(d); };
 input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
 $('#b-settings').addEventListener('click', () => openSheet('settings', $('#b-settings')));
 // pause menu: the same Settings and Controls panels as the start screen, and the powers brought into this match
@@ -659,6 +668,7 @@ function scoreBar(g: Game) {
 
 function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
 
+let aiCounted: Game | null = null; // the last match told to the account
 function gameOver(g: Game) {
   const w = g.world;
   const win = w.teamWon(g.me);
@@ -742,6 +752,10 @@ function gameOver(g: Game) {
     const row = el('div'); row.append(el('span', '', k), el('b', '', String(v))); $('#over .stats').appendChild(row);
   }
   missionOver(g, me.absGrade);
+  // a match against the computer goes on the account's own list for those; out with no ally left standing is a loss already
+  const acct = online.friends?.acct;
+  if (acct && !match && !g.mission && g.level !== 'passive' && aiCounted !== g && (g.over || !w.players.some(p => p.id !== g.me && p.alive && w.teams[p.id] === w.teams[g.me]))) { aiCounted = g; acct.aiDone((g.setup.sides?.[g.me] || 'us') as Side, win, me.minutes * 60); }
+  if (acct && win && g.over) { const t = acct.hint(); if (t) box.appendChild(el('p', 'ai-line', t)); }
   show('#over');
 }
 
@@ -842,7 +856,7 @@ function missionOver(g: Game, gradeNow: string) {
   const db = $('#over .debrief'); db.hidden = !run || !run.won;
   if (!run) return;
   const c = campaignOf(run.def), before = finished(c);
-  if (run.won) { saveWin(run.def.id, gradeNow); setText(db, `${(run.def.from || 'Major Varga').split(',')[0]}: "${run.def.debrief}"`); }
+  if (run.won) { saveWin(run.def.id, gradeNow); online.friends?.acct.missions(); setText(db, `${(run.def.from || 'Major Varga').split(',')[0]}: "${run.def.debrief}"`); }
   const next = run.won ? nextMission(run.def) : null; $('#b-next').hidden = !next; // the next one opens with this win
   const whole = run.won && !!c.title && !before && finished(c); // that was the last one
   setText($('#over h2'), whole ? 'Campaign complete' : run.won ? 'Mission complete' : 'Mission failed');

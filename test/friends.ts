@@ -240,18 +240,15 @@ rg.locked = true; rg.starters = new Map([[z1, 'AAAAAA'], [z2, '']]); let gg: any
 rg.message(z1, JSON.stringify({ k: 'res', w: [z1] })); rg.message(z2, JSON.stringify({ k: 'res', w: [z1] }));
 ok(!gg, 'a match with a guest is never sent for rating');
 
-console.log('restore, new code, forget');
+console.log('restore, forget');
 const A2 = new P(nk, 'ignored', true);
 ok((await A2.wait(m => m.k === 'me'))?.code === A.code, 'backup code restores the same friend code on another device');
 await sleep(50);
 ok(A2.rel(B.code)?.rel === 'f', 'with the friends list');
 const X = new P(key(), 'x', true);
 ok((await X.wait(m => m.k === 'err'))?.restore, 'an unknown backup code is refused (no new player made)');
-const old = A.code;
-A.send({ k: 'newcode' });
-const me2 = await A.wait(m => m.k === 'me' && m.code !== old);
-await sleep(80);
-ok(me2 && B.rel(me2.code)?.rel === 'f' && !B.rel(old), 'new code: B still has A, under the new code');
+const old = A.code; A.send({ k: 'newcode' }); await sleep(60);
+ok(A2.code === old && B.rel(old)?.rel === 'f', 'a friend code never changes');
 A2.ws.close(); await sleep(60);
 B.ws.close();
 const off = await A.wait(m => m.k === 'st' && m.st === 'off');
@@ -262,7 +259,8 @@ ok(await B2.wait(m => m.k === 'forgotten'), 'forget me: confirmed');
 await sleep(80);
 ok(!A.rel(B2.code ?? '') && A.list.length === 0, 'and B is gone from A\'s list');
 const B3 = new P(kb, 'Bea', true);
-ok((await B3.wait(m => m.k === 'err'))?.restore, 'the old backup code no longer works');
+ok((await B3.wait(m => m.k === 'err'))?.closed, 'the account is closed: its backup code no longer signs in');
+ok(relay.hub.state(relay.hub.sql('SELECT pid FROM acct')[0].pid) === 'deleted', 'kept for 30 days in case of regret, then erased');
 
 console.log('stall guard (room)');
 const sock = () => ({ out: [] as string[], closed: false, send(s: string) { this.out.push(s); }, close() { this.closed = true; } });

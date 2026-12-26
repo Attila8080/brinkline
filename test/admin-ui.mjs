@@ -35,6 +35,14 @@ try {
   const ann = await player('Ann'), bob = await player('Bob'); await player('Commander 31');
   ann.ws.send(JSON.stringify({ k: 'add', code: bob.me.code })); await new Promise(r => setTimeout(r, 200)); bob.ws.send(JSON.stringify({ k: 'accept', code: ann.me.code }));
   await player('<img src=x onerror=alert(1)>');
+  { // Ann beats Bob in a real room
+    const V = /PROTOCOL = (\d+)/.exec((await import('node:fs')).readFileSync(root + 'src/net.ts', 'utf8'))[1], nap = ms => new Promise(r => setTimeout(r, ms));
+    const ticket = async p => { p.ws.send(JSON.stringify({ k: 'ticket' })); for (let i = 0; i < 100; i++) { const t = p.got.find(m => m.k === 'ticket'); if (t) return t.t; await nap(20); } };
+    const join = q => new Promise(r => { const ws = new WebSocket(`ws://localhost:8788/ws?v=${V}&${q}`, { headers: { Origin: 'http://localhost:1' } }); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.k === 'welcome') r({ ws, you: m.you, code: m.code }); }; });
+    const a = await join('create=1&name=a&t=' + await ticket(ann)), b = await join(`code=${a.code}&name=b&t=${await ticket(bob)}`); await nap(200);
+    a.ws.send(JSON.stringify({ k: 'start', cfg: { delay: 5, mode: 'ffa', map: 'random', win: 'destroy', players: [{ pid: 0, name: 'a', peer: a.you, team: 0, side: 'us' }, { pid: 1, name: 'b', peer: b.you, team: 1, side: 'china' }] } })); await nap(300);
+    for (const p of [a, b]) p.ws.send(JSON.stringify({ k: 'res', w: [a.you], p: 'fault-line', s: [[30, 12, 4, 1, 6, 9000, 0, 0], [12, 30, 2, 0, 3, 1500, 24000, 0]], m: [71, 48] })); await nap(400); a.ws.close(); b.ws.close();
+  }
 
   const br = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { 'Cf-Access-Jwt-Assertion': await jwt('boss@example.com') } });
@@ -49,6 +57,17 @@ try {
   await pg.fill('#q', 'ann'); await pg.waitForFunction(() => document.querySelectorAll('.pl').length === 1); ok(true, 'search'); await pg.click('.pl'); await pg.waitForSelector('.one'); await shot('2-account');
   await pg.click('text=Make a recovery code'); await shot('3-ask'); await yes(); const code = (await pg.textContent('.code b')).replace('-', ''); await shot('4-code');
   ok((await player('x', { link: code })).me?.code === ann.me.code, 'the recovery code signs a new device in, through the real relay');
+  ok(await pg.locator('.last5 .row').count() === 1 && /United States against China/.test(await pg.textContent('.last5')) && /with Bob/.test(await pg.textContent('.last5')), 'a match from a real room is in the last five');
+  await pg.click('text=Cancel it'); await yes(); ok(/2 accounts changed/.test(await pg.textContent('#note')) && /Cancelled/.test(await pg.textContent('.last5 .row')), 'cancelled for both players'); await pg.click('text=Make it a win'); await yes(); ok(/Won/.test(await pg.textContent('.last5 .row')), 'and set right again');
+  await pg.click('[aria-label="Give the Ashen expansion"]'); await yes(); ok(await pg.locator('[aria-label="Take back the Ashen expansion"]').count() === 1, 'gives a paid side'); if (shots) await pg.screenshot({ path: `${shots}/4b-results.png`, fullPage: true });
+  // the test match was too short to earn points, so the card is filled in on the way to the page: looks only
+  await pg.route('**/api/do', async r => { const a = await r.fetch(), j = await a.json(); if (j.account) j.account.score = { season: 'October to December 2026', pts: 840, rating: 1112, n: 9, shown: true, disputes: 1, hidden: false }; await r.fulfill({ response: a, json: j }); });
+  ann.ws.send(JSON.stringify({ k: 'cl', do: 'new', name: 'Rude Lot', tag: 'RUDE' })); await pg.waitForTimeout(300); const cid = ann.got.filter(m => m.k === 'cl').at(-1).clan.id;
+  bob.ws.send(JSON.stringify({ k: 'cl', do: 'ask', id: cid })); bob.ws.send(JSON.stringify({ k: 'cl', do: 'report', id: cid })); await pg.waitForTimeout(200); ann.ws.send(JSON.stringify({ k: 'cl', do: 'let', code: bob.me.code })); await pg.waitForTimeout(300);
+  await pg.click('.pl'); await pg.waitForSelector('[aria-label="Open the clan"]'); if (shots) await pg.screenshot({ path: `${shots}/4c-scores.png`, fullPage: true }); await pg.unroute('**/api/do');
+  await pg.click('nav >> text=Clans (1)'); await pg.click('text=Reported names 1'); await pg.waitForTimeout(300); await shot('4d-clans'); await pg.click('.pl'); await pg.waitForSelector('text=2 members'); ok(true, 'a reported clan, made through the real relay, with its members'); await shot('4e-clan');
+  await pg.click('text=Reset the name'); await yes(); ok(/^Clan \d{4} \[C\d{3}\]$/.test(await pg.textContent('main h2')), 'its name is reset');
+  await pg.click('text=Make leader'); await yes(); ok(/Bob/.test(await pg.textContent('.last5 .row')), 'its leader changed'); await pg.click('[aria-label="Remove Ann"]'); await yes(); ok(await pg.locator('.last5 .row').count() === 1, 'a member removed');
   await pg.click('nav >> text=Backups'); await pg.click('text=Back up now'); await pg.waitForSelector('main .row'); ok(true, 'backup made'); await shot('5-backups');
   const dl = pg.waitForEvent('download'); await pg.click('main .row >> text=Download'); await yes('correct horse battery'); const file = await (await dl).path(); ok(!!file, 'a locked copy downloads');
   const text = (await import('node:fs')).readFileSync(file, 'utf8'); ok(!text.includes('Ann') && !text.includes(ann.me.code), 'nothing readable in it');
@@ -62,8 +81,8 @@ try {
   await pg.click('nav >> text=Passkeys'); await pg.waitForSelector('text=You have only one admin passkey'); await shot('8-passkeys');
   await pg.setViewportSize({ width: 390, height: 844 }); await pg.click('nav >> text=Accounts'); await pg.waitForSelector('.split');
   if (await pg.isVisible('.back')) await pg.click('.back'); await pg.fill('#q', ''); await pg.waitForFunction(() => document.querySelectorAll('.pl').length === 4); await shot('9-phone-list');
-  for (const t of ['4-way', 'Backups', 'Log', 'Passkeys', 'Accounts']) { await pg.click(`nav >> text=${t}`); await pg.waitForTimeout(300); const w = await pg.evaluate(() => document.documentElement.scrollWidth); ok(w <= 390, `fits a phone: ${t} (${w})`); }
-  await pg.click('.pl >> nth=1'); await pg.waitForSelector('.one'); ok(!await pg.isVisible('#q') && await pg.isVisible('.back'), 'on a phone a player opens on their own page'); await shot('10-phone-player');
+  for (const t of ['Clans', '4-way', 'Names', 'Backups', 'Log', 'Passkeys', 'Accounts']) { await pg.click(`nav >> text=${t}`); await pg.waitForTimeout(300); const w = await pg.evaluate(() => document.documentElement.scrollWidth); ok(w <= 390, `fits a phone: ${t} (${w})`); }
+  await pg.click('.pl >> nth=1'); await pg.waitForSelector('.one'); ok(!await pg.isVisible('#q') && await pg.isVisible('.back'), 'on a phone a player opens on their own page'); await shot('10-phone-player'); await pg.click('nav >> text=Clans'); await pg.click('main .bar button >> nth=0'); await pg.waitForSelector('.pl'); await pg.click('.pl'); await pg.waitForSelector('.last5'); ok(await pg.evaluate(() => document.documentElement.scrollWidth) <= 390, 'fits a phone: a clan'); if (shots) await pg.screenshot({ path: `${shots}/10a-phone-clan.png`, fullPage: true }); await pg.click('nav >> text=Accounts'); await pg.waitForSelector('.one'); await pg.click('.back'); await pg.click('.pl:has-text("Ann")'); await pg.waitForSelector('.last5'); if (shots) await pg.screenshot({ path: `${shots}/10b-phone-results.png`, fullPage: true });
   ok(await pg.evaluate(() => document.documentElement.scrollWidth) <= 390, 'fits a phone: player');
   await pg.click('nav >> text=/^Lock$/'); await pg.waitForSelector('#b-in:not([hidden])'); await shot('11-phone-lock'); await pg.click('#b-in'); await pg.waitForSelector('#q'); ok(true, 'locks, and unlocks with the passkey');
   ok(!errs.length, 'no errors on the page' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
