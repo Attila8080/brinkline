@@ -29,6 +29,6 @@ Build: `npm ci && npm run build` writes `dist/index.html` (one self-contained fi
 Every push to `main` builds and deploys to GitHub Pages, and deploys the relay to Cloudflare once
 the two Cloudflare secrets exist (see `ONLINE-SETUP.md`). Security notes: `SECURITY.md`.
 
-Tests: `npm run nettest` (simulated online clients over a real relay), `npm run simtest` (AI matches),
+Tests: `npm run nettest` (simulated online clients over a real relay), `npm run saytest` and `node test/say-ui.mjs` (quick messages), `node test/wheel-ui.mjs` (the wheel and on-screen messages), `npm run simtest` (AI matches),
 `npm run voicetest` (unit voices in a browser; `test/voice-sides.mjs` covers the other three sides),
 `npm run relay` then `node test/online.mjs` / `node test/pad-online.mjs` (browsers; build with `RELAY_URL=ws://localhost:8787`).

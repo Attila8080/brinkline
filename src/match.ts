@@ -38,6 +38,7 @@ export class OnlineMatch {
       send: f => client.send(f),
       meta,
     });
+    this.game.sendSay = m => client.send(m);
     // the match was decided: tell the relay which people won (it only rates 4-way members)
     this.game.onOver = () => {
       const wt = this.game.world.winTeam;
@@ -62,6 +63,9 @@ export class OnlineMatch {
     if (e.k === 'msg' && e.d && e.d.k === 'f') {
       const pid = this.pidOfPeer.get(e.from);
       if (pid !== undefined) this.game.session.receive(pid, e.d as Frame);
+    } else if (e.k === 'msg' && e.d && e.d.k === 'say') {
+      const pid = this.pidOfPeer.get(e.from);
+      if (pid !== undefined) this.game.hearSay(pid, e.d);
     } else if (e.k === 'gone') {
       const pid = this.pidOfPeer.get(e.id);
       if (pid !== undefined) this.game.playerLeft(pid);

@@ -1378,6 +1378,11 @@ export function renderMinimap(ctx: CanvasRenderingContext2D, g: Game, W: number,
     const L = SUPERS[q.side].aim === 'lane' ? SUPER_FX.lane.len / 2 : 0, now = g.world.tick >= q.start && SUPERS[q.side].aim === 'steer'; ctx.strokeStyle = q.owner === g.me ? '#ffe066' : '#ff5a3c'; ctx.lineWidth = 1.5 + (Math.sin(time * 8) > 0 ? 1 : 0);
     for (const p of now ? [q] : q.pts) { ctx.beginPath(); if (L) { ctx.moveTo((p.x - q.dx * L) * s, (p.y - q.dy * L) * s); ctx.lineTo((p.x + q.dx * L) * s, (p.y + q.dy * L) * s); } else ctx.arc(p.x * s, p.y * s, Math.max(4, q.r * s), 0, Math.PI * 2); ctx.stroke(); }
   }
+  for (const h of g.heard) if (h.x !== undefined) { // a teammate's message that marks a place: a pulsing ring in their colour
+    const k = (performance.now() - h.t) % 900 / 900, x = h.x * s, y = h.y! * s;
+    ctx.fillStyle = PCOL[h.pid]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 5 + k * 13, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+  }
   const cs = [g.s2w(0, 0), g.s2w(g.view.w, 0), g.s2w(g.view.w, g.view.h), g.s2w(0, g.view.h)];
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); cs.forEach((c, i) => i ? ctx.lineTo(c.x * s, c.y * s) : ctx.moveTo(c.x * s, c.y * s)); ctx.closePath(); ctx.stroke();
 }
