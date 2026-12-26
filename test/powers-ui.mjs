@@ -42,7 +42,7 @@ for (const vp of [{ width: 844, height: 390, n: 'phone', touch: true }, { width:
   // in the match: these six on the wheel
   await page.click('#b-go'); await page.waitForTimeout(1500);
   const wheel = await page.evaluate(() => { const g = window.__game(); g.act({ a: 'powers' }); return g.radial ? g.radial.items.map(i => i.label).join() : 'none'; });
-  check(`${vp.n}: the wheel in the match holds the six picked`, wheel === 'Supply drop,Airstrike,Field repair,Paradrop,EMP strike,Barrage', wheel);
+  check(`${vp.n}: the wheel in the match holds the six picked, then the superweapon`, wheel === 'Supply drop,Airstrike,Field repair,Paradrop,EMP strike,Barrage,Thunderhead', wheel);
   await page.waitForTimeout(200); await page.screenshot({ path: `/tmp/powers-${vp.n}-wheel.png` });
   check(`${vp.n}: no page errors`, !errs.length, errs.join('; '));
   await ctx.close();
