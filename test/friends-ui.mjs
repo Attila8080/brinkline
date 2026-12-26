@@ -34,9 +34,8 @@ ok(codeTxt, `A has a friend code (${codeTxt})`);
 const code = codeTxt.replace('-', '');
 
 // B opens A's WhatsApp link: a request goes out on its own
+await B.addInitScript(() => { if (!localStorage.getItem('brinkline.name')) localStorage.setItem('brinkline.name', 'Bea'); });
 await B.goto(withQ('friend=' + code));
-await B.evaluate(() => { localStorage.setItem('brinkline.name', 'Bea'); });
-await B.reload(); await B.goto(withQ('friend=' + code));
 await B.tap('#b-press'); await B.evaluate(() => document.querySelector('#b-online').click()); await toFriends(B);
 ok(await waitText(B, '#fr-list', /Attila.*request sent/), 'B: request to Attila sent from the link');
 ok(await waitText(A, '#fr-list', /Bea.*wants to be friends/), 'A: Bea wants to be friends');
@@ -117,7 +116,7 @@ await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
 ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
 await shot(B, 'phone-approve');
 await B.tap('#b-pq-yes');
-ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#me-code'))), 'the Xbox is now signed in as Bea');
+ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#fr-code'))), 'the Xbox is now signed in as Bea');
 await shot(X, 'xbox-signed-in');
 await shot(B, 'phone-backup');
 

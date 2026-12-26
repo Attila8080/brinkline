@@ -291,7 +291,7 @@ const tagUi = new TagUi({
   name: () => $<HTMLInputElement>('#on-name').value || 'Commander',
   member: () => online.friends?.fc.fw?.member || null,
   rename: n => { if (online.friends) online.friends.rename(n); else online.saveName(n); },
-  save: code => setMyTag(code, !online.friends?.fc.saveTag(code)),
+  save: code => { setMyTag(code, true); online.friends?.fc.saveTag(code); }, // counts as unsent until the server's answer has it, so closing the page right away loses nothing
   focus: b => { const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } },
 });
 let tagFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
