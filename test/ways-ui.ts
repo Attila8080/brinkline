@@ -2,7 +2,7 @@
 // asked for first, a safer QR question, and a TV with a controller. Starts its own relay; passkeys are Chromium's pretend ones.
 // Run: npm run waysuitest [-- folder for screenshots]
 import './env';
-import { chromium, Page } from 'playwright-core';
+import { chromium, Page } from './browser.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { startRelay } from '../server/node-relay';

@@ -1,6 +1,6 @@
 // Battle effects cost: a big staged fight (24 v 24) in the 3D view; prints average / 95th-percentile frame time.
 // Build first. Run: node test/battlefx-perf.mjs [path to dist/index.html]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const url = 'file://' + (process.argv[2] || '/home/user/brinkline/dist/index.html');
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();

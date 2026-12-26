@@ -1,6 +1,6 @@
 // Browser test: Quick Match on a PC and a phone through a local relay.
 // Run the relay first:  npm run relay   then: RELAY_URL=ws://localhost:8787 npm run build && node test/quick-ui.mjs
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
 const url = process.env.BASE || 'file:///home/user/brinkline/dist/index.html';
 const out = process.env.OUT || '/tmp';

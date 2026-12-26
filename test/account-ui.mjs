@@ -1,7 +1,7 @@
 // The account page in the browser: plot, last five, packs, missions, gamer tag, signing in, and what the page does offline.
 // Run the relay first:  npm run relay   then: npm run build && node test/account-ui.mjs [folder for screenshots]
 // BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { build } from 'esbuild';
 const out = process.argv[2], relay = process.env.RELAY || 'ws://localhost:8787', errs = []; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? '  ok  ' : '  FAIL', m); };

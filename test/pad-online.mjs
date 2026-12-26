@@ -1,6 +1,6 @@
 // Controller-only join: a fake Xbox pad walks the Online tab -> Join with code -> picks letters -> Join.
 // Needs a relay: npm run relay, and a build (npm run build). Uses ?relay=ws://localhost:8787
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const url = 'file:///home/user/brinkline/dist/index.html?relay=ws://localhost:8787';
 const errs = [];

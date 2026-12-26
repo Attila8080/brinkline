@@ -1,7 +1,7 @@
 // Unit voices: lines play (Web Audio) on select / move / attack / APC load, subtitles show, throttle
 // works, the joke line comes on the 6th click, and Voices Off silences everything.
 // Needs the built game served over http (sound is off for file://):  npm run build && node test/voice.mjs
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { spawn } from 'child_process';
 const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', 'dist'], { stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 700));

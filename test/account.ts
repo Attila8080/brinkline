@@ -140,7 +140,7 @@ console.log('computer matches, missions, packs');
 
 console.log('damage and recovery');
 {
-  const over = (id: number): MatchOver => ({ id, secs: 900, mode: 'destroy', size: '1v1', map: 'fault-line', versus: true, seats: [A, B2].map((p, i): Seat => ({ fc: p.me.code, side: 'us', team: i, foes: ['us'], r: i ? R.loss : R.win, left: false, place: i + 1, score: 5, kills: 3, lost: 2, masts: 1, caps: 0, powers: 1, grade: 60, apm: 40 })) });
+  const over = (id: number): MatchOver => ({ id, secs: 900, mode: 'destroy', size: '1v1', map: 'fault-line', versus: true, bots: false, seats: [A, B2].map((p, i): Seat => ({ fc: p.me.code, side: 'us', team: i, foes: ['us'], r: i ? R.loss : R.win, left: false, place: i + 1, score: 5, kills: 3, lost: 2, masts: 1, caps: 0, powers: 1, grade: 60, apm: 40, seat: 0, skip: false, dev: 0, units: [], used: [] })) });
   const copy = relay.admin.dump().tables as any; acc.finish(over(101)); acc.finish(over(102)); const want = sql('SELECT d FROM rec WHERE pid = ?', A.id)[0].d;
   sql('UPDATE rec SET d = ? WHERE pid = ?', want.replace(/.$/, want.endsWith('A') ? 'B' : 'A'), A.id);
   ok(acc.damaged().join() === A.id, 'the nightly check finds the damaged record'); acc.finish(over(103));

@@ -50,9 +50,9 @@ let mid = 1;
 /** a match: people in finishing order (free for all), or teams with the winners first */
 const play = (order: (P | P[])[], o: { side?: string; mode?: string; scores?: number[]; left?: P[]; none?: boolean; secs?: number } = {}) => {
   const teams = order.map(x => (Array.isArray(x) ? x : [x])), all = teams.flat(), id = mid++;
-  const seats: Seat[] = all.map((p, i) => { const team = teams.findIndex(t => t.includes(p)), left = !!o.left?.includes(p); return { fc: p.code, side: o.side || 'us', team, foes: ['us'], r: o.none ? R.none : team === 0 && !left ? R.win : R.loss, left, place: left ? all.length : i + 1, score: o.scores?.[i] || 0, kills: 0, lost: 0, masts: 0, caps: 0, powers: 0, grade: 50, apm: 10 }; });
+  const seats: Seat[] = all.map((p, i) => { const team = teams.findIndex(t => t.includes(p)), left = !!o.left?.includes(p); return { fc: p.code, side: o.side || 'us', team, foes: ['us'], r: o.none ? R.none : team === 0 && !left ? R.win : R.loss, left, place: left ? all.length : i + 1, score: o.scores?.[i] || 0, kills: 0, lost: 0, masts: 0, caps: 0, powers: 0, grade: 50, apm: 10, seat: 0, skip: false, dev: 0, units: [], used: [] }; });
   const size = teams.every(t => t.length === 1) ? ({ 2: '1v1', 3: 'ffa3', 4: 'ffa4' } as any)[all.length] : teams.map(t => t.length).sort().join('v');
-  const m: MatchOver = { id, secs: o.secs ?? 900, mode: o.mode || 'destroy', size, map: 'fault-line', versus: true, seats }; now += 60000; hub.result({ players: [], winners: [], over: m }); return id;
+  const m: MatchOver = { id, secs: o.secs ?? 900, mode: o.mode || 'destroy', size, map: 'fault-line', versus: true, bots: false, seats }; now += 60000; hub.result({ players: [], winners: [], over: m }); return id;
 };
 const pts = (p: P) => S.row(p.id).pts, rating = (p: P) => S.row(p.id).rating;
 const [A, B, C, D, E, F] = await Promise.all(['Ann', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay'].map(mk));

@@ -1,6 +1,6 @@
 // Battle effects preview: a staged fight (tanks, rockets, rifles, a gunship, a building) in the 3D view.
 // Build first (npm run build). Run: node test/battlefx-ui.mjs [tag] [frames]  -> /tmp/bfx-<tag>-NN.jpg
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const tag = process.argv[2] || 'now', frames = +(process.argv[3] || 24);
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errs = [];

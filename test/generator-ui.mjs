@@ -1,6 +1,6 @@
 // Power generator through the real build menu: build it, check the second one is refused, screenshots top-down + 3D.
 // Run: npm run build && node test/generator-ui.mjs   (screenshots to /tmp/gen-*.png)
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = [];
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();

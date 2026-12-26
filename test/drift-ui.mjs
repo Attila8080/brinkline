@@ -1,7 +1,7 @@
 // The alien races on screen: every unit, shields and their bars, the Aegis's dome, beams and special moves, in both views, played
 // as each of them and against one. Also the side picker, the train menu and the unit guide tab.
 // Run: node build.mjs && node test/drift-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { createServer } from 'http';
 import { readFileSync } from 'fs';
 // served over http, as players get it: a file:// page can neither fetch voices nor read the art's pixels (the Shards' glints)

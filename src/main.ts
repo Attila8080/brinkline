@@ -1,5 +1,7 @@
 // Entry point: menus, HUD, the fixed-step loop.
 
+import { accept, counted, mustAsk, mustTell, setCounted, tell } from './consent'; // first: it looks at what is stored before anything else writes
+
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { dayNight, clockText, DN_SET } from './daynight';
 import { DAYNIGHT } from './data';
@@ -67,8 +69,9 @@ resize();
 setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag', '#welcome', '#notice', '#doc'];
 function show(id: string | null) {
+  if (id === '#start') id = mustAsk() ? '#welcome' : mustTell() ? '#notice' : id; // the agreement, or the notice about statistics, comes before the menu
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();
@@ -101,6 +104,7 @@ input.menuNav = (dx, dy) => {
     const last = !!at && !all.some(b => (b.getBoundingClientRect().y - at.y) * dy > 4);
     if (at && (last || at.bottom < box.top || at.top > box.bottom)) { const was = p.scrollTop; p.scrollTop += dy * p.clientHeight * 0.6; if (last || Math.abs(p.scrollTop - was) > 4) return; }
   }
+  if (dy && $('#doc').classList.contains('show')) { const p = $('#doc .panel'); p.scrollTop += dy * p.clientHeight * 0.6; return; }
   const bs = menuButtons(); const n = bs.length; if (!n) return;
   const cur = bs[menuIdx]; if (!cur) { menuIdx = 0; focusMenu(); return; }
   const r0 = cur.getBoundingClientRect(), cx = r0.x + r0.width / 2, cy = r0.y + r0.height / 2;
@@ -140,6 +144,7 @@ input.menuBack = () => {
   if ($('#powers').classList.contains('show')) { closePowers(); return; }
   if ($('#store').classList.contains('show')) { closeStore(); return; }
   if ($('#tag').classList.contains('show')) { closeTag(); return; }
+  if ($('#doc').classList.contains('show')) { closeDoc(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -148,6 +153,8 @@ function refocus() { focusMenu(); }
 
 function guessMode(): Game['mode'] { return game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'); }
 function useGame(g: Game | null, m: OnlineMatch | null) {
+  const count = online.friends?.count; if (game && game !== g && !match) count?.left(game);
+  if (g && g !== game) count?.start(g, !!m);
   game = g; match = m; reportShown = ''; if (g) $('#over-score').hidden = true;
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
@@ -373,7 +380,7 @@ const guide = new Guide(() => closeGuide());
 function closeGuide() { show('#start'); menuIdx = Math.max(0, menuButtons().indexOf($('#b-guide'))); focusMenu(); }
 $('#b-guide').addEventListener('click', () => { show('#guide'); guide.opened(input.padActive); });
 input.menuTab = d => { if (guide.isOpen()) guide.side(d); else if ($('#me').classList.contains('show')) online.friends?.acct.step(d); };
-input.menuScroll = (v, dt) => { if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
+input.menuScroll = (v, dt) => { if ($('#doc').classList.contains('show')) { $('#doc .panel').scrollTop += v * Math.abs(v) * 2200 * dt; return true; } if (!guide.isOpen()) return false; guide.scroll(v, dt); return true; };
 $('#b-settings').addEventListener('click', () => openSheet('settings', $('#b-settings')));
 // pause menu: the same Settings and Controls panels as the start screen, and the powers brought into this match
 $('#b-p-settings').addEventListener('click', () => openSheet('settings', $('#b-p-settings')));
@@ -409,7 +416,7 @@ function closeSheet(refocusCard: boolean) {
   if (refocusCard && sheetFrom) { const i = menuButtons().indexOf(sheetFrom); if (i >= 0) { menuIdx = i; focusMenu(); } }
   return true;
 }
-let settingsTab = recall('brinkline.settab', 'display', ['display', 'effects', 'sound']);
+let settingsTab = recall('brinkline.settab', 'display', ['display', 'effects', 'sound', 'privacy']);
 function setTab(sheet: string, t: string) {
   if (sheet === 'settings') { settingsTab = t; store('brinkline.settab', t); }
   document.querySelectorAll<HTMLElement>(`#sh-${sheet} [data-tab]`).forEach(e => e.classList.toggle('on', e.dataset.tab === t));
@@ -492,6 +499,7 @@ registerDropdown('fxshake', { get: () => BFX.shake, set: v => { BFX.shake = v as
 registerDropdown('fxq', { get: () => BFX.quality, set: v => { BFX.quality = v as typeof BFX.quality; saveBfx(); }, opts: () => [['full', 'Full'], ['lite', 'Lite', 'half the sparks and smoke, for slow devices']] });
 registerDropdown('blood', { get: () => (GORE.blood ? 'on' : 'off'), set: v => setBlood(v === 'on'), opts: () => [['on', 'On', 'small marks, fade away'], ['off', 'Off']] });
 registerDropdown('dust', { get: () => (FOG.motion ? 'on' : 'off'), set: v => setDustMotion(v === 'on'), opts: () => [['on', 'Drifting'], ['off', 'Still']] });
+registerDropdown('stats', { get: () => (counted() ? 'on' : 'off'), set: v => setCounted(v === 'on'), opts: () => [['on', 'On', 'totals only, no names'], ['off', 'Off', 'nothing is counted']] });
 mountDropdowns();
 startLabels();
 
@@ -755,6 +763,8 @@ function gameOver(g: Game) {
   // a match against the computer goes on the account's own list for those; out with no ally left standing is a loss already
   const acct = online.friends?.acct;
   if (acct && !match && !g.mission && g.level !== 'passive' && aiCounted !== g && (g.over || !w.players.some(p => p.id !== g.me && p.alive && w.teams[p.id] === w.teams[g.me]))) { aiCounted = g; acct.aiDone((g.setup.sides?.[g.me] || 'us') as Side, win, me.minutes * 60); }
+  const run = g.mission as MissionRun | null, stats = online.friends?.count; // the match statistics, if the player is counted
+  if (match ? g.over : run || g.over || !w.players.some(p => p.id !== g.me && p.alive && w.teams[p.id] === w.teams[g.me])) stats?.end(g, run ? run.won : win, !!match);
   if (acct && win && g.over) { const t = acct.hint(); if (t) box.appendChild(el('p', 'ai-line', t)); }
   show('#over');
 }
@@ -997,6 +1007,27 @@ function frame(now: number) {
   }
   requestAnimationFrame(frame);
 }
+// ---------- the player agreement, the privacy page and the choice about statistics (consent.ts) ----------
+let docFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
+function openDoc(btn: HTMLElement) {
+  docFrom = { screen: '#' + openOverlay()!.id, sheet: !!btn.closest('.sh.show'), btn };
+  document.querySelectorAll<HTMLElement>('#doc article').forEach(a => { a.hidden = a.dataset.text !== btn.dataset.doc; });
+  show('#doc'); $('#doc .panel').scrollTop = 0;
+}
+function closeDoc() {
+  show(docFrom.screen); if (docFrom.sheet) openSheet('settings', sheetFrom || undefined);
+  const i = menuButtons().indexOf(docFrom.btn!); if (i >= 0) { menuIdx = i; focusMenu(); }
+}
+document.querySelectorAll<HTMLElement>('[data-doc]').forEach(b => b.addEventListener('click', () => openDoc(b)));
+$('#b-doc-back').addEventListener('click', closeDoc);
+let wantStats = false; // a new player is only counted after saying yes
+document.querySelectorAll<HTMLElement>('[data-stats]').forEach(b => b.addEventListener('click', () => { wantStats = b.dataset.stats === 'yes'; statsChoice(); }));
+function statsChoice() { document.querySelectorAll<HTMLElement>('[data-stats]').forEach(b => { const on = (b.dataset.stats === 'yes') === wantStats; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); }
+statsChoice();
+$('#b-accept').addEventListener('click', () => { accept(wantStats); refreshDropdowns(); show('#start'); });
+for (const [id, yes] of [['#b-nt-yes', true], ['#b-nt-no', false]] as const) $(id).addEventListener('click', () => { tell(yes); refreshDropdowns(); show('#start'); });
+refreshDropdowns();
+
 // first screen: one press (A, tap, click or key) that also lets the browser start sound
 $('#b-press').addEventListener('click', () => { unlock(); show('#start'); });
 show('#press');

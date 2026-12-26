@@ -1,7 +1,7 @@
 // Wooden bunkers through the real controls: touch on a phone (APC menu > Build bunker > tap the spot, then infantry in),
 // a controller-style pass (A on the APC, A on the menu, X to build), and the 3D view. Screenshots to /tmp/bunker-*.png.
 // Run: npm run build && node test/bunker-ui.mjs
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = [];
 const out = {};

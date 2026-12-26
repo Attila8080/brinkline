@@ -9,7 +9,9 @@
 
 import type { Hub, Sql } from './friends';
 import { SLOTS, slotOf, slotName } from './fourway';
-import { Rec, Result, R, emptyRec, pack, unpack, addResult, addAi, amend, replay, minutesNow, idPrefix, tagOk, tagNorm, readMissions, writeMissions, mergeMissions, REC_SIDES, REC_MODES, REC_SIZES, REC_MAPS } from '../src/record';
+import { matchDeltas, Known } from './stats';
+import type { Delta } from '../src/stats';
+import { Rec, Result, R, emptyRec, pack, unpack, addResult, addAi, amend, replay, minutesNow, idPrefix, tagOk, tagNorm, readMissions, writeMissions, mergeMissions, sumWL, REC_SIDES, REC_MODES, REC_SIZES, REC_MAPS } from '../src/record';
 
 export const EMPTY_DAYS = 30, TAG_DAYS = 30, LEAVE_MS = 3 * 60 * 1000; // leaving a match in its first 3 minutes costs nothing
 export const PACKS = ['ashen', 'recast', 'alien', 'victory'];
@@ -31,8 +33,10 @@ export function initAccount(sql: Sql, now: number) {
 }
 
 /** one person in a finished match, as the room saw it */
-export interface Seat { fc: string; side: string; team: number; foes: string[]; r: R; left: boolean; place: number; score: number; kills: number; lost: number; masts: number; caps: number; powers: number; grade: number; apm: number }
-export interface MatchOver { id: number; secs: number; mode: string; size: string; map: string; versus: boolean; seats: Seat[] } // versus: people against people
+export interface Seat { fc: string; side: string; team: number; foes: string[]; r: R; left: boolean; place: number; score: number; kills: number; lost: number; masts: number; caps: number; powers: number; grade: number; apm: number;
+  // for the match statistics only (stats.ts). seat: starting place. skip: this player switched counting off. dev: 0 = not told, else 1 + ST_DEVICES. units, used: lists as in src/stats.ts
+  seat: number; skip: boolean; dev: number; units: number[]; used: number[] }
+export interface MatchOver { id: number; secs: number; mode: string; size: string; map: string; versus: boolean; bots: boolean; seats: Seat[] } // versus: people against people. bots: a computer player took part too
 /** what season scoring is told about a match, once, in the same transaction as the totals */
 export interface Scored { id: number; at: number; mode: string; size: string; secs: number; players: { pid: string; side: string; team: number; won: boolean; place: number; score: number; left: boolean }[] }
 
@@ -44,6 +48,8 @@ export class Accounts {
   onAmend: (pid: string, rec: Rec, id: number, now: R) => void = () => {};
   /** a player's totals were kept */
   onSaved: (pid: string, rec: Rec) => void = () => {};
+  /** match statistics: numbers to add to the totals, with nothing about who played */
+  onStats: (d: Delta[]) => void = () => {};
   tx: (f: () => void) => void = f => f();
   constructor(public hub: Hub) {}
   get sql() { return this.hub.sql; }
@@ -112,6 +118,14 @@ export class Accounts {
   }
 
   // ---------- wins, losses and totals ----------
+  /** matches counted so far, online and against the computer */
+  matches(pid: string): number { const r = this.rec(pid); return r ? [...sumWL(r.played), ...sumWL(r.ai)].reduce((a, b) => a + b, 0) : 0; }
+  /** how many accounts have played each side online: one keen player can tilt the totals */
+  players(): Record<string, number> {
+    const n: Record<string, number> = {}; if (this.sql('SELECT COUNT(*) AS n FROM rec')[0].n > 20000) return n; // too many to read at once, and by then no one player matters
+    for (const row of this.sql('SELECT d FROM rec')) for (const k of unpack(row.d)?.played.keys() || []) n[REC_SIDES[k]] = (n[REC_SIDES[k]] || 0) + 1;
+    return n;
+  }
   rec(pid: string): Rec | null { const r = this.sql('SELECT d FROM rec WHERE pid = ?', pid)[0]; return r ? unpack(r.d) : null; }
   private save(pid: string, r: Rec, bad: number | null = this.sql('SELECT bad FROM rec WHERE pid = ?', pid)[0]?.bad ?? null) { this.sql('INSERT OR REPLACE INTO rec(pid, d, bad) VALUES (?, ?, ?)', pid, pack(r), bad); }
   /** the record to add to. A damaged line starts again from nothing and is marked, so repair() can add these results to a good copy */
@@ -123,10 +137,15 @@ export class Accounts {
   finish(m: MatchOver) {
     const who = m.seats.map(s => ({ s, pid: s.fc ? this.hub.byCode(s.fc)?.id || '' : '' })).filter(x => x.pid);
     if (!who.length || new Set(who.map(x => x.pid)).size !== who.length) return;
+    let stats: Delta[] = [];
     const at = minutesNow(this.hub.now()), idx = (l: string[], v: string) => Math.max(0, l.indexOf(v));
     this.tx(() => {
       if (!m.versus) { for (const { s, pid } of who) if (s.r !== R.none) this.ai(pid, m.id, s.side, s.r === R.win, m.secs); return; }
       const fresh = who.filter(x => !this.rec(x.pid)?.last.some(l => l.id === m.id)), counted = fresh.filter(x => x.s.r !== R.none);
+      if (fresh.length) { // before anything is counted: the ratings as they were when they played
+        const known = new Map<number, Known>(); for (const { s, pid } of who) if (!s.skip) known.set(s.seat, { rating: this.hub.scores.row(pid).rating, matches: this.matches(pid) });
+        stats = matchDeltas(m, known);
+      }
       if (fresh.length && !counted.length) this.onDispute(fresh.map(x => x.pid));
       const x = (counted.length && this.onMatch({ id: m.id, at: this.hub.now(), mode: m.mode, size: m.size, secs: m.secs, players: counted.map(({ s, pid }) => ({ pid, side: s.side, team: s.team, won: s.r === R.win, place: s.place, score: s.score, left: s.left })) })) || new Map<string, number[]>();
       for (const { s, pid } of fresh) {
@@ -140,6 +159,7 @@ export class Accounts {
         this.save(pid, r, bad); this.onSaved(pid, r);
       }
     });
+    if (stats.length) this.onStats(stats);
     for (const x of who) this.push(x.pid);
   }
   /** a match against the computer: counted apart, with no last-five entry. false = counted already */

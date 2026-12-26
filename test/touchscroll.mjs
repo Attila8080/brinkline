@@ -1,4 +1,4 @@
-import { chromium, devices } from 'playwright-core';
+import { chromium, devices } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
 const page = await ctx.newPage();

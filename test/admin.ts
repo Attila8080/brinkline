@@ -162,9 +162,9 @@ console.log('recovery');
 
 console.log('results, packs and names');
 {
-  const seat = (fc: string, side: string, team: number, r: R, foes: string[]): Seat => ({ fc, side, team, foes, r, left: false, place: r === R.win ? 1 : 2, score: 100, kills: 9, lost: 5, masts: 1, caps: 0, powers: 2, grade: 60, apm: 40 });
+  const seat = (fc: string, side: string, team: number, r: R, foes: string[]): Seat => ({ fc, side, team, foes, r, left: false, place: r === R.win ? 1 : 2, score: 100, kills: 9, lost: 5, masts: 1, caps: 0, powers: 2, grade: 60, apm: 40, seat: 0, skip: false, dev: 0, units: [], used: [] });
   const annCode = hub.player(annPid)!.code, bobCode = hub.player(bobPid)!.code; let mid = 100;
-  const play = (win: string, size = '1v1', extra: Seat[] = []): MatchOver => { clock += 60e3; const m = { id: ++mid, secs: 900, mode: 'destroy', size, map: 'fault-line', versus: true, seats: [seat(annCode, 'us', 0, win === annCode ? R.win : R.loss, ['china']), seat(bobCode, 'china', 1, win === bobCode ? R.win : R.loss, ['us']), ...extra] }; hub.acc.finish(m); return m; };
+  const play = (win: string, size = '1v1', extra: Seat[] = []): MatchOver => { clock += 60e3; const m = { id: ++mid, secs: 900, mode: 'destroy', size, map: 'fault-line', versus: true, bots: false, seats: [seat(annCode, 'us', 0, win === annCode ? R.win : R.loss, ['china']), seat(bobCode, 'china', 1, win === bobCode ? R.win : R.loss, ['us']), ...extra] }; hub.acc.finish(m); return m; };
   const wl = (pid: string) => sumWL(hub.acc.rec(pid)!.played).join();
   await pg.login(phone);
   ok((await pg.look('account', { pid: annPid })).account.rec === null && (await pg.look('accounts', { f: 'never' })).rows.length === 3, 'nobody has played yet');
