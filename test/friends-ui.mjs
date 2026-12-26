@@ -114,7 +114,7 @@ await shot(X, 'xbox-qr');
 const pcode = (await X.textContent('#me-qr-text')).match(/Code ([A-Z]{3})-([A-Z]{3})/).slice(1).join('');
 await B.goto(withQ('pair=' + pcode));
 await B.waitForSelector('#pairq.show', { timeout: 8000 }).catch(() => {});
-ok(await waitText(B, '#pq-title', /Sign in your Xbox as Bea\?/), 'the phone asks: Sign in your Xbox as Bea?');
+ok(/Sign in your Xbox as Bea\?/.test(await B.textContent('#pq-title')), 'the phone asks: Sign in your Xbox as Bea?');
 await shot(B, 'phone-approve');
 await B.tap('#b-pq-yes');
 ok(await waitText(X, '#me-code', new RegExp(await B.textContent('#fr-code'))), 'the Xbox is now signed in as Bea');
