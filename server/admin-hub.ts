@@ -134,12 +134,12 @@ function inClan(h: AdminHub, a: any) { const c = theClan(h, a.id), m = h.hub.sco
 
 const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   // ---------- looking ----------
-  accounts(h, a) {
+  accounts(h, a) { // whoever signed in last comes first
     const f = Object.prototype.hasOwnProperty.call(FILTERS, a.f) ? a.f : 'all';
     const q = String(a.q || '').slice(0, 40), like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', code = '%' + (q.toUpperCase().replace(/[^A-Z]/g, '') || '-') + '%';
     const off = Number.isInteger(a.from) && a.from > 0 ? a.from : 0;
     const match = q ? " AND (name LIKE ? ESCAPE '\\' OR code LIKE ?)" : '', bind = q ? [like, code] : [];
-    const rows = h.sql(`SELECT id, code, name, created, s, purge_at ${FROM}${FILTERS[f]}${match} ORDER BY name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, ...bind, off);
+    const rows = h.sql(`SELECT id, code, name, created, s, purge_at ${FROM}${FILTERS[f]}${match} ORDER BY seen DESC, name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, ...bind, off);
     const counts: Record<string, number> = {};
     for (const k of Object.keys(FILTERS)) counts[k] = h.sql(`SELECT COUNT(*) AS n ${FROM}${FILTERS[k]}`)[0].n;
     counts.claims = h.sql('SELECT COUNT(*) AS n FROM fwreq')[0].n; counts.reported = h.sql('SELECT COUNT(*) AS n FROM clan WHERE reports > 0')[0].n;
