@@ -224,9 +224,13 @@ export class Input {
     }
     if (!g) { this.prevBtn = btn; return; }
 
-    if (g.radial) {
+    const rt = (pad.buttons[7]?.value || 0) > 0.5, lt = (pad.buttons[6]?.value || 0) > 0.5;
+    if (lt && !this.ltWas) this.act({ a: 'powers' }); // also with a wheel open: closes the powers wheel, or swaps to it
+    else if (g.radial) {
       this.downAt = 0;
       if (ls.m > 0.5) this.act({ a: 'radialDir', dx: ls.x, dy: ls.y });
+      if (pressed(15) || pressed(13)) this.act({ a: 'radialStep', d: 1 }); // the D-pad steps round the wheel
+      if (pressed(14) || pressed(12)) this.act({ a: 'radialStep', d: -1 });
       if (pressed(0)) this.act({ a: 'radialConfirm' });
       if (pressed(1)) this.act({ a: 'radialBack' });
       if (pressed(2)) this.act({ a: 'radialBack' });
@@ -256,10 +260,7 @@ export class Input {
       if (pressed(1)) this.act({ a: 'cancel' });
       if (pressed(5)) this.act({ a: 'selectScreen' });
       if (pressed(4)) this.act({ a: 'selectAll' });
-      const rt = (pad.buttons[7]?.value || 0) > 0.5, lt = (pad.buttons[6]?.value || 0) > 0.5;
       if (rt && !this.rtWas) this.act({ a: 'cycleType' });
-      if (lt && !this.ltWas) this.act({ a: 'powers' });
-      this.rtWas = rt; this.ltWas = lt;
       if (pressed(12)) this.act({ a: 'home' });
       // D-pad down: jump to the last alert. With other people online, holding it opens the quick messages (so the jump waits for the release)
       if (pressed(13)) { if (g.canSay()) this.downAt = performance.now(); else this.act({ a: 'alert' }); }
@@ -271,6 +272,7 @@ export class Input {
       if (pressed(10)) this.act({ a: 'north' }); // left stick click: face north again
       if (pressed(8)) this.act({ a: 'overview' });
     }
+    this.rtWas = rt; this.ltWas = lt;
     if (pressed(9)) this.act({ a: 'pause' });
     this.prevBtn = btn;
   }

@@ -260,7 +260,7 @@ $('#b-go').addEventListener('click', () => {
 $('#b-online').addEventListener('click', () => { setMode('online'); show('#start'); });
 $('#b-friends').addEventListener('click', () => show('#online'));
 function toMenu() { online.leave(); useGame(null, null); show('#start'); }
-const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t) });
+const online = new OnlineUi({ show, setGame: useGame, refocus, prevMode: guessMode, mySide: () => soloSide, current: () => { const o = openOverlay(); return o ? '#' + o.id : null; }, toast: t => game?.toast(t, 'note') });
 // choose the powers to bring: from the Commander panel, the online screen or the lobby (there the seat decides the side)
 let powersFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
 const powersUi = new PowersUi(() => powerLabels());
@@ -445,7 +445,7 @@ mini.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === '
 window.addEventListener('keydown', e => { if (e.key === '`') debug = !debug; if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement) && game) toggleView(); });
 // Camera: top-down or isometric (start menu, pause menu, V key); a plain menu button, so the controller reaches it too
 function toggleView() {
-  if (VIEW.isoLock) { game?.toast('Elevated maps are played in the isometric view'); refreshDropdowns(); return; }
+  if (VIEW.isoLock) { game?.toast('Elevated maps are played in the isometric view', 'note'); refreshDropdowns(); return; }
   setIso(!VIEW.iso); if (game) game.clampCam(); refreshDropdowns();
 }
 // Camera turning: quarter turns (default, the art never steps), free, or locked north.
@@ -515,10 +515,12 @@ function hud() {
 
   // toasts
   const now = performance.now();
-  g.toasts = g.toasts.filter(x => now - x.t < 3200);
-  const tt = g.toasts.map(x => x.text).join('\n');
+  g.toasts = g.toasts.filter(x => now - x.t < x.life);
+  const shown = [...g.toasts].sort((a, b) => +(b.kind === 'alert') - +(a.kind === 'alert')); // danger on top
+  const tt = shown.map(x => x.kind + x.text + x.n).join('\n');
   const te = $('#toasts');
-  if (te.dataset.t !== tt) { te.dataset.t = tt; te.innerHTML = ''; for (const x of g.toasts) { const d = document.createElement('div'); d.textContent = x.text; te.appendChild(d); } }
+  if (te.dataset.t !== tt) { te.dataset.t = tt; te.innerHTML = ''; for (const x of shown) { const d = el('div', x.kind, x.text); if (x.n > 1) d.append(el('b', '', ` ×${x.n}`)); te.appendChild(d); } }
+  document.body.classList.toggle('has-target', !!g.targetMode || !!g.steering()); document.body.classList.toggle('has-net', !!net); // messages move down under the aiming bar and the connection bar
 
   sayFeed(g);
 
@@ -539,19 +541,20 @@ function hud() {
 
   // info line: radial item details, else selection summary
   let info = g.selectionSummary();
-  if (g.radial) { const it = g.radial.items[g.radial.hi]; if (it) info = `${it.label}${it.sub ? ' (' + it.sub + ')' : ''}: ${it.enabled() ? (it.info || '') : (it.reason ? it.reason() : 'Not available')}`; }
+  if (g.radial) { const it = g.radial.items[g.radial.hi]; if (g.mode === 'touch' && !(wheelPress && now - wheelPress.at > 250)) info = g.selBld ? info : ''; // touch: hold an option to read about it
+    else if (it) info = `${it.label}: ${it.enabled() ? (it.info || '') : (it.reason ? it.reason() : 'Not available')}`; }
   setText($('#info'), info);
   $('#info').classList.toggle('show', !!info);
 
   document.body.dataset.mode = g.mode;
-  document.body.classList.toggle('hints', g.world.tick < 60 * g.hz); // controls reminder: first minute only (then in the pause menu)
+  document.body.classList.toggle('hints', newbie(g) && g.world.tick < 60 * g.hz); // controls reminder: the first minute of your first three matches (always in the pause menu)
   document.body.classList.toggle('rad-open', !!g.radial);
   const tv = g.mode === 'gamepad' && window.innerWidth >= 1200;
   if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); }
   const tb = Math.ceil($('#top').getBoundingClientRect().bottom);
   if (tb !== hudTop) { hudTop = tb; document.body.style.setProperty('--tb', tb + 'px'); }
   document.body.classList.toggle('has-sel', g.sel.size > 0);
-  drawRadial(g);
+  drawRadial(g, true);
 
   if (g.paused && !openOverlay()) show('#pause');
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
@@ -822,32 +825,52 @@ function missionOver(g: Game, gradeNow: string) {
 
 // ---------- radial menu (DOM, so touch, mouse and pad all use the same element) ----------
 let radialKey: any = null;
-function drawRadial(g: Game) {
+// the first three matches on this device, counted once a match
+let newbieOf: Game | null = null, newbieIs = false;
+function newbie(g: Game) {
+  if (newbieOf !== g) { newbieOf = g; let n = 0; try { n = +(localStorage.getItem('brinkline.matches') || 0) || 0; } catch { /* private mode */ } newbieIs = n < 3; if (newbieIs) store('brinkline.matches', String(n + 1)); }
+  return newbieIs;
+}
+// The wheel. Position and highlight are drawn every frame, so it follows the stick, finger and mouse without lag;
+// prices, badges and progress bars change slowly and are refreshed with the rest of the HUD (full = true).
+// Touch: press an option, slide to another if you like, lift to choose; lift outside to change your mind.
+let wheelPress: { i: number; at: number } | null = null, wheelAng = 0, wheelAt = '', wheelRoom = '';
+function drawRadial(g: Game, full: boolean) {
   const el = $('#radial');
   const r = g.radial;
-  if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); radialKey = null; } return; }
+  if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); radialKey = null; wheelPress = null; } return; }
   const n = r.items.length;
   const W = g.view.w, H = g.view.h;
   const tv = document.body.classList.contains('tv');
   const R = Math.max(70, Math.min(tv ? 160 : 118, (Math.min(W, H) - 90) / 2 - (tv ? 44 : 34)));
   const Rx = (W > H * 1.3 ? R * 1.25 : R) * (n > 8 && W > H * 1.3 ? 1.18 : 1); // wide screens: an oval ring, so the top and bottom options don't overlap; ten powers need a wider one
   if (radialKey !== r) {
-    radialKey = r; el.innerHTML = ''; el.classList.add('show');
+    full = true; wheelPress = null; wheelAt = ''; wheelAng = (r.hi / n) * 360; radialKey = r; el.innerHTML = ''; el.classList.add('show');
     const centre = document.createElement('div'); centre.className = 'rc';
     const title = document.createElement('b'); title.textContent = r.title; centre.appendChild(title);
-    const hint = document.createElement('small'); hint.textContent = g.mode === 'gamepad' ? 'Stick to aim · A pick · B back' : g.mode === 'mouse' ? 'Click or press 1-' + n : 'Tap an option'; centre.appendChild(hint);
+    if (newbie(g)) { const hint = document.createElement('small'); hint.textContent = g.mode === 'gamepad' ? 'Stick to aim · A pick · B back' : g.mode === 'mouse' ? 'Click or press 1-' + n : 'Tap one · hold to read'; centre.appendChild(hint); }
+    const ptr = document.createElement('i'); ptr.className = 'rp'; centre.appendChild(ptr);
     el.appendChild(centre);
     r.items.forEach((it, i) => {
       const b = document.createElement('button'); b.className = 'ri';
       const a = (i / n) * Math.PI * 2;
-      b.style.left = `${Math.sin(a) * Rx}px`; b.style.top = `${-Math.cos(a) * R}px`;
+      const x = Math.sin(a) * Rx, y = -Math.cos(a) * R;
+      b.style.left = `${x}px`; b.style.top = `${y}px`; b.style.setProperty('--ix', `${-x * 0.45}px`); b.style.setProperty('--iy', `${-y * 0.45}px`); // slides out from the middle
       const l = document.createElement('span'); l.className = 'l'; l.textContent = it.label;
       const s = document.createElement('span'); s.className = 's';
       const bd = document.createElement('i'); bd.className = 'bd';
       const pr = document.createElement('u'); pr.className = 'pr';
       const k = document.createElement('em'); k.textContent = String(i + 1);
       b.append(l, s, bd, pr, k);
-      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); g.act({ a: 'radialPick', index: i }); });
+      const pick = (j: number) => { if (g.radial === r) g.act({ a: 'radialPick', index: j }); };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (e.pointerType === 'mouse') pick(i); else { wheelPress = { i, at: performance.now() }; r.hi = i; } });
+      b.addEventListener('pointermove', e => {
+        if (!wheelPress || e.pointerType === 'mouse') return;
+        const o = document.elementFromPoint(e.clientX, e.clientY)?.closest('.ri'), j = o ? [...el.querySelectorAll('.ri')].indexOf(o) : -1;
+        if (j !== wheelPress.i) { wheelPress = { i: j, at: wheelPress.at }; if (j >= 0) r.hi = j; }
+      });
+      b.addEventListener('pointerup', () => { const p = wheelPress; wheelPress = null; if (p && p.i >= 0) pick(p.i); });
+      b.addEventListener('pointercancel', () => { wheelPress = null; });
       b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && g.radial === r) r.hi = i; });
       el.appendChild(b);
     });
@@ -858,18 +881,28 @@ function drawRadial(g: Game) {
   if (g.mode !== 'gamepad') { const s = g.w2s(r.wx, r.wy); cx = s.x; cy = s.y; }
   const m = R + (tv ? 60 : 46), mx = Rx + (tv ? 60 : 46);
   cx = Math.max(mx, Math.min(W - mx, cx)); cy = Math.max(m + 30, Math.min(H - m + 10, cy));
-  el.style.left = cx + 'px'; el.style.top = cy + 'px';
+  const at = `translate3d(${Math.round(cx * 2) / 2}px,${Math.round(cy * 2) / 2}px,0)`; if (at !== wheelAt) { wheelAt = at; el.style.transform = at; }
+  const btns = el.querySelectorAll<HTMLButtonElement>('.ri'), lit = g.mode !== 'touch' || (!!wheelPress && wheelPress.i >= 0);
+  btns.forEach((b, i) => b.classList.toggle('hi', lit && i === r.hi));
+  const ptr = el.querySelector<HTMLElement>('.rp');
+  if (ptr) { // the pointer on the middle disc turns the short way round to the chosen option
+    const a = (r.hi / n) * Math.PI * 2, want = Math.atan2(Math.sin(a) * Rx, Math.cos(a) * R) * 180 / Math.PI;
+    wheelAng += ((want - wheelAng) % 360 + 540) % 360 - 180;
+    const t = `rotate(${wheelAng.toFixed(1)}deg)`; if (ptr.style.transform !== t) ptr.style.transform = t; ptr.classList.toggle('on', lit);
+  }
+  if (!full) return;
   // phone: the info line and messages move into the free space beside the ring instead of under it
   const fl = Math.max(0, cx - mx), fr = Math.max(0, W - cx - mx), fw = Math.max(fl, fr) - 12;
   const bs = document.body.style;
   const z = ({ large: 1.2, xl: 1.4 } as Record<string, number>)[document.body.dataset.ui || ''] || 1; // the info line and messages are zoomed by the interface size (index.html): undo it, or they land off screen
-  if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) / z + 'px'); bs.setProperty('--fw', fw / z + 'px'); }
+  const room = `${fw >= 160}${Math.round(fl)},${Math.round(fr)},${z}`; // (only when it changes: these restyle the whole page)
+  if (room === wheelRoom) { /* same */ }
+  else if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) / z + 'px'); bs.setProperty('--fw', fw / z + 'px'); }
   else { bs.removeProperty('--fx'); bs.removeProperty('--fw'); }
-  const btns = el.querySelectorAll<HTMLButtonElement>('.ri');
+  wheelRoom = room;
   r.items.forEach((it: RItem, i) => {
     const b = btns[i]; if (!b) return;
     b.classList.toggle('off', !it.enabled());
-    b.classList.toggle('hi', i === r.hi && g.mode !== 'touch');
     setText(b.querySelector('.s') as HTMLElement, it.sub || '');
     setText(b.querySelector('.bd') as HTMLElement, it.badge ? it.badge() : '');
     const p = it.progress ? it.progress() : 0;
@@ -916,6 +949,7 @@ function frame(now: number) {
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }
+    drawRadial(g, false);
     $('#radial-back').classList.toggle('show', !!g.radial && g.mode !== 'gamepad');
   } else {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#14170f'; ctx.fillRect(0, 0, cv.width, cv.height);
