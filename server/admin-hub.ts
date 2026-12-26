@@ -81,6 +81,7 @@ export class AdminHub {
         }
       }
     });
+    this.hub.acc.fixNames(); // copies from before tags were unique
     for (const c of this.hub.live()) this.hub.drop(c, 'Accounts were restored: connecting again');
   }
 }
@@ -166,16 +167,14 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   },
   resetName(h, a) {
     const p = h.other(a.pid); if (slotOf(h.sql, p.id)) no('4-way players keep their profile name');
-    let n = ''; do n = 'Commander ' + (100 + Math.floor(Math.random() * 9900)); while (h.sql('SELECT 1 FROM players WHERE name = ?', n).length);
-    h.sql('UPDATE players SET name = ? WHERE id = ?', n, p.id);
-    h.hub.sendTo(p.id, { k: 'me', code: p.code, name: n }); h.refresh(p.id);
+    const n = h.hub.acc.giveName(p.id, 'Commander ' + (100 + Math.floor(Math.random() * 900))); // they can pick their own again at once
     return { note: `Reset the name of ${h.label(p)} to ${n}` };
   },
   rollback(h, a) { // one player back to a backup: name and friends. Sign-ins stay as they are now.
     const p = h.who(a.pid), d = a.dump as Dump, old = d?.tables?.players?.find(r => r.id === p.id);
     if (!old) no('That backup does not have this account');
     h.tx(() => {
-      if (!slotOf(h.sql, p.id)) h.sql('UPDATE players SET name = ? WHERE id = ?', old!.name, p.id);
+      if (!slotOf(h.sql, p.id)) h.hub.acc.giveName(p.id, String(old!.name));
       h.sql("DELETE FROM links WHERE a = ? OR (b = ? AND s <> 'x')", p.id, p.id); // blocks that others made stay
       for (const l of d.tables.links || []) if ((l.a === p.id || l.b === p.id) && h.hub.player(String(l.a)) && h.hub.player(String(l.b)) && !(l.a !== p.id && l.s === 'x')
         && !(l.a === p.id && h.hub.link(String(l.b), p.id) === 'x')) h.sql('INSERT OR IGNORE INTO links(a, b, s) VALUES (?, ?, ?)', l.a, l.b, l.s);

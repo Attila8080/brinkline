@@ -14,6 +14,9 @@ export const PROTOCOL = 15;          // clients older than this are asked to rel
 export const MAX_FRAME_CMDS = 50;   // keep in sync with src/lockstep.ts
 export const STALL_MS = 20 * 1000;  // in a match, a player silent this long while the others play is removed (an AI takes over)
 
+import { MatchOver, LEAVE_MS } from './account';
+import { R } from '../src/record';
+import { cleanTag } from '../src/tagcode';
 import { quickStartCfg, QUICK_TIMES } from './quick';
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -69,7 +72,20 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
   } };
 }
 
-interface PeerConn { id: number; name: string; fc: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
+// What each player's game may say about a finished match besides who won (all optional, and only kept if most games agree):
+// p: the map. s: a row for every seat: units destroyed, units lost, masts, buildings captured, powers used, score,
+// tick their base fell (0 = never), 1 if they left before that. m: my own grade and actions per minute.
+const ROW = 8, TOP = 1e7;
+function cleanRows(v: unknown, seats: number): number[][] | null {
+  if (!Array.isArray(v) || v.length !== seats) return null;
+  return v.every(r => Array.isArray(r) && r.length === ROW && r.every(n => int(n, 0, TOP))) ? v : null;
+}
+const sizeOf = (teams: number[]) => {
+  const n = [...new Set(teams)].map(t => teams.filter(x => x === t).length).sort((a, b) => a - b).join('');
+  return ({ 11: '1v1', 111: 'ffa3', 1111: 'ffa4', 22: '2v2', 12: '1v2', 13: '1v3' } as Record<string, string>)[n] || 'other';
+};
+
+interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; sock: Sock; tokens: number; last: number; heard: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -85,7 +101,12 @@ export class Room {
   starters = new Map<number, string>();
   results = new Map<number, string>();
   reported = false;
-  onResult: (r: { players: string[]; winners: string[] }) => void = () => {};
+  cfg: any = null; startedAt = 0; matchId = 0;
+  rows = new Map<number, { map: string; rows: number[][] }>(); // each game's facts about every seat
+  mine = new Map<number, number[]>();     // each player's own grade and actions per minute
+  leftAt = new Map<number, number>();     // who left the running match, and when
+  // players and winners: for the 4-way rating (empty when it should not be rated). over: for everyone's wins and losses
+  onResult: (r: { players: string[]; winners: string[]; over?: MatchOver }) => void = () => {};
   // Quick Match room: the relay runs the lobby (seats, countdown, AI fill, start); nobody can change settings or kick.
   quick = false;
   quickDue = 0;      // when the match starts on its own (0 = waiting for a second person)
@@ -106,17 +127,18 @@ export class Room {
 
   // returns the new peer id, or -1 if refused
   // fc: the player's friend code, only when the friends hub vouched for it (a one-use ticket)
-  join(sock: Sock, rawName: string | null, creating: boolean, fc = ''): number {
+  // tag: their insignia, from the hub as well; for show only, it is no part of the match
+  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = ''): number {
     if (this.closed) { Room.refuse(sock, 'That room has closed'); return -1; }
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
-    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, quick: this.quick || undefined, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined })) });
-    this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined }, p.id);
+    this.sendTo(p, { k: 'welcome', code: this.code, you: p.id, host: this.host, quick: this.quick || undefined, peers: [...this.peers.values()].map(q => ({ id: q.id, name: q.name, fc: q.fc || undefined, tag: q.tag || undefined })) });
+    this.broadcast({ k: 'peer', id: p.id, name: p.name, fc: p.fc || undefined, tag: p.tag || undefined }, p.id);
     if (this.quick) this.quickUpdate(true);
     return p.id;
   }
@@ -147,7 +169,8 @@ export class Room {
       this.broadcast({ k: 'm', f: id, d }, id);
       return;
     }
-    if (d.k === 'res') { this.result(id, d.w); return; }
+    if (d.k === 'res') { this.result(id, d.w, d); return; }
+    if (d.k === 'mine') { this.own(id, d.m); return; } // knocked out, the others play on
     if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
     p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
@@ -163,7 +186,8 @@ export class Room {
     for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
     this.locked = true;
     for (const q of this.peers.values()) if (seated.has(q.id)) this.starters.set(q.id, q.fc);
-    const now = Date.now();
+    const now = Date.now(), b = new Uint32Array(1); crypto.getRandomValues(b);
+    this.cfg = r.cfg; this.startedAt = now; this.matchId = (b[0] >>> 2) || 1;
     for (const q of this.peers.values()) q.heard = now;
     this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg } });
   }
@@ -171,12 +195,16 @@ export class Room {
   // End of match: each player's game reports which humans won. Once everyone still here has reported and
   // a clear majority agrees, the result goes to the friends hub (rated only if every human has an account
   // there and they are all 4-way members). Reports are never passed on to other players.
-  result(id: number, w: unknown) {
+  result(id: number, w: unknown, d: any = {}) {
     if (this.reported || !this.starters.has(id) || this.results.has(id) || !Array.isArray(w) || w.length > MAX_PEERS) return;
     const win = [...new Set(w.filter(x => this.starters.has(x)))].sort((a, b) => a - b);
     this.results.set(id, win.join(','));
+    const rows = this.cfg && cleanRows(d.s, this.cfg.players.length);
+    if (rows) this.rows.set(id, { map: str(d.p, 40) ?? '', rows });
+    this.own(id, d.m);
     this.settle();
   }
+  own(id: number, m: unknown) { if (this.starters.has(id) && !this.mine.has(id) && Array.isArray(m) && int(m[0], 0, 100) && int(m[1], 0, 999)) this.mine.set(id, [m[0], m[1]]); }
   settle() {
     if (this.reported || !this.results.size) return;
     const here = [...this.peers.keys()].filter(i => this.starters.has(i));
@@ -184,12 +212,55 @@ export class Room {
     const count = new Map<string, number>();
     for (const v of this.results.values()) count.set(v, (count.get(v) || 0) + 1);
     const [best, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
-    if (n * 2 <= this.results.size) return;
     this.reported = true;
-    const fcs = [...this.starters.values()];
-    if (fcs.some(f => !f) || fcs.length < 2) return; // a guest played: nothing to rate
-    const winners = best ? best.split(',').map(Number).map(i => this.starters.get(i)!) : [];
-    this.onResult({ players: fcs, winners });
+    if (n * 2 <= this.results.size) { this.tellOver(null); return; } // the games disagree: a disputed match, counts for nobody
+    const winners = best ? best.split(',').map(Number) : [];
+    this.tellOver(winners, [...this.results].filter(([, v]) => v === best).map(([k]) => k));
+  }
+  // The match is decided (or disputed: winners = null). agree: the games to believe about the facts.
+  tellOver(winners: number[] | null, agree: number[] = []) {
+    const fcs = [...this.starters.values()], rated = !!winners && !!agree.length && fcs.length >= 2 && fcs.every(f => f); // with a guest, or decided by walking out: not rated
+    const over = this.cfg && fcs.some(f => f) ? this.facts(winners, agree) : undefined;
+    if (!rated && !over) return;
+    this.onResult({ players: rated ? fcs : [], winners: rated ? winners!.map(i => this.starters.get(i)!) : [], over });
+  }
+  // who played on to the end: everyone still here, or the last to go when the room is empty
+  stayed(): number[] {
+    const all = [...this.starters.keys()], here = all.filter(i => !this.leftAt.has(i));
+    return here.length ? here : [...this.leftAt.keys()].slice(-1);
+  }
+  // everyone who walked out of a match of people against people, leaving one side alone: that side wins
+  walkover(rows: number[][] | null): number | null {
+    const ps = this.cfg.players as any[], stay = this.stayed();
+    const teams = new Set(ps.filter(p => stay.includes(p.peer)).map(p => p.team)); if (teams.size !== 1) return null;
+    const t = [...teams][0], foes = ps.filter(p => p.team !== t);
+    if (!foes.length || foes.some(p => p.peer === undefined)) return null; // the computer still had to be beaten
+    return foes.some(p => rows ? rows[p.pid][7] : true) ? t : null;
+  }
+  facts(winners: number[] | null, agree: number[]): MatchOver | undefined {
+    const ps = this.cfg.players as any[], end = Date.now(), secs = Math.max(0, Math.round((end - this.startedAt) / 1000));
+    // the facts most of the believed games gave
+    const said = agree.map(i => this.rows.get(i)).filter(x => !!x).map(x => JSON.stringify(x));
+    const most = said.sort((a, b) => said.filter(x => x === b).length - said.filter(x => x === a).length)[0];
+    const f = most ? JSON.parse(most) as { map: string; rows: number[][] } : null;
+    const stay = this.stayed(), away = (p: any) => p.peer !== undefined && (f ? !!f.rows[p.pid][7] : !stay.includes(p.peer) && !this.results.has(p.peer)) && this.leftAt.has(p.peer);
+    const early = (p: any) => away(p) && this.leftAt.get(p.peer)! - this.startedAt < LEAVE_MS;
+    const alone = winners ? this.walkover(f?.rows || null) : null; // whoever stayed wins, however the match against the computer that took over went
+    const won = (p: any) => (alone !== null ? p.team === alone : !!winners && winners.includes(p.peer));
+    const people = ps.filter(p => p.peer !== undefined), real = people.filter(p => !early(p));
+    const versus = new Set(real.map(p => p.team)).size > 1;
+    if (!versus && new Set(people.map(p => p.team)).size > 1 && !ps.some(p => p.ai)) return undefined; // over before it began
+    if (!winners && !versus) return undefined;
+    const row = (p: any) => f?.rows[p.pid] || [0, 0, 0, 0, 0, 0, 0, 0];
+    const last = (p: any) => (away(p) ? -1 : row(p)[6] || Infinity); // later out is better; walking out is last
+    const order = [...real].sort((a, b) => +(won(b) && !away(b)) - +(won(a) && !away(a)) || (last(a) === last(b) ? 0 : last(b) - last(a)) || row(b)[5] - row(a)[5]);
+    return {
+      id: this.matchId, secs, mode: String(this.cfg.win || 'destroy'), size: sizeOf(ps.map(p => p.team)), map: f?.map || String(this.cfg.map || ''), versus,
+      seats: real.map(p => { const r = row(p), m = this.mine.get(p.peer) || [0, 0]; return {
+        fc: this.starters.get(p.peer) || '', side: p.side, team: p.team, foes: [...new Set(ps.filter(q => q.team !== p.team).map(q => q.side))] as string[],
+        r: !winners ? R.none : away(p) || !won(p) ? R.loss : R.win, left: away(p), place: order.indexOf(p) + 1, score: r[5],
+        kills: r[0], lost: r[1], masts: r[2], caps: r[3], powers: r[4], grade: m[0], apm: m[1] }; }),
+    };
   }
 
   // Out-of-sync vote. Once every player still in the match has reported their checksum for a tick:
@@ -226,12 +297,17 @@ export class Room {
 
   leave(id: number) {
     if (!this.peers.delete(id)) return;
+    if (this.starters.has(id)) this.leftAt.set(id, Date.now());
     for (const t of [...this.hashes.keys()]) this.tally(t); // a tick may now be complete without them
     this.settle();
     this.broadcast({ k: 'gone', id });
     if (this.quick && !this.locked) { if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1; this.quickUpdate(false); }
     else if (id === this.host && !this.locked) this.close('The host left'); // lobby without a host is useless
     else if (id === this.host) this.host = this.peers.size ? Math.min(...this.peers.keys()) : -1;
+    if (this.empty && this.locked && !this.reported && this.cfg) { // everyone went before the end: the last side to stay wins
+      this.reported = true;
+      const t = this.walkover(null); if (t !== null) this.tellOver(this.cfg.players.filter((p: any) => p.team === t && p.peer !== undefined).map((p: any) => p.peer));
+    }
     if (this.empty) this.closed = true;
   }
 
@@ -242,7 +318,7 @@ export class Room {
     if (n < 2) this.quickDue = 0;
     else if (n >= MAX_PEERS) this.quickDue = Math.min(this.quickDue || Infinity, now + QUICK_TIMES.full);
     else if (joined) this.quickDue = Math.max(this.quickDue, this.created + QUICK_TIMES.wait, now + QUICK_TIMES.minLeft);
-    this.broadcast({ k: 'q', names: [...this.peers.values()].map(q => q.name), max: MAX_PEERS, left: this.quickDue ? Math.max(0, this.quickDue - now) : -1 });
+    this.broadcast({ k: 'q', names: [...this.peers.values()].map(q => q.name), tags: [...this.peers.values()].map(q => q.tag), max: MAX_PEERS, left: this.quickDue ? Math.max(0, this.quickDue - now) : -1 });
     this.seats(this.closed || this.locked || !n ? 0 : MAX_PEERS - n, now);
   }
   quickStart() {

@@ -8,13 +8,13 @@ const KEY = 'brinkline.unlocks', CORE_KEY = 'brinkline.core';
 
 // What the store shows, and which sides are open. `state` is the one word to change:
 //   included = everyone has it, soon and later = locked, the store says when. (There is no buying yet: no payments are connected.)
-export interface StoreItem { name: string; price: string; state: 'included' | 'soon' | 'later'; info: string; sides?: Side[]; pics?: string[] }
+export interface StoreItem { name: string; price: string; state: 'included' | 'soon' | 'later'; info: string; sides?: Side[]; pics?: string[]; tags?: true }
 export const STORE: StoreItem[] = [
   { name: 'United States and China', price: '', state: 'included', info: 'Two sides, every map and online play.', sides: ['us', 'china'] },
   { name: 'Ashen expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['ashen'], pics: ['hauler'] },
   { name: 'Recast expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['android'], pics: ['paragon'] },
   { name: 'Alien expansion', price: '£2.99', state: 'later', info: 'Three more sides in one pack, each with its own superweapon and campaign.', sides: ['elders', 'shards', 'veil'], pics: ['elders_strider', 'shards_strider', 'strider'] },
-  { name: 'Victory Pack', price: '99p', state: 'soon', info: 'Ways to celebrate a win, and a designer for your own player tag. Looks only.' },
+  { name: 'Victory Pack', price: '99p', state: 'soon', info: 'Ways to celebrate a win, and a designer for your own player tag. Looks only.', tags: true },
 ];
 
 const read = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };

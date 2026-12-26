@@ -4,6 +4,7 @@ import { PROTOCOL } from '../src/net';
 import WebSocket from 'ws';
 import { startRelay } from '../server/node-relay';
 import { Room, STALL_MS } from '../server/room';
+import { DEFAULT_TAG, FOUR_TAGS, PARTS, TAG_LISTS, cleanTag, decodeTag, encodeTag, makeTag } from '../src/tagcode';
 import { randomLetters, KEY_LEN } from '../server/friends';
 
 const PORT = 8799, URL0 = `ws://127.0.0.1:${PORT}`;
@@ -164,6 +165,16 @@ A5.send({ k: 'approve', code: 'QQQQQQ' });
 ok(await A5.wait(m => m.k === 'err'), 'an unknown QR code is refused');
 XB.ws.close(); XB2.close(); A5.ws.close();
 
+console.log('player tags');
+const crown = makeTag('Plain', 'Navy', 'Ribbon', 'Red', 'Sand', 'Crown', 'Sand', 'Maroon', 'Mast Hunter');
+ok(encodeTag(decodeTag(crown)!) === crown && FOUR_TAGS.attila === 'BT10482C238' && FOUR_TAGS.wasp === 'BT325BBA2B9', 'a code reads back as the same tag, and the codes of the prototype still work');
+ok(['', 'BT', crown + '0', crown.toLowerCase(), 'BTZZZZZZZZZ', '<b>', null, 7, {}].every(x => cleanTag(x) === '') && PARTS.every(k => TAG_LISTS[k].length <= 36), 'anything else is no tag');
+A.got = []; B.got = []; A.send({ k: 'tag', t: crown });
+ok((await A.wait(m => m.k === 'me'))?.tag === crown, 'the account keeps the tag');
+await sleep(50); ok(B.rel(A.code)?.tag === crown, 'friends get it');
+A.send({ k: 'tag', t: 'BT<script>' }); ok((await A.wait(m => m.k === 'me'))?.tag === crown, 'a bad code changes nothing');
+C.got = []; C.send({ k: 'tag', t: FOUR_TAGS.wasp });
+ok((await C.wait(m => m.k === 'err')) && (await C.wait(m => m.k === 'me'))?.tag === '', "nobody else can wear one of the four's emblems");
 console.log('4-way');
 relay.hub.fwAdmin = A.code;
 C.got = []; C.send({ k: 'fwclaim', slot: 'attila' });
@@ -200,6 +211,8 @@ ok(relay.hub.result({ players: [A.code, C.code], winners: [A.code] }) === null, 
 const tk = await new Promise<any>(r => { A.send({ k: 'ticket' }); const iv = setInterval(() => { const m = A.got.find(x => x.k === 'ticket'); if (m) { clearInterval(iv); r(m.t); } }, 10); });
 const wfw = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=${PROTOCOL}&create=1&name=Whatever&t=${tk}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
 ok(wfw.peers[0].name === 'Attila8080', 'in rooms a member always shows under the profile name');
+ok(wfw.peers[0].tag === FOUR_TAGS.attila, 'and wears his own insignia');
+A.send({ k: 'tag', t: FOUR_TAGS.wasp }); A.got = []; A.send({ k: 'fw' }); ok((await A.wait(m => m.k === 'fw'))?.slots[2].tag === FOUR_TAGS.wasp && DEFAULT_TAG.length === 11, 'a member can change it, with any of the four emblems');
 // end to end: both sign into a room with tickets, the relay starts the match, both report, the hub rates it
 const ticketOf = async (p: P) => { p.got = p.got.filter(m => m.k !== 'ticket'); p.send({ k: 'ticket' }); return (await p.wait(m => m.k === 'ticket'))!.t; };
 const openRoom = (q: string) => new Promise<{ ws: WebSocket; got: any[] }>(r => { const ws = new WebSocket(`${URL0}/ws?v=${PROTOCOL}&${q}`); const got: any[] = []; ws.on('message', d => { const m = JSON.parse(String(d)); got.push(m); if (m.k === 'welcome') r({ ws, got }); }); });
@@ -227,18 +240,15 @@ rg.locked = true; rg.starters = new Map([[z1, 'AAAAAA'], [z2, '']]); let gg: any
 rg.message(z1, JSON.stringify({ k: 'res', w: [z1] })); rg.message(z2, JSON.stringify({ k: 'res', w: [z1] }));
 ok(!gg, 'a match with a guest is never sent for rating');
 
-console.log('restore, new code, forget');
+console.log('restore, forget');
 const A2 = new P(nk, 'ignored', true);
 ok((await A2.wait(m => m.k === 'me'))?.code === A.code, 'backup code restores the same friend code on another device');
 await sleep(50);
 ok(A2.rel(B.code)?.rel === 'f', 'with the friends list');
 const X = new P(key(), 'x', true);
 ok((await X.wait(m => m.k === 'err'))?.restore, 'an unknown backup code is refused (no new player made)');
-const old = A.code;
-A.send({ k: 'newcode' });
-const me2 = await A.wait(m => m.k === 'me' && m.code !== old);
-await sleep(80);
-ok(me2 && B.rel(me2.code)?.rel === 'f' && !B.rel(old), 'new code: B still has A, under the new code');
+const old = A.code; A.send({ k: 'newcode' }); await sleep(60);
+ok(A2.code === old && B.rel(old)?.rel === 'f', 'a friend code never changes');
 A2.ws.close(); await sleep(60);
 B.ws.close();
 const off = await A.wait(m => m.k === 'st' && m.st === 'off');
@@ -249,7 +259,8 @@ ok(await B2.wait(m => m.k === 'forgotten'), 'forget me: confirmed');
 await sleep(80);
 ok(!A.rel(B2.code ?? '') && A.list.length === 0, 'and B is gone from A\'s list');
 const B3 = new P(kb, 'Bea', true);
-ok((await B3.wait(m => m.k === 'err'))?.restore, 'the old backup code no longer works');
+ok((await B3.wait(m => m.k === 'err'))?.closed, 'the account is closed: its backup code no longer signs in');
+ok(relay.hub.state(relay.hub.sql('SELECT pid FROM acct')[0].pid) === 'deleted', 'kept for 30 days in case of regret, then erased');
 
 console.log('stall guard (room)');
 const sock = () => ({ out: [] as string[], closed: false, send(s: string) { this.out.push(s); }, close() { this.closed = true; } });
