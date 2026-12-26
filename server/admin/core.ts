@@ -9,7 +9,7 @@ import type { Sql } from '../friends';
 export const IDLE_MS = 15 * 60e3, MAX_MS = 2 * 3600e3, CHAL_MS = 2 * 60e3, ADDKEY_MS = 5 * 60e3, WEEK_MS = 7 * 864e5, KEEP_MS = 30 * 864e5;
 const CHUNK = 1_000_000, KEY_TRIES = 5;
 const COOKIE = '__Host-admin';
-const LOOK = new Set(['accounts', 'account', 'claims', 'names', 'clans', 'clan']);
+const LOOK = new Set(['accounts', 'account', 'claims', 'names', 'clans', 'clan', 'stats']);
 const CHANGE = new Set(['recover', 'suspend', 'unsuspend', 'remove', 'bringBack', 'erase', 'signOutAll', 'removeWay', 'resetName', 'claimYes', 'claimNo', 'claimFree', 'exportOne', 'amend', 'grant', 'revoke', 'unban', 'correct', 'hide', 'clanOk', 'clanName', 'clanLead', 'clanOut', 'clanClose']);
 const OWN = new Set(['rollback', 'restoreAll', 'download', 'import', 'addKey', 'dropKey']); // changes handled here, with a passkey check too
 

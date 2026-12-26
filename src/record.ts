@@ -101,17 +101,17 @@ export function replay(old: Rec, newer: Result[]): number {
 // Numbers are written five bits at a time as plain letters, so small numbers take one letter and the line is safe inside JSON.
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const AT = new Map([...ABC].map((c, i) => [c, i]));
-class Out { s = '1'; // the first letter is the format's version
+export class Out { s = '1'; // the first letter is the format's version
   n(v: number) { v = Math.max(0, Math.floor(v) || 0); do { const d = v % 32; v = Math.floor(v / 32); this.s += ABC[v ? d + 32 : d]; } while (v); }
   z(v: number) { v = Math.trunc(v) || 0; this.n(v < 0 ? -v * 2 - 1 : v * 2); }
   wl(m: Map<number, WL>) { this.n(m.size); for (const [k, v] of [...m].sort((a, b) => a[0] - b[0])) { this.n(k); this.n(v[0]); this.n(v[1]); } }
 }
-class In { i = 1; constructor(public s: string) {}
+export class In { i = 1; constructor(public s: string) {}
   n() { let v = 0, m = 1; for (;;) { const d = AT.get(this.s[this.i++]); if (d === undefined || m > 2 ** 50) throw new Error('bad record'); v += (d & 31) * m; m *= 32; if (d < 32) return v; } }
   z() { const v = this.n(); return v % 2 ? -(v + 1) / 2 : v / 2; }
   wl() { const m = new Map<number, WL>(); for (let n = this.n(); n > 0; n--) { const k = this.n(); m.set(k, [this.n(), this.n()]); } return m; }
 }
-function checksum(s: string) { // FNV-1a, 30 bits as five letters
+export function checksum(s: string) { // FNV-1a, 30 bits as five letters
   let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   h >>>= 0; let o = ''; for (let i = 0; i < 5; i++) { o += ABC[h & 63]; h >>>= 6; } return o;
 }

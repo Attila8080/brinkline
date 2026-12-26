@@ -17,6 +17,7 @@ export const STALL_MS = 20 * 1000;  // in a match, a player silent this long whi
 import { MatchOver, LEAVE_MS } from './account';
 import { R } from '../src/record';
 import { cleanTag } from '../src/tagcode';
+import { cleanList, ST_POWERS, ST_UNITS } from '../src/stats';
 // Quick messages (ready-made lines): the only ones that exist, and how often one person may send them
 export const SAY_KEYS = ['attack', 'help', 'defend', 'omw', 'wait', 'yes', 'no', 'luck', 'gg', 'nice', 'thanks', 'sorry', 'truce', 'leader', 'minute']; // keep in sync with src/say.ts
 export const SAY_BURST = 4, SAY_EVERY_MS = 3000;
@@ -79,17 +80,22 @@ export function checkStart(cfg: any, peerIds: number[], host: number): { cfg: an
 // What each player's game may say about a finished match besides who won (all optional, and only kept if most games agree):
 // p: the map. s: a row for every seat: units destroyed, units lost, masts, buildings captured, powers used, score,
 // tick their base fell (0 = never), 1 if they left before that. m: my own grade and actions per minute.
+// x: for every seat the units built and lost, and the powers used (src/stats.ts); m[2]: what I played on; n = 1: leave me out of the statistics.
 const ROW = 8, TOP = 1e7;
 function cleanRows(v: unknown, seats: number): number[][] | null {
   if (!Array.isArray(v) || v.length !== seats) return null;
   return v.every(r => Array.isArray(r) && r.length === ROW && r.every(n => int(n, 0, TOP))) ? v : null;
+}
+function cleanKinds(v: unknown, seats: number): [number[], number[]][] | null {
+  if (!Array.isArray(v) || v.length !== seats) return null;
+  return v.map(x => [cleanList(x?.[0], 3, ST_UNITS.length), cleanList(x?.[1], 2, ST_POWERS.length)]);
 }
 const sizeOf = (teams: number[]) => {
   const n = [...new Set(teams)].map(t => teams.filter(x => x === t).length).sort((a, b) => a - b).join('');
   return ({ 11: '1v1', 111: 'ffa3', 1111: 'ffa4', 22: '2v2', 12: '1v2', 13: '1v3' } as Record<string, string>)[n] || 'other';
 };
 
-interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
+interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; skip: boolean; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -107,7 +113,8 @@ export class Room {
   teams = new Map<number, number>(); // peer -> team, for team messages
   reported = false;
   cfg: any = null; startedAt = 0; matchId = 0;
-  rows = new Map<number, { map: string; rows: number[][] }>(); // each game's facts about every seat
+  rows = new Map<number, { map: string; rows: number[][]; kinds: [number[], number[]][] | null }>(); // each game's facts about every seat
+  skip = new Set<number>();               // who switched the match statistics off
   mine = new Map<number, number[]>();     // each player's own grade and actions per minute
   leftAt = new Map<number, number>();     // who left the running match, and when
   // players and winners: for the 4-way rating (empty when it should not be rated). over: for everyone's wins and losses
@@ -133,12 +140,13 @@ export class Room {
   // returns the new peer id, or -1 if refused
   // fc: the player's friend code, only when the friends hub vouched for it (a one-use ticket)
   // tag: their insignia, from the hub as well; for show only, it is no part of the match
-  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = ''): number {
+  // skip: they switched the match statistics off
+  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = '', skip = false): number {
     if (this.closed) { Room.refuse(sock, 'That room has closed'); return -1; }
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', skip, sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
@@ -203,7 +211,7 @@ export class Room {
     const seated = new Set(r.cfg.players.map((p: any) => p.peer));
     for (const q of [...this.peers.values()]) if (!seated.has(q.id)) this.kick(q.id, 'Match started without you: all seats were taken');
     this.locked = true;
-    for (const q of this.peers.values()) if (seated.has(q.id)) this.starters.set(q.id, q.fc);
+    for (const q of this.peers.values()) if (seated.has(q.id)) { this.starters.set(q.id, q.fc); if (q.skip) this.skip.add(q.id); }
     for (const q of r.cfg.players) if (q.peer !== undefined) this.teams.set(q.peer, q.team);
     const now = Date.now(), b = new Uint32Array(1); crypto.getRandomValues(b);
     this.cfg = r.cfg; this.startedAt = now; this.matchId = (b[0] >>> 2) || 1;
@@ -219,11 +227,12 @@ export class Room {
     const win = [...new Set(w.filter(x => this.starters.has(x)))].sort((a, b) => a - b);
     this.results.set(id, win.join(','));
     const rows = this.cfg && cleanRows(d.s, this.cfg.players.length);
-    if (rows) this.rows.set(id, { map: str(d.p, 40) ?? '', rows });
+    if (rows) this.rows.set(id, { map: str(d.p, 40) ?? '', rows, kinds: cleanKinds(d.x, this.cfg.players.length) });
+    if (d.n === 1) this.skip.add(id);
     this.own(id, d.m);
     this.settle();
   }
-  own(id: number, m: unknown) { if (this.starters.has(id) && !this.mine.has(id) && Array.isArray(m) && int(m[0], 0, 100) && int(m[1], 0, 999)) this.mine.set(id, [m[0], m[1]]); }
+  own(id: number, m: unknown) { if (this.starters.has(id) && !this.mine.has(id) && Array.isArray(m) && int(m[0], 0, 100) && int(m[1], 0, 999)) this.mine.set(id, [m[0], m[1], int(m[2], 0, 3) ? m[2] : 0]); }
   settle() {
     if (this.reported || !this.results.size) return;
     const here = [...this.peers.keys()].filter(i => this.starters.has(i));
@@ -261,7 +270,7 @@ export class Room {
     // the facts most of the believed games gave
     const said = agree.map(i => this.rows.get(i)).filter(x => !!x).map(x => JSON.stringify(x));
     const most = said.sort((a, b) => said.filter(x => x === b).length - said.filter(x => x === a).length)[0];
-    const f = most ? JSON.parse(most) as { map: string; rows: number[][] } : null;
+    const f = most ? JSON.parse(most) as { map: string; rows: number[][]; kinds: [number[], number[]][] | null } : null;
     const stay = this.stayed(), away = (p: any) => p.peer !== undefined && (f ? !!f.rows[p.pid][7] : !stay.includes(p.peer) && !this.results.has(p.peer)) && this.leftAt.has(p.peer);
     const early = (p: any) => away(p) && this.leftAt.get(p.peer)! - this.startedAt < LEAVE_MS;
     const alone = winners ? this.walkover(f?.rows || null) : null; // whoever stayed wins, however the match against the computer that took over went
@@ -274,11 +283,12 @@ export class Room {
     const last = (p: any) => (away(p) ? -1 : row(p)[6] || Infinity); // later out is better; walking out is last
     const order = [...real].sort((a, b) => +(won(b) && !away(b)) - +(won(a) && !away(a)) || (last(a) === last(b) ? 0 : last(b) - last(a)) || row(b)[5] - row(a)[5]);
     return {
-      id: this.matchId, secs, mode: String(this.cfg.win || 'destroy'), size: sizeOf(ps.map(p => p.team)), map: f?.map || String(this.cfg.map || ''), versus,
-      seats: real.map(p => { const r = row(p), m = this.mine.get(p.peer) || [0, 0]; return {
+      id: this.matchId, secs, mode: String(this.cfg.win || 'destroy'), size: sizeOf(ps.map(p => p.team)), map: f?.map || String(this.cfg.map || ''), versus, bots: ps.some(p => p.ai),
+      seats: real.map(p => { const r = row(p), m = this.mine.get(p.peer) || [0, 0, 0]; return {
         fc: this.starters.get(p.peer) || '', side: p.side, team: p.team, foes: [...new Set(ps.filter(q => q.team !== p.team).map(q => q.side))] as string[],
         r: !winners ? R.none : away(p) || !won(p) ? R.loss : R.win, left: away(p), place: order.indexOf(p) + 1, score: r[5],
-        kills: r[0], lost: r[1], masts: r[2], caps: r[3], powers: r[4], grade: m[0], apm: m[1] }; }),
+        kills: r[0], lost: r[1], masts: r[2], caps: r[3], powers: r[4], grade: m[0], apm: m[1],
+        seat: p.pid, skip: this.skip.has(p.peer), dev: m[2], units: f?.kinds?.[p.pid][0] || [], used: f?.kinds?.[p.pid][1] || [] }; }),
     };
   }
 
