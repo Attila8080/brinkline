@@ -28,6 +28,7 @@
     "guidetest": "esbuild test/guide.ts --bundle --platform=node --outfile=/tmp/guide-test.js --log-level=warning && node /tmp/guide-test.js",
     "admintest": "esbuild test/admin.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.admin.mjs --log-level=warning && node --no-warnings test/.admin.mjs",
     "quicktest": "esbuild test/quick.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.quick.mjs --log-level=warning && node --no-warnings test/.quick.mjs",
+    "saytest": "esbuild test/say.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.say.mjs --log-level=warning && node --no-warnings test/.say.mjs",
     "powertest": "esbuild test/powers.ts --bundle --platform=node --outfile=/tmp/powers.js --log-level=warning && node /tmp/powers.js && esbuild test/side-powers.ts --bundle --platform=node --outfile=/tmp/side-powers.js --log-level=warning && node /tmp/side-powers.js",
     "balance-supers": "esbuild test/balance-supers.ts --bundle --platform=node --outfile=/tmp/balance-supers.js --log-level=warning && node /tmp/balance-supers.js",
     "supertest": "esbuild test/superweapons.ts --bundle --platform=node --outfile=/tmp/superweapons.js --log-level=warning && node /tmp/superweapons.js",
