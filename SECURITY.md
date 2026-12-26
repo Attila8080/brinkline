@@ -43,6 +43,20 @@ Reviewed 2026-12-09 for v0.3.
 - The game only sends and runs orders the other screens will accept, so honest players never fall out of sync
   because of an order the others rejected.
 
+## Admin console (added December 2026)
+- It is a separate Cloudflare worker at its own address. The game and the public relay hold no admin orders: the
+  relay's hub takes them only over a private link between the two workers.
+- Lock 1 is Cloudflare Access (one email address), checked again inside the worker by signature, team, application
+  and email. Lock 2 is an admin passkey that must use Face ID, a fingerprint or a PIN; game passkeys do not work.
+- Every change needs a new passkey check made for that exact order: once, within two minutes. Sessions end after
+  15 quiet minutes or two hours. Only the console's own page can call it.
+- Every change and refused try goes in a log that has no edit or delete. Keys and recovery codes are never shown in it.
+- Recovery codes: 8 letters, stored as a hash, one use, 30 minutes, one per account at a time.
+- Deleted accounts are hidden at once and erased after 30 days, then drop out of the backups within another 30.
+  Erased ids are remembered (only the random id), so restoring a backup never brings a player back.
+- Backups are gzip copies in the console's own database: all of the last 7 days, then one a week up to 30 days.
+- Suspending closes an account, not a person: someone could still join a room as a guest.
+
 ## Known limits
 - Lockstep games give every browser the full game state, so a modified browser could reveal the whole map.
   This is true of most RTS games; the fix later is reports, replays and accounts that can be banned.

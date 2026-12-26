@@ -8,6 +8,8 @@ export const DAY = 864e5, KEEP_DAYS = 30, RECOVER_MS = 30 * 60 * 1000;
 export type Dump = { v: 1; at: number; tables: Record<string, Record<string, string | number | null>[]> };
 export class AdminError extends Error {}
 const PASSING = ['tickets', 'linkcodes', 'recover']; // one-use codes: never copied, and emptied by a restore
+const BLANK = ['clanpts']; // points a player earned for a clan: the row stays for the clan's total, without saying whose it was
+const nobody = () => 'gone-' + randomLetters(12);
 const no = (msg: string): never => { throw new AdminError(msg); };
 const fc = (c: string) => c.slice(0, 3) + '-' + c.slice(3);
 
@@ -45,7 +47,11 @@ export class AdminHub {
   purge(pid: string) {
     this.tx(() => {
       this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', pid);
-      for (const t of this.tables()) if (t !== 'fw' && t !== 'erased' && this.columns(t).includes('pid')) this.sql(`DELETE FROM ${t} WHERE pid = ?`, pid);
+      const who = nobody();
+      for (const t of this.tables()) {
+        if (t === 'fw' || t === 'erased' || !this.columns(t).includes('pid')) continue;
+        if (BLANK.includes(t)) this.sql(`UPDATE ${t} SET pid = ? WHERE pid = ?`, who, pid); else this.sql(`DELETE FROM ${t} WHERE pid = ?`, pid);
+      }
       this.sql('DELETE FROM links WHERE a = ? OR b = ?', pid, pid);
       this.sql('DELETE FROM players WHERE id = ?', pid);
       this.sql('INSERT OR REPLACE INTO erased(pid, at) VALUES (?, ?)', pid, this.hub.now());
@@ -58,6 +64,7 @@ export class AdminHub {
   }
   restoreAll(d: Dump) {
     if (d?.v !== 1 || !Array.isArray(d.tables?.players)) no('That backup cannot be read');
+    const blank = new Map<unknown, string>();
     const gone = new Set(this.sql('SELECT pid FROM erased').map(r => r.pid));
     this.tx(() => {
       for (const t of this.tables()) {
@@ -68,7 +75,7 @@ export class AdminHub {
         for (const r of PASSING.includes(t) ? [] : d.tables[t]) {
           if ((t === 'players' && gone.has(r.id)) || (t === 'links' && (gone.has(r.a) || gone.has(r.b)))) continue;
           const row = { ...r };
-          if (gone.has(row.pid)) { if (t !== 'fw') continue; row.pid = null; }
+          if (gone.has(row.pid)) { if (t === 'fw') row.pid = null; else if (BLANK.includes(t)) row.pid = blank.get(row.pid) || (blank.set(row.pid, nobody()), blank.get(row.pid)!); else continue; }
           const ks = Object.keys(row).filter(k => cols.includes(k));
           this.sql(`INSERT INTO ${t}(${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`, ...ks.map(k => row[k]));
         }

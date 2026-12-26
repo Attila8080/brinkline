@@ -1,0 +1,31 @@
+# The admin console's own Cloudflare Worker. Safe to be public: it holds no secrets.
+# ADMIN_EMAIL, ADMIN_SETUP_KEY, ACCESS_TEAM and ACCESS_AUD come from the GitHub repository's secrets (see ADMIN-SETUP.md).
+# Until they are all there the console answers "Not set up yet" to everyone.
+name = "brinkline-admin"
+main = "worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# every night at 03:00 UTC: backup, and erase accounts deleted 30 days ago
+[triggers]
+crons = ["0 3 * * *"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[[durable_objects.bindings]]
+name = "ADMIN"
+class_name = "AdminDO"
+
+# the accounts, in the relay's hub: a private link between the two workers
+[[durable_objects.bindings]]
+name = "FRIENDS"
+class_name = "FriendsDO"
+script_name = "brinkline-relay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AdminDO"]
