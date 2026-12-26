@@ -25,6 +25,7 @@ const waiting: (() => void)[] = [], watching: (() => void)[] = [];
 const skip = typeof window !== 'undefined' && !!(window as any).__agreed; // automated tests start past these pages
 function set(a: Partial<Agreed>) { now = { ...now, ...a }; try { localStorage.setItem(KEY, JSON.stringify(now)); } catch { /* private mode: asked again next time */ } for (const f of watching) f(); }
 
+export const skipAsk = () => skip;
 export const agreed = (): Readonly<Agreed> => now;
 /** a new player who has not accepted yet: nothing may be sent */
 export const mustAsk = () => !skip && now.fresh && now.eula < EULA_VER;

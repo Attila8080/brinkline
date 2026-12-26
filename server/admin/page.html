@@ -41,7 +41,7 @@ summary::after{content:"";flex:none;width:9px;height:9px;margin:0 4px;border:sol
 .code{margin:10px 0;padding:12px;border:1.5px dashed #ffd166;border-radius:8px;text-align:center}.code b{display:block;font-size:30px;letter-spacing:.1em;color:#ffd166}
 .warn{background:#3a3010;border:1px solid #ffd166;border-radius:10px;padding:12px 16px;color:#ffe3a0}
 @media(max-width:600px){.last5 .row{flex-direction:column;align-items:stretch}.last5 .row>:last-child{max-width:none;text-align:left}.last5 .row .bar{margin-top:0}}
-.few{opacity:.55}.worth{padding:9px 0;border-top:1px solid #2c3325}
+.few{opacity:.55}a.b{display:inline-flex;align-items:center;color:inherit;text-decoration:none;background:#173a6b;border-color:#3b8cff}.row>:only-child{flex:1 1 auto;max-width:none;text-align:left}.worth{padding:9px 0;border-top:1px solid #2c3325}
 .ok{color:#9fffb0}.sus{color:#ff9a7a}
 dialog{width:calc(100% - 32px);max-width:480px;background:#1b2016;color:inherit;border:1.5px solid #6b7a5c;border-radius:12px;padding:22px}dialog::backdrop{background:rgba(8,10,6,.82)}
 dialog h2{font-size:24px}
@@ -225,15 +225,54 @@ function gameLists(s) {
 }
 const gameText = s => [`Brinkline match statistics, balance version ${s.ver}${s.since ? ', since ' + day(s.since) : ''}`, 'Worth a look', ...(s.look.length ? s.look.map(r => '- ' + WORTH[r.k](r)) : ['- nothing yet']), 'Accounts that have played each side online: ' + (Object.entries(s.players).map(([k, n]) => `${SIDE[k]} ${n}`).join(', ') || 'none'),
   ...gameLists(s).flatMap(([t, n, l]) => l.length ? ['', t + (n ? ` (${n})` : ''), ...l.map(([a, b, c]) => `- ${a}: ${b}${c === null ? '' : ` (${c}${c < s.enough ? ', too few to go by' : ''})`}`)] : [])].join('\n');
+// match recordings (server/records.ts). GAME: where the game lives; every version it was recorded on is kept under v/
+const GAME = 'https://attila8080.github.io/brinkline/';
+const mix = l => l.map(([k, n]) => `${n} ${plain(k)}`).join(', ');
+const recLists = (r, who) => [
+  ['How bases fell' + who, 'The most attackers of each kind near the base in its last minute. Newest first.', r.falls.map(f => [`${SIDE[f.side] || f.side} base ${f.how} by ${SIDE[f.from] || 'nobody in sight'} at ${f.min} min`, `${mix(f.by) || 'no units near it'} (${f.cost} supply) · ${plural(f.guns, 'turret')}, base gun level ${f.gun} · ${f.defenders} defending · ${f.lost} attackers lost`, undefined])],
+  ['Turrets at the base' + who, 'What it took to destroy a base, by how many turrets stood near it.', r.guns.map(g => [plural(g.guns, 'turret'), `${g.units} units worth ${g.cost} supply on average`, g.n])],
+  ['Units that bring bases down' + who, '', r.attackers.map(a => [plain(a.kind), `${a.avg} on average, ${a.least} at the fewest`, a.n])],
+  ['Openings' + who, 'The first three things built or trained, by people.', r.first.map(f => [`${SIDE[f.side] || f.side}: ${f.what.split(', ').map(plain).join(', ')}`, `${f.won}% won`, f.n])],
+  ['Armies over time' + who, 'Share of the units standing, people only.', r.army.map(a => [`${a.min} minutes`, a.mix.map(([k, n]) => `${plain(k)} ${n}%`).join(', '), a.n])],
+  ['Masts' + who, '', r.masts.n ? [['Ahead on masts at 5 minutes', `${r.masts.won}% went on to win`, r.masts.n]] : []],
+];
+const allRecLists = r => [...recLists(r.reports[0], ', online'), ...recLists(r.reports[1], ', against the computer')];
+const recText = r => ['', '', `Match recordings: ${games(r.reports[0].n)} online, ${games(r.reports[1].n)} against the computer (sent by players' browsers)`, ...allRecLists(r).flatMap(([t, n, l]) => l.length ? ['', t + (n ? ` (${n})` : ''), ...l.map(([a, b, c]) => `- ${a}: ${b}${c == null ? '' : ` (${c})`}`)] : [])].join('\n');
+// opens a page of the game. The link works for an hour and is shown, because a browser may stop a window that opens by itself
+const opener = async (op, args, t) => { try { const r = await look(op, args); S.link = [t, `${GAME}v/${r.build}/#${op === 'recRead' ? 'read' : 'watch'}=${r.token}`]; draw(); } catch (e) { note(e instanceof Fail ? e.message : 'Something went wrong', true); } };
+async function getRec(x) {
+  try { const r = await look('recGet', { id: x.id }), t = await new Response(new Blob([Uint8Array.from(atob(r.d), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); save(`match-${new Date(x.at).toISOString().slice(0, 10)}-${x.build}-${x.id.slice(0, 6)}.json`, t, 'application/json'); }
+  catch (e) { note(e instanceof Fail ? e.message : 'Something went wrong', true); }
+}
+function recCards(r, l) {
+  const until = day(r.until - 1), run = (op, args) => () => change(op, args || {});
+  return [
+    card('Collect match data', r.on ? r.recording ? 'On' : 'Totals only' : 'Off', true,
+      h('p', { cls: 'dim' }, r.on ? r.recording ? `Totals and recordings are being collected. A match is recorded only if everyone in it said yes. Recording stops by itself on ${until}.` : `Totals are being collected. Recording stopped by itself on ${until}.` : 'Nothing is being collected: no recordings and no totals.', r.wipe && r.n > 0 ? ` The recordings are deleted on ${day(r.wipe)}.` : ''),
+      row('Recordings', h('b', {}, `${r.n} · ${r.online} online · ${(r.bytes / 1e6).toFixed(1)} MB`)), row('Players asked', h('b', {}, `${r.yes} said yes, ${r.no} said no`)), r.bad > 0 && row('Did not play back right, left out', h('b', {}, String(r.bad))),
+      h('div', { cls: 'bar' }, r.on ? btn('Switch off', () => ask('Stop collecting match data?', 'No more recordings and no more totals, for everyone. The recordings are deleted 30 days from now. Totals, findings, accounts, wins and season points stay.', 'Switch off', run('recOff'), { danger: true }), 'd') : btn('Switch on', () => ask('Collect match data again?', 'Totals count again, and matches are recorded when everyone in them said yes.', 'Switch on', run('recOn')), 'p'),
+        r.on && btn('Record for 90 days longer', () => ask('Record for longer?', `Recording now stops on ${until}. This adds 90 days.`, 'Add 90 days', run('recExtend'))),
+        r.n > 0 && btn('Delete all recordings now', () => ask('Delete all recordings?', `${r.n} recordings are gone for good. They are in no backup. The findings and totals stay.`, 'Delete them', run('recWipe'), { danger: true, need: 'DELETE' }), 'd'))),
+    card('Recordings', r.unread ? `${r.unread} new` : String(r.n), true,
+      r.unread > 0 && h('p', { cls: 'dim' }, `${games(r.unread)} not read yet. Reading plays them back in your browser and adds what they show to the lists below.`),
+      r.unread > 0 && h('div', { cls: 'bar' }, btn('Read the new matches', () => opener('recRead', {}, 'Start reading'), 'p')),
+      S.link && h('div', { cls: 'bar' }, h('a', { cls: 'b', href: S.link[1], target: '_blank', rel: 'noopener', id: 'rec-link', on: () => { setTimeout(() => { S.link = null; draw(); }, 50); } }, S.link[0])),
+      l.rows.map(x => h('div', { cls: 'row' }, two(`${x.map === 'random' || x.map.startsWith('random') ? 'Random map' : mapName(x.map)}, ${x.size}`, `${time(x.at)} · ${Math.round(x.secs / 60)} min · ${x.online ? 'online' : 'against the computer'}${x.read === 2 ? ' · does not play back right' : ''}`),
+        h('span', { cls: 'bar' }, btn('Watch', () => opener('recWatch', { id: x.id }, 'Open the recording')), btn('Save', () => getRec(x), '', { title: 'A file with seat numbers and no names, for Claude to look at' }), btn('Delete', () => ask('Delete this recording?', 'It is gone for good.', 'Delete it', run('recDrop', { id: x.id }), { danger: true }), 'd')))),
+      !r.n && h('p', { cls: 'dim' }, 'No recordings yet.'),
+      (S.rfrom > 0 || l.more) && h('div', { cls: 'bar' }, btn('Newer', () => { S.rfrom = Math.max(0, S.rfrom - 20); draw(); }, '', { disabled: !S.rfrom }), btn('Older', () => { S.rfrom = (S.rfrom || 0) + 20; draw(); }, '', { disabled: !l.more }))),
+  ];
+}
 const VIEW = {
   async game() {
-    const s = (await look('stats', { ver: S.ver })).stats, lists = gameLists(s);
+    const [st, rv, rl] = await Promise.all([look('stats', { ver: S.ver }), look('recs'), look('recList', { from: S.rfrom || 0 })]), s = st.stats, r = rv.recs, lists = [...allRecLists(r).filter(x => x[2].length), ...gameLists(s)], all = () => gameText(s) + recText(r);
     return h('div', { cls: 'stack' }, h('h2', {}, 'Game'),
       h('p', { cls: 'dim' }, `Totals of finished matches, with nothing about who played. ${s.since ? `Counting since ${day(s.since)}.` : 'Nothing has been counted yet.'} Grey lines rest on fewer than ${s.enough} and can still change a lot.`),
       h('div', { cls: 'bar' }, s.vers.length > 1 && pick1('Balance version', s.vers.map(v => [v, `Balance version ${v}`]), s.ver, v => { S.ver = +v; }),
-        btn('Copy everything as text', async () => { try { await navigator.clipboard.writeText(gameText(s)); note('Copied. Paste it to Claude for the next balance round.'); } catch { save('brinkline-statistics.txt', gameText(s), 'text/plain'); } }, 'p')),
+        btn('Copy everything as text', async () => { try { await navigator.clipboard.writeText(all()); note('Copied. Paste it to Claude for the next balance round.'); } catch { save('brinkline-statistics.txt', all(), 'text/plain'); } }, 'p')),
+      recCards(r, rl),
       card('Worth a look', s.look.length ? String(s.look.length) : 'Nothing yet', true, s.look.map(r => h('p', { cls: 'worth' }, WORTH[r.k](r))), !s.look.length && h('p', { cls: 'dim' }, `Gaps bigger than chance show here once enough matches are in.`)),
-      h('div', { cls: 'grid' }, lists.map(([t, n, l]) => card(t, l.length ? String(l.length) : 'Nothing yet', false, n && h('p', { cls: 'dim' }, n), l.map(([a, b, c]) => { const few = c !== null && c < s.enough, x = c === null ? row(a, h('b', {}, b)) : row(two(a, b), h('b', {}, games(c))); if (few) x.classList.add('few'); return x; }),
+      h('div', { cls: 'grid' }, lists.map(([t, n, l]) => card(t, l.length ? String(l.length) : 'Nothing yet', false, n && h('p', { cls: 'dim' }, n), l.map(([a, b, c]) => { const few = c != null && c < s.enough, x = c === undefined ? h('div', { cls: 'row' }, two(a, b)) : c === null ? row(a, h('b', {}, b)) : row(two(a, b), h('b', {}, games(c))); if (few) x.classList.add('few'); return x; }),
         !l.length && h('p', { cls: 'dim' }, 'Nothing yet.'), t === 'Side against side' && Object.keys(s.players).length > 0 && h('p', { cls: 'dim' }, 'Accounts that have played each side online: ' + Object.entries(s.players).map(([k, v]) => `${SIDE[k]} ${v}`).join(', ') + '. With few accounts, one keen player can tilt a side.')))));
   },
   async accounts() {

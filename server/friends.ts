@@ -110,6 +110,8 @@ export class Hub {
   ways: Ways;
   scores: Scores;
   /** close an account at the player's own wish (set to the admin's softDelete: hidden now, erased 30 days later) */
+  /** the match recordings' own store (records.ts) */
+  rec: (op: string, a?: any) => Promise<any> = async () => null;
   closeAccount: (pid: string) => void = () => { throw new Error('not set up'); };
 
   constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) { this.acc = new Accounts(this); this.ways = new Ways(this); this.scores = new Scores(this); this.acc.fixNames(); }
@@ -256,6 +258,11 @@ export class Hub {
         }
         break;
       }
+      case 'rec': // may my matches be recorded? A no also deletes the recordings I am in
+        if (typeof d.yes !== 'boolean' || this.limited('rec:' + me.id, 60, 3600e3)) break;
+        await this.rec('say', { pid: me.id, yes: d.yes }); await this.recState(c, me.id); break;
+      case 'recs': // Your data: my own recordings, one at a time
+        try { c.send(JSON.stringify({ k: 'recs', ...await this.rec('mine', { pid: me.id, i: d.i }) })); } catch { c.send(JSON.stringify({ k: 'recs', n: 0, i: d.i, r: null })); } break;
       case 'prog': c.send(JSON.stringify({ k: 'prog', d: this.acc.mission(me.id, d.d) })); break; // missions won: joined with what the account has
       case 'tag': { // a new insignia from the tag designer
         const t = cleanTag(d.t);
@@ -493,7 +500,10 @@ export class Hub {
     if (what) this.ways.note(p.id, what, dev, what === 'back' ? '' : way); else this.ways.tell(c);
     c.send(JSON.stringify({ k: 'list', friends: this.list(p.id) }));
     this.pushStatus(p.id);
+    await this.recState(c, p.id);
   }
+  /** what the player answered about recording, and whether matches are being recorded at all */
+  async recState(c: HubConn, pid: string) { try { const s = await this.rec('state', { pid }); if (s) c.send(JSON.stringify({ k: 'rec', ...s })); } catch { /* the game plays on without it */ } }
 
   closed(c: HubConn) {
     const a = c.att();
@@ -519,13 +529,13 @@ export class Hub {
 
   // the relay swaps a one-use ticket for the player's friend code and account name: in rooms the player
   // then appears under that name with their code, and anyone without a ticket is marked as a guest
-  redeem(t: string | null): { fc: string; name: string; tag: string } | null {
+  redeem(t: string | null): { fc: string; name: string; tag: string; pid: string } | null {
     if (!t || !/^[0-9a-f]{32}$/.test(t)) return null;
     const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
     this.sql('DELETE FROM tickets WHERE t = ?', t);
     if (!r || r.exp < this.now()) return null;
     const p = this.player(r.pid); if (!p || this.state(p.id)) return null;
     const slot = slotOf(this.sql, p.id); // 4-way members always appear under their profile name
-    return { fc: p.code, name: slot ? slotName(slot) : p.name, tag: this.tagOf(p.id) };
+    return { fc: p.code, name: slot ? slotName(slot) : p.name, tag: this.tagOf(p.id), pid: p.id };
   }
 }

@@ -1,7 +1,11 @@
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'fs';
+import { execSync } from 'child_process';
+import { rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'fs';
 // RELAY_URL: address of the online game server (set by the deploy workflow). Empty = online play switched off.
 const relay = (process.env.RELAY_URL || '').trim();
+// BUILD: which published version this is, so a recorded match can be played on the version it was made with (tools/keep-versions.mjs)
+let version = (process.env.GITHUB_SHA || '').slice(0, 10);
+if (!version) try { version = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().slice(0, 10); } catch { /* not a checkout: nothing is recorded */ }
 // art/: every <key>.png or <key>.webp here ships with the game and is registered as the sprite for <key>
 const art = existsSync('art') ? readdirSync('art').filter(f => /^[a-z0-9_]+\.(png|webp)$/.test(f)).sort() : [];
 // audio/voice/: unit voice lines <unit>_<event>_<n>.m4a (the game only asks for the ones listed here)
@@ -16,7 +20,7 @@ const mesh = existsSync('mesh') ? readdirSync('mesh').filter(f => /^[a-z0-9_]+\.
 const clans = ['elders', 'shards', 'veil', 'shared', 'training'].filter(d => existsSync('audio/voice/' + d));
 for (const d of clans) voice.push(...readdirSync('audio/voice/' + d).filter(f => /^[a-z0-9]+_[a-z]+_[0-9]+\.m4a$/.test(f)).sort().map(f => d + '/' + f));
 const r = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', target: 'es2020', minify: process.argv.includes('--min'), write: false,
-  define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __MESH__: JSON.stringify(mesh), __VOICE__: JSON.stringify(voice), __SFX__: JSON.stringify(sfxFiles), __TERRAIN__: JSON.stringify(terrain) } });
+  define: { __RELAY_URL__: JSON.stringify(relay), __BUILD__: JSON.stringify(version), __ART__: JSON.stringify(art), __MESH__: JSON.stringify(mesh), __VOICE__: JSON.stringify(voice), __SFX__: JSON.stringify(sfxFiles), __TERRAIN__: JSON.stringify(terrain) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 // legal/: the privacy page and the player agreement. Shown inside the game and as pages of their own (privacy.html, eula.html)
 const law = JSON.parse(readFileSync('legal/legal.json', 'utf8')), seal = existsSync('ui/seal-light.png') ? '<img class="seal" src="ui/seal-light.png" alt="Seal of ' + law.operator + '" width="240" height="240">' : '';
@@ -43,3 +47,6 @@ if (ui.length) { mkdirSync('dist/ui', { recursive: true }); for (const f of ui) 
 const guide = existsSync('guide') ? readdirSync('guide').filter(f => /^[a-z0-9_]+\.webp$/.test(f)) : [];
 if (guide.length) { mkdirSync('dist/guide', { recursive: true }); for (const f of guide) copyFileSync('guide/' + f, 'dist/guide/' + f); }
 console.log('built', (js.length / 1024).toFixed(1) + ' KB', relay ? 'relay ' + relay : '(no relay: online play off)', art.length + ' art files', audio.length + ' audio files', voice.length + ' voice lines', sfxFiles.length + ' sound effects', terrain.length + ' terrain textures');
+// v/<version>/index.html: the same page in a place of its own, using the pictures and sounds of the main one
+rmSync('dist/v', { recursive: true, force: true }); // only this one: older versions come from the live site
+if (version) { mkdirSync('dist/v/' + version, { recursive: true }); writeFileSync(`dist/v/${version}/index.html`, readFileSync('dist/index.html', 'utf8').replace('<head>', '<head><base href="../../">')); }

@@ -7,6 +7,7 @@
 // Every second each frame also carries a checksum of the world; a mismatch means a desync.
 
 import { World, Command, Cmd } from './sim';
+import { MARK_EVERY } from './recording';
 import { RULES, UNITS, BLDS, POWERS } from './data';
 
 export const HASH_EVERY = 20; // ticks (1 s)
@@ -56,6 +57,7 @@ export interface OnlineOpts {
 export class Session {
   pending = new Map<number, Cmd[]>(); // locally scheduled commands (AI, single player)
   log: Cmd[] = []; // full command log: enough to replay a match
+  marks: [number, number][] | null = null; // set to [] to keep check numbers for a recording (recording.ts)
   // online state
   online: OnlineOpts | null = null;
   frames = new Map<number, Map<number, Command[]>>();
@@ -171,6 +173,7 @@ export class Session {
     list.sort((a, b) => a.player - b.player); // stable: per player in issue order
     this.log.push(...list);
     this.world.step(list);
+    if (this.marks && this.world.tick % MARK_EVERY === 0) this.marks.push([this.world.tick, this.world.hash()]);
     if (this.online && this.world.tick % HASH_EVERY === 0) {
       const t = this.world.tick, h = this.world.hash();
       this.myHashes.set(t, h);

@@ -1911,7 +1911,7 @@ function drawTowerIso(ctx: CanvasRenderingContext2D, t: Ent) {
 
 // one Vision per game (made on first draw: it needs a canvas)
 const visions = new WeakMap<Game, Vision>();
-export function visionOf(g: Game) { let v = visions.get(g); if (!v) { v = new Vision(g.world, g.me); visions.set(g, v); } return v; }
+export function visionOf(g: Game) { let v = visions.get(g); if (!v || v.me !== g.me) { v = new Vision(g.world, g.me); visions.set(g, v); } const all = g.seesAll(); if (v.all !== all) { v.all = all; v.lastTick = -999; } return v; }
 
 // ---------- commander powers on the map ----------
 function strip(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, r: number, len: number) {
