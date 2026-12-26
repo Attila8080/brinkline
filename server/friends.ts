@@ -329,7 +329,7 @@ export class Hub {
         if (slot !== ADMIN_SLOT && this.fwAdmin && me.code === this.fwAdmin) { err('Your profile is Attila8080'); break; }
         if (pidOf(this.sql, slot)) { err('That profile is taken'); break; }
         if (slot === ADMIN_SLOT) {
-          if (!this.fwAdmin || me.code !== this.fwAdmin) { err(`Only Attila's own account can take Attila8080. This device is signed in as ${me.code.slice(0, 3)}-${me.code.slice(3)}: sign it in to Attila's account first (Backup and privacy)`); break; }
+          if (!this.fwAdmin || me.code !== this.fwAdmin) { err(`Only Attila's own account can take Attila8080. This device is signed in as ${me.code.slice(0, 3)}-${me.code.slice(3)}: sign it in to Attila's account first (Your account)`); break; }
           this.fwAssign(slot, me.id);
         } else {
           if (this.limited('fwclaim:' + me.id, 5, 3600e3)) { err('Too many requests: try again later'); break; }

@@ -6,6 +6,7 @@
 // Saved progress: brinkline.training { done: { <mission id>: best grade } }. Mission ids are permanent:
 // never rename or reuse one, or saved progress points at the wrong mission.
 import type { Game, Setup } from './game';
+import { mergeMissions, writeMissions } from './record';
 import type { Ent, SimEvent, World } from './sim';
 import type { Biome } from './map';
 import { PowerKind, UNITS, raceKind, RULES, TICK_HZ, Side, powersFor, powerOf, WeatherSetting } from './data';
@@ -213,13 +214,13 @@ export interface Progress { done: Record<string, string> } // mission id -> best
 export function loadProgress(): Progress {
   try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return { done: v && typeof v.done === 'object' && v.done ? v.done : {} }; } catch { return { done: {} }; }
 }
-const GRADE_ORDER = ['S+', 'S', 'S-', 'A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'F'];
-const better = (a: string, b?: string) => !b || (GRADE_ORDER.indexOf(a) >= 0 && (GRADE_ORDER.indexOf(b) < 0 || GRADE_ORDER.indexOf(a) < GRADE_ORDER.indexOf(b)));
-export function saveWin(id: string, grade: string) {
-  const p = loadProgress();
-  if (better(grade, p.done[id])) p.done[id] = grade;
-  else if (!p.done[id]) p.done[id] = grade || '✓';
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* private mode */ }
+export function saveWin(id: string, grade: string) { mergeProgress({ [id]: grade || '✓' }); }
+/** add missions won (here or on another device), keeping the best grade of each; false when nothing changed */
+export function mergeProgress(won: Record<string, string>): boolean {
+  const p = loadProgress(), done = mergeMissions(p.done, won);
+  if (writeMissions(done) === writeMissions(p.done)) return false;
+  try { localStorage.setItem(KEY, JSON.stringify({ done })); } catch { /* private mode */ }
+  return true;
 }
 /** powers that exist in this build (newer ones in the plan may not be built yet) */
 export const builtPowers = (ks: PowerKind[], side: Side = 'us') => ks.filter(k => powersFor(side).includes(k));

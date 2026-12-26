@@ -13,7 +13,12 @@ Reviewed 2026-12-09 for v0.3.
   Cloudflare, like any web host, sees the address of whoever connects.
 - The relay receives a nickname, the room code and game orders. It keeps them in memory while the room
   is open and stores or logs nothing. Rooms close when empty, after 10 idle minutes, or after 4 hours.
-- The browser keeps your nickname and your match history on that device only (localStorage).
+- Each account keeps totals only: wins and losses by side, units, masts, buildings, powers and time, plus the last five
+  results. There is no longer match history on the server. Also kept: gamer tag, insignia, friends, packs, campaign
+  missions won, passkeys and signed-in devices. No email, real name, card or address is stored.
+  An account that is never used is erased after 30 days. Players can download their data or close the account on
+  the account page; a closed account is erased after 30 days, and leaves the backups within another 30.
+- The browser keeps a copy of the account, and a match history of its own, on that device only (localStorage).
 - The page loads its font from Google Fonts (as v0.2 did), so Google sees page visits.
 
 ## Abuse protection
@@ -64,7 +69,10 @@ Reviewed 2026-12-09 for v0.3.
   kept in their browser; the server stores only a hash. Another device signs in with a one-use 6-letter code
   (5 minutes) from a signed-in device; "Sign out other devices" cancels every other device's key and the old
   backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
-  else is marked "(guest)". Names are not unique, so the friend code is what tells two players apart.
+  else is marked "(guest)". Gamer tags are unique, ignoring capitals,
+  spaces and look-alike letters; guests can type any name, so they are marked. The friend code never changes.
+- Results against the computer and campaign wins are reported by the player's own browser, so they can be faked.
+  They are kept apart from online results, which the relay takes from the majority of the players' games.
 - Passkeys: a player can save their account as a passkey (Face ID, fingerprint, Windows Hello; synced by iCloud
   Keychain, Google Password Manager or similar). The server keeps only the public key; signing in checks a fresh
   one-use challenge, the website and the signature. The game also asks the browser to keep its data.

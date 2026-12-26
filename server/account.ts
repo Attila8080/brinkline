@@ -207,7 +207,13 @@ export class Accounts {
   view(pid: string) {
     const p = this.sql('SELECT created, named FROM players WHERE id = ?', pid)[0]; if (!p) return null;
     const row = this.sql('SELECT d, bad FROM rec WHERE pid = ?', pid)[0];
-    return { k: 'ac', rec: row?.d || '', fix: !!row && (!!row.bad || !unpack(row.d)), joined: p.created * DAY, tagIn: slotOf(this.sql, pid) ? -1 : p.named ? Math.max(0, p.named + TAG_DAYS - this.day) : 0,
+    const names: Record<string, string> = {}; // the people in the last five, by the start of their account id
+    const met = new Set<number>(((row && unpack(row.d)?.last) || []).flatMap((e: Result) => e.others.map(x => x.p)));
+    for (const o of met) {
+      const lo = o.toString(16).padStart(7, '0'), q = this.sql('SELECT name FROM players WHERE id >= ? AND id < ? LIMIT 2', lo, lo + 'g');
+      if (q.length === 1) names[o] = q[0].name;
+    }
+    return { k: 'ac', names, rec: row?.d || '', fix: !!row && (!!row.bad || !unpack(row.d)), joined: p.created * DAY, tagIn: slotOf(this.sql, pid) ? -1 : p.named ? Math.max(0, p.named + TAG_DAYS - this.day) : 0,
       missions: this.sql('SELECT d FROM prog WHERE pid = ?', pid)[0]?.d || '', packs: this.packs(pid),
       devices: this.sql('SELECT dev FROM devices WHERE pid = ?', pid).map(d => d.dev || 'device'), passkeys: this.sql('SELECT COUNT(*) AS n FROM passkeys WHERE pid = ?', pid)[0].n };
   }
