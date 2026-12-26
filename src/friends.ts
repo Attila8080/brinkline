@@ -13,9 +13,12 @@ export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'ou
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
 export interface FwSlot { id: string; name: string; tag?: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
 export interface FwView { member: string | null; admin: boolean; canAdmin?: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
+/** a change to the ways into the account, as the server remembers it */
+export interface Sign { at: number; what: string; dev: string; way: string }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
-const KEY = 'brinkline.key';
+const KEY = 'brinkline.key', SEEN = 'brinkline.signs';
+const sig = (s: Sign) => [s.at, s.what, s.way].join();
 export const fmtFc = (c: string) => (c && c.length === FC_LEN ? c.slice(0, 3) + '-' + c.slice(3) : c);
 export const cleanFc = (s: string) => s.toUpperCase().split('').filter(ch => CODE_ALPHABET.includes(ch)).join('');
 export const validFc = (s: string) => s.length === FC_LEN && [...s].every(ch => CODE_ALPHABET.includes(ch));
@@ -126,7 +129,8 @@ export class FriendsClient {
       case 'no': this.onNote(m.what === 'ask' ? `${m.name} can't take you right now` : `${m.name} said no thanks`); break;
       case 'sent': this.onNote(`Sent to ${m.name}`); break;
       case 'err':
-        this.lastErr = m.msg;
+        this.lastErr = m.msg; this.checkWait?.(false); this.checkWait = null;
+        if (m.check) this.passkeyPrep();
         if (m.tag) this.onAccount(m); // a gamer tag that was refused
         if ((m.restore && this.restoring) || (m.link && this.linking)) { // unknown code: go back to our own key
           this.restoring = null; this.linking = null;
@@ -135,20 +139,23 @@ export class FriendsClient {
         if (m.closed) { this.stop(); this.closed = true; } // suspended or deleted: don't keep trying
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
-      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
+      case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.seen(); this.onNote('Everything else is signed out, and you have a new backup code'); this.passkeyPrep(); } break;
       case 'linkcode': this.link = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
       case 'linked': break;
-      case 'pkchal': this.pk = { chal: String(m.chal), uid: String(m.uid), name: String(m.name), code: String(m.code), mine: Array.isArray(m.mine) ? m.mine.map(String) : [] }; break;
+      case 'pkchal': this.pk = { need: !!m.need, chal: String(m.chal), uid: String(m.uid), name: String(m.name), code: String(m.code), mine: Array.isArray(m.mine) ? m.mine.map(String) : [] }; break;
       case 'pksaved': this.onNote('Passkey saved: on a new or cleared browser, press Sign in with passkey'); this.passkeyPrep(); break;
+      case 'checked': this.checkWait?.(true); this.checkWait = null; break;
+      case 'unwayed': this.onNote('Done: that can’t open your account any more'); this.passkeyPrep(); break;
+      case 'signs': this.way = String(m.way || ''); this.signs = Array.isArray(m.l) ? m.l : []; this.newSigns(); break;
       case 'pkin': if (m.same) { this.onNote('This browser is already signed in to that account'); this.passkeyPrep(); } else { this.useLink(String(m.link)); this.onNote(`Passkey accepted: signing in as ${m.name}…`); } break;
       case 'pair': this.pair = { code: String(m.code), exp: Date.now() + Math.min(300000, Math.max(0, Number(m.exp) - Date.now() || 300000)) }; break;
       case 'paired': this.pair = null; this.useLink(String(m.link)); this.onNote(`Approved on your phone: signing in as ${m.name}…`); break;
       case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
       case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
       case 'signedout': // another device signed this one out: start again as a new, empty player
-        this.store.del(KEY); this.me = null; this.friends = []; this.link = null; this.onTag('');
+        this.store.del(KEY); this.store.del(SEEN); this.me = null; this.friends = []; this.link = null; this.onTag('');
         this.onAccount({ k: 'gone' }); this.onNote('You were signed out from another device'); break;
-      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onTag(''); this.onAccount({ k: 'gone' }); this.onNote('Your account is closed, and erased in 30 days. Changed your mind? Ask Attila before then'); break;
+      case 'forgotten': this.store.del(KEY); this.store.del(SEEN); this.me = null; this.friends = []; this.onTag(''); this.onAccount({ k: 'gone' }); this.onNote('Your account is closed, and erased in 30 days. Changed your mind? Ask Attila before then'); break;
     }
     this.onChange();
   }
@@ -157,7 +164,7 @@ export class FriendsClient {
   link: { code: string; exp: number } | null = null;     // sign-in code this device made for another one
   pair: { code: string; exp: number } | null = null;
   fw: FwView | null = null;
-  pk: { chal: string; uid: string; name: string; code: string; mine: string[] } | null = null; // a fresh passkey challenge, fetched ahead
+  pk: { need: boolean; chal: string; uid: string; name: string; code: string; mine: string[] } | null = null; // a fresh passkey challenge, fetched ahead
      // QR code this device shows, for a signed-in phone to approve
   onPairInfo: (p: { code: string; dev: string; same: boolean }) => void = () => {};
 
@@ -174,25 +181,54 @@ export class FriendsClient {
   decline(i: Incoming) { this.drop(i); this.send({ k: 'no', to: i.from, what: i.k }); }
   drop(i: Incoming) { this.incoming = this.incoming.filter(x => x !== i); }
   pending() { const now = Date.now(); this.incoming = this.incoming.filter(i => i.exp > now); return this.incoming; }
-  newBackup() { const k = newKey(); this.pendingKey = k; this.send({ k: 'rekey', key: k }); }
-  forget() { this.send({ k: 'forget' }); }
+  forget() { return this.guarded(() => { this.send({ k: 'forget' }); }); }
   // sign in on another device: ask for a short code to type there
   linkCode() { this.send({ k: 'linkcode' }); }
   // sign this device in with a code from a signed-in device: a fresh key joins that player
   useLink(code: string) {
     if (code.length !== FC_LEN && code.length !== RECOVER_LEN) return;
-    this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
+    this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey()); this.store.set(SEEN, 'new');
     this.me = null; this.friends = []; this.restart();
   }
   // this device (e.g. an Xbox) asks to be signed in from a phone: the hub gives a code to show as a QR code
   pairStart(dev: string) { this.send({ k: 'pair', dev }); }
   pairInfo(code: string) { return this.send({ k: 'pairinfo', code }); }
-  approve(code: string) { this.send({ k: 'approve', code }); }
+  approve(code: string) { return this.guarded(() => { this.send({ k: 'approve', code }); }); }
+  // ---------- ways into the account ----------
+  way = ''; signs: Sign[] = [];
+  /** changes made somewhere else that the player has not answered yet */
+  news(): Sign[] { const seen = (this.store.get(SEEN) || '').split('|'); return this.signs.filter(s => s.way !== this.way && !seen.includes(sig(s))); }
+  private newSigns() { if (this.store.get(SEEN) === 'new') this.seen(); else if (this.news().length) this.onNews(); } // a device that has just signed in starts with a clean slate
+  onNews: () => void = () => {};
+  seen() { this.store.set(SEEN, this.signs.map(sig).join('|')); this.onAccount({ k: 'seen' }); }
+  /** sign out one device or remove one passkey */
+  removeWay(id: string) { return this.guarded(() => { this.send({ k: 'unway', id }); }); }
+  private checkWait: ((ok: boolean) => void) | null = null;
+  /** asks for the passkey if the server wants to see one first. Call it straight from a tap */
+  async check(): Promise<boolean> {
+    const pk = this.pk; if (!pk) { this.onNote('Not ready yet: try again in a moment'); this.passkeyPrep(); return false; }
+    if (!pk.need) return true;
+    if (!hasPasskeys()) { this.onNote('This needs your passkey, and this browser has none. Do it on your phone or computer'); return false; }
+    this.pk = null;
+    this.onNote('This needs your passkey. If it isn’t on this device, do it on your phone or computer');
+    try {
+      const c = await navigator.credentials.get({ publicKey: { challenge: unb64u(pk.chal), rpId: location.hostname, userVerification: 'required', timeout: 120000, allowCredentials: pk.mine.map(id => ({ type: 'public-key' as const, id: unb64u(id) })) } }) as PublicKeyCredential | null;
+      if (!c) throw new Error('cancelled');
+      const r = c.response as AuthenticatorAssertionResponse;
+      const ok = new Promise<boolean>(res => { this.checkWait = res; setTimeout(() => { if (this.checkWait === res) { this.checkWait = null; res(false); } }, 8000); });
+      if (!this.send({ k: 'pkcheck', cred: { id: c.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) } })) { this.onNote('Not connected: try again in a moment'); return false; }
+      return await ok;
+    } catch (e) { this.onNote((e as any)?.name === 'NotAllowedError' ? 'Nothing changed: this needs your passkey. If you lost it, ask Attila' : passkeyErr(e, 'in')); return false; }
+    finally { this.passkeyPrep(); }
+  }
+  private async guarded(f: () => void) { if (await this.check()) f(); }
+
   // Passkeys. Browsers only open the Face ID / fingerprint prompt straight from a tap, so the challenge
   // is fetched ahead of time and the tap calls the browser at once.
   passkeyPrep() { this.pk = null; this.send({ k: 'pkchal' }); }
   async passkeySave() {
     const pk = this.pk; if (!pk || !hasPasskeys()) { this.onNote('Passkeys are not available here yet: try again in a moment'); this.passkeyPrep(); return; }
+    if (pk.need) { if (await this.check()) this.onNote('Checked. Now press Save another passkey once more'); return; } // each prompt needs its own tap
     this.pk = null;
     try {
       const c = await navigator.credentials.create({ publicKey: {
@@ -200,7 +236,7 @@ export class FriendsClient {
         user: { id: unb64u(pk.uid), name: `${pk.name} (${fmtFc(pk.code)})`, displayName: pk.name },
         challenge: unb64u(pk.chal),
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
         excludeCredentials: pk.mine.map(id => ({ type: 'public-key' as const, id: unb64u(id) })),
         attestation: 'none', timeout: 120000,
       } }) as PublicKeyCredential | null;
@@ -223,10 +259,10 @@ export class FriendsClient {
   fwAnswer(slot: string, code: string, yes: boolean) { this.send({ k: 'fwok', slot, code, yes }); }
   fwFree(slot: string) { this.send({ k: 'fwfree', slot }); }
   fwCancel() { this.send({ k: 'fwcancel' }); }
-  signOutOthers() { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }
+  signOutOthers() { return this.guarded(() => { const k = newKey(); this.pendingKey = k; this.send({ k: 'signout', key: k }); }); }
   restore(key: string) {
     if (key.length !== KEY_LEN) return;
-    this.prevKey = this.store.get(KEY); this.restoring = key; this.store.set(KEY, key);
+    this.prevKey = this.store.get(KEY); this.restoring = key; this.store.set(KEY, key); this.store.set(SEEN, 'new');
     this.me = null; this.friends = []; this.restart();
   }
   // a one-use ticket that lets the room show friends a verified tick beside our name

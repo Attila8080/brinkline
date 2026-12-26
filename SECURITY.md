@@ -77,13 +77,26 @@ Reviewed 2026-12-09 for v0.3.
 - Backups are gzip copies in the console's own database: all of the last 7 days, then one a week up to 30 days.
 - Suspending closes an account, not a person: someone could still join a room as a guest.
 
+## Ways into an account (added December 2026)
+- The account page lists everything that can open the account: the first browser, devices and passkeys, each with a Remove button.
+- Once an account has a passkey that is a week old, these need a fresh check with a passkey (Face ID, fingerprint or PIN),
+  good for five minutes on that connection: saving another passkey, removing a way in, signing everything else out,
+  approving a QR code and closing the account.
+- A device or passkey less than a week old can't remove an older one, sign everything else out or close the account.
+- Every new way in is shown on the player's other devices until they answer it. The last eight changes are kept
+  (the minute, what happened and the kind of device).
+- What was signed out stays out: a short part of its hash is kept for a year, without saying whose it was. It goes into the backups with
+  the list of erased accounts, so neither comes back, even when a copy is restored into a new, empty database.
+- Restoring everyone leaves the devices and passkeys of accounts that still exist as they are now.
+- Not covered: someone holding a device that is over a week old, on an account with no old passkey, has the same powers as the player.
+
 ## Known limits
 - Lockstep games give every browser the full game state, so a modified browser could reveal the whole map.
   This is true of most RTS games; the fix later is reports, replays and accounts that can be banned.
 - Accounts (December 2026): every player has a Brinkline account (name, friend code, friends) keyed by a secret
   kept in their browser; the server stores only a hash. Another device signs in with a one-use 6-letter code
-  (5 minutes) from a signed-in device; "Sign out other devices" cancels every other device's key and the old
-  backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
+  (5 minutes) from a signed-in device; "Sign out everything else" cancels every other device's key, every
+  passkey except the one just used, and the old backup code. In rooms, signed-in players appear under their account name with their friend code; anyone
   else is marked "(guest)". Gamer tags are unique, ignoring capitals,
   spaces and look-alike letters; guests can type any name, so they are marked. The friend code never changes.
 - Results against the computer and campaign wins are reported by the player's own browser, so they can be faked.

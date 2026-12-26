@@ -28,6 +28,8 @@
     "statstest": "esbuild test/stats.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.stats.mjs --log-level=warning && node --no-warnings test/.stats.mjs",
     "voices": "esbuild tools/voice-placeholders.ts --bundle --platform=node --outfile=/tmp/voice-placeholders.js --log-level=warning && node /tmp/voice-placeholders.js",
     "voicetest": "node build.mjs && node test/voice.mjs && node test/voice-sides.mjs",
+    "waystest": "esbuild test/ways.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.ways.mjs --log-level=warning && node --no-warnings test/.ways.mjs",
+    "waysuitest": "node build.mjs && esbuild test/ways-ui.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.ways-ui.mjs --log-level=warning && node --no-warnings test/.ways-ui.mjs",
     "passkeytest": "esbuild test/passkey.ts --bundle --platform=node --format=esm --outfile=/tmp/passkey.mjs --log-level=warning && node /tmp/passkey.mjs",
     "heighttest": "esbuild test/height.ts --bundle --platform=node --outfile=/tmp/height.js --log-level=warning && node /tmp/height.js",
     "guidetest": "esbuild test/guide.ts --bundle --platform=node --outfile=/tmp/guide-test.js --log-level=warning && node /tmp/guide-test.js",

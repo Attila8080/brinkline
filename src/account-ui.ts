@@ -9,14 +9,14 @@ import { CAMPAIGNS, doneIn } from './campaigns';
 import { builtPowers, loadProgress, mergeProgress, sideOfMission } from './mission-kit';
 import { grade } from './report';
 import { discSvg, myTag } from './tags';
-import { FriendsClient, KeyStore, fmtFc } from './friends';
+import { FriendsClient, KeyStore, Sign, fmtFc } from './friends';
 import { Rec, R, Result, WL, EPOCH, REC_MAPS, REC_MODES, REC_SIDES, emptyRec, unpack, sumWL, xpOf, readMissions, writeMissions } from './record';
 import { MyScore, SHOWN_AFTER, rankOf } from './season';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const VIEW = 'brinkline.account', WAIT = 'brinkline.unsent', HINT = 'brinkline.keyhint';
 const WIN = '#3b8cff', LOSS = '#e8602f';
-interface View { rec: string; fix: boolean; joined: number; tagIn: number; missions: string; packs: { item: string; src: string; at: number }[]; devices: string[]; passkeys: number; names: Record<string, string>; score?: MyScore }
+interface View { rec: string; fix: boolean; joined: number; tagIn: number; missions: string; packs: { item: string; src: string; at: number }[]; devices: string[]; passkeys: number; ways?: { id: string; kind: string; dev: string; at: number }[]; names: Record<string, string>; score?: MyScore }
 interface Unsent { id: number; side: string; won: boolean; secs: number }
 type Row = [name: string, won: number, lost: number, side: Side];
 
@@ -28,6 +28,9 @@ const ago = (ms: number) => { const d = Math.round((new Date().setHours(0, 0, 0,
 const hours = (secs: number) => (secs < 3600 ? `${Math.round(secs / 60)} min` : `${num(Math.round(secs / 3600))} h`);
 const PIC: Record<Side, string> = { us: 'tank', china: 'ox', ashen: 'hauler', android: 'paragon', elders: 'elders_strider', shards: 'shards_strider', veil: 'strider' };
 const LAND: Record<string, string> = { us: 'desert-ground', base: 'desert-ground', ashen: 'salvage-ground', android: 'foundry-rocktop', recast: 'foundry-rocktop', veil: 'deepdust-ground', shards: 'crystal-ground', alien: 'crystal-ground', elders: 'living-ground', finale: 'wasteland-ground', victory: 'wasteland-ground' };
+/** a change to the ways into the account, in words */
+const said = (s: Sign) => { const on = s.dev === 'device' ? 'another device' : s.dev === 'Attila' ? 'Attila' : `a ${s.dev}`, when = ago(s.at), t = /day$/.test(when) ? when.toLowerCase() : 'on ' + when;
+  return ({ join: `Signed in on ${on} ${t}.`, back: `Backup code used on ${on} ${t}.`, code: `Recovery code used on ${on} ${t}.`, key: `Passkey saved on ${on} ${t}.`, off: `A sign-in was removed ${s.dev === 'Attila' ? 'by Attila' : 'on ' + on} ${t}.`, out: `Everything else was signed out on ${on} ${t}.` } as Record<string, string>)[s.what] || ''; };
 const short = (i: number) => SIDES[REC_SIDES[i] as Side]?.short || '?';
 
 /** wins and losses round a circle, one spoke per row (three or more) */
@@ -52,6 +55,7 @@ export class AccountUi {
   tab = 'record'; kind: 'online' | 'ai' = 'online'; by = 0; rate = false;
   private waiting: Unsent[] = [];
   focus: (b: HTMLElement) => void = () => {};
+  armed: (id: string) => boolean = () => false; // pressed once already
 
   constructor(private fc: FriendsClient, private store: KeyStore) {
     try { const v = JSON.parse(store.get(VIEW) || 'null'); if (v && Array.isArray(v.packs)) this.take(v); } catch { /* start empty */ }
@@ -68,6 +72,7 @@ export class AccountUi {
   // ---------- to and from the server ----------
   handle(m: any) {
     if (m.k === 'ac') { this.take(m); this.store.set(VIEW, JSON.stringify(this.view)); this.draw(); }
+    else if (m.k === 'seen') this.draw();
     else if (m.k === 'prog') this.joined(String(m.d));
     else if (m.k === 'aiok') { this.waiting = this.waiting.filter(u => u.id !== m.id); this.keep(); if (this.waiting.length) this.flush(); else this.fc.send({ k: 'ac' }); }
   }
@@ -76,7 +81,7 @@ export class AccountUi {
   /** another account, or none: forget the copy of the last one */
   clear() { this.view = null; this.rec = emptyRec(); this.store.del(VIEW); setPacks([]); this.draw(); }
   private take(m: any) {
-    this.view = { rec: String(m.rec || ''), fix: !!m.fix, joined: +m.joined || 0, tagIn: +m.tagIn || 0, missions: String(m.missions || ''), packs: m.packs || [], devices: m.devices || [], passkeys: +m.passkeys || 0, names: m.names || {}, score: m.score };
+    this.view = { rec: String(m.rec || ''), fix: !!m.fix, joined: +m.joined || 0, tagIn: +m.tagIn || 0, missions: String(m.missions || ''), packs: m.packs || [], devices: m.devices || [], passkeys: +m.passkeys || 0, ways: Array.isArray(m.ways) ? m.ways : [], names: m.names || {}, score: m.score };
     this.rec = unpack(this.view.rec) || emptyRec();
     setPacks(this.view.packs.map(p => p.item));
   }
@@ -114,7 +119,7 @@ export class AccountUi {
     box.innerHTML = (v?.fix ? '<p class="fine warn">Your record was damaged and has started again. It is put back from last night\'s copy, with your matches since.</p>' : '') + (this.tab === 'matches' ? this.matches() : this.tab === 'packs' ? this.packs() : this.tab === 'progress' ? this.progress() : this.record());
   }
   /** the button on the main menu */
-  button() { const b = $('#b-account'); b.innerHTML = discSvg(myTag()) + `<span><b>${esc($<HTMLInputElement>('#on-name').value)}</b><small>${sumWL(this.rec.played).some(x => x) ? `${sumWL(this.rec.played)[0]} won, ${sumWL(this.rec.played)[1]} lost` : 'Your account'}</small></span>`; }
+  button() { const b = $('#b-account'); b.innerHTML = discSvg(myTag()) + `<span><b>${esc($<HTMLInputElement>('#on-name').value)}</b><small>${sumWL(this.rec.played).some(x => x) ? `${sumWL(this.rec.played)[0]} won, ${sumWL(this.rec.played)[1]} lost` : 'Your account'}</small></span>`; if (this.fc.news().length) b.querySelector('small')!.innerHTML = '<b style="color:var(--amber)">Check sign-in</b>'; }
 
   private rows(): { name: string; rows: Row[] }[] {
     const r = this.rec, own = openSides(), idx = (s: Side) => REC_SIDES.indexOf(s), wl = (m: Map<number, WL>, k: number): WL => m.get(k) || [0, 0];
@@ -171,9 +176,15 @@ export class AccountUi {
   private signin() {
     const v = this.view, n = v?.passkeys || 0;
     $('#ac-risk').hidden = !v || n > 0;
-    $('#ac-pk').textContent = n ? `${n === 1 ? 'One is' : n + ' are'} saved. It opens your account with Face ID or your fingerprint, on any device` : 'None yet. It opens your account with Face ID or your fingerprint, even after clearing the browser';
+    $('#ac-pk').textContent = n ? `${n === 1 ? 'One is saved. It opens' : n + ' are saved. Each opens'} your account with Face ID or your fingerprint, on any device` : 'None yet. It opens your account with Face ID or your fingerprint, even after clearing the browser';
     $('#b-me-pk').textContent = n ? 'Save another passkey' : 'Save a passkey';
-    $('#ac-dev').textContent = v?.devices.length ? `Your first browser, and ${v.devices.length} more: ${v.devices.join(', ')}` : 'Only the browser where you started';
+    const news = this.fc.connected ? this.fc.news() : [];
+    $('#ac-new').hidden = !news.length; $('#ac-news').textContent = news.map(said).join(' ');
+    const WAY: Record<string, string> = { main: 'First browser and backup code', passkey: 'Passkey' };
+    $('#ac-dev').innerHTML = (v?.ways || []).map(w => {
+      const here = w.id === this.fc.way, name = WAY[w.kind] || (w.dev === 'device' ? 'Another device' : w.dev);
+      return `<div><span><b>${esc(name)}</b><small>${here ? 'This device' : w.at ? 'Added ' + (/day$/.test(ago(w.at)) ? ago(w.at).toLowerCase() : ago(w.at)) : 'Added a while ago'}</small></span>${here ? '' : `<button class="mb" data-way="${esc(w.id)}" aria-label="Remove ${esc(name)}">${this.armed(w.id) ? 'Sure?' : 'Remove'}</button>`}</div>`;
+    }).join('') || '<p>Shows here once you are online</p>';
   }
   /** everything the account holds, in plain words, as a file */
   private download() {
