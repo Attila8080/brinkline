@@ -12,12 +12,12 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:#14170f;color:#e8eadf;font:500 16px/1.45 "Chakra Petch",system-ui,sans-serif}
-button,input{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 button,.b{cursor:pointer;min-height:46px;padding:0 16px;border-radius:8px;background:#1e2619;border:1.5px solid #4f6a45;font-weight:700;text-align:left}
 button:hover{background:#28331f}button:disabled{opacity:.45;cursor:default}
 button.p,button[aria-pressed=true]{background:#173a6b;border-color:#3b8cff}button.d{background:#3a1a12;border-color:#ff6a3d}
 :focus-visible{outline:3px solid #9fffb0;outline-offset:2px}
-input:not([type=file]){width:100%;min-height:46px;padding:0 14px;border-radius:8px;border:1.5px solid #4f6a45;background:#11160e}
+input:not([type=file]),select{width:100%;min-height:46px;padding:0 14px;border-radius:8px;border:1.5px solid #4f6a45;background:#11160e}
 h1,h2,h3,p{margin:0}h2{font-size:28px;line-height:1.15;overflow-wrap:anywhere}h3{font-size:18px;margin-bottom:10px}
 small,.dim{color:var(--dim)}small{font-size:14px;font-weight:500}
 .card{background:#1b2016;border:1px solid #39422f;border-radius:10px;padding:16px}
@@ -27,21 +27,28 @@ small,.dim{color:var(--dim)}small{font-size:14px;font-weight:500}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.card .bar{margin-top:10px}.card .wide{width:100%;margin-top:8px}
 #lock{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px}
 #lock>div{width:100%;max-width:460px}#lock h1{font-size:42px;line-height:1.05}#lock button{min-height:56px;text-align:center;font-size:18px}
-header{background:#1b2016;border-bottom:1px solid #39422f;padding:14px clamp(16px,3vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px}
-header h1{font-size:24px;flex:1 1 200px}
-#note{background:#26361f;color:#c9ffd2;padding:12px clamp(16px,3vw,32px);font-weight:700}#note.bad,.bad{background:#3a1a12;color:#ffc2ad}
+header{position:sticky;top:0;z-index:2;background:#1b2016;border-bottom:1px solid #39422f;padding:10px clamp(16px,3vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px}
+header h1{font-size:24px;flex:1 1 200px}#more{display:none}
+#note{flex:1 0 100%;background:#26361f;color:#c9ffd2;padding:10px 14px;border-radius:8px;font-weight:700}#note.bad,.bad{background:#3a1a12;color:#ffc2ad}
 main{max-width:1320px;margin:0 auto;padding:22px clamp(16px,3vw,32px) 56px}
 .split{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}.list{flex:1 1 400px}.one{flex:1.6 1 520px}
-.pl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;width:100%}.pl[aria-pressed=true]{background:#24361f;border-color:#9fffb0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
+.find{display:flex;gap:8px}.find input{flex:3 1 0}.find select{flex:2 1 0;text-overflow:ellipsis}
+.rows{border:1px solid #39422f;border-radius:10px;overflow:hidden}
+.pl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 14px;width:100%;min-height:56px;line-height:1.3;border:0;border-radius:0;background:#1b2016}.pl+.pl{border-top:1px solid #2c3325}.pl[aria-pressed=true]{background:#24361f;box-shadow:inset 4px 0 #9fffb0}.pl:focus-visible{outline-offset:-3px}.pl>small{flex:none}
+summary{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;list-style:none;font-size:18px;font-weight:700}summary::-webkit-details-marker{display:none}summary small{flex:1;text-align:right}
+summary::after{content:"";flex:none;width:9px;height:9px;margin:0 4px;border:solid #9fffb0;border-width:0 2px 2px 0;transform:rotate(45deg)}details[open]>summary::after{transform:rotate(-135deg)}details[open]>summary{margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px;align-items:start}
 .code{margin:10px 0;padding:12px;border:1.5px dashed #ffd166;border-radius:8px;text-align:center}.code b{display:block;font-size:30px;letter-spacing:.1em;color:#ffd166}
 .warn{background:#3a3010;border:1px solid #ffd166;border-radius:10px;padding:12px 16px;color:#ffe3a0}
 @media(max-width:600px){.last5 .row{flex-direction:column;align-items:stretch}.last5 .row>:last-child{max-width:none;text-align:left}.last5 .row .bar{margin-top:0}}
 .ok{color:#9fffb0}.sus{color:#ff9a7a}
 dialog{width:calc(100% - 32px);max-width:480px;background:#1b2016;color:inherit;border:1.5px solid #6b7a5c;border-radius:12px;padding:22px}dialog::backdrop{background:rgba(8,10,6,.82)}
 dialog h2{font-size:24px}
-.back{display:none}
+.back,.up{align-self:flex-start}.back{display:none}
 @media(max-width:900px){.open .list{display:none}.back{display:block}}
+/* phones: one row of four, the rest under More; long pages fold */
+@media(max-width:700px){header{padding:8px 12px}header h1{display:none}#nav{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#nav button{padding:0 4px;text-align:center;font-size:15px;min-height:44px}#nav .x{display:none}#nav.all .x,#more{display:block}
+main{padding:14px 12px 110px}.stack{gap:10px}h2{font-size:24px}.grid{gap:10px}.card{padding:12px 14px}details.card{padding:0 14px}details.card>summary{min-height:52px}details.card[open]{padding-bottom:14px}details[open]>summary{margin-bottom:2px}.back{min-height:44px}}
 </style>
 </head>
 <body>
@@ -53,8 +60,7 @@ dialog h2{font-size:24px}
 <p class="sus" id="lock-err" role="alert"></p>
 </div></section>
 <div id="app" hidden>
-<header><h1>Brinkline admin</h1><nav class="bar" id="nav" aria-label="Sections"></nav></header>
-<div id="note" role="status" hidden></div>
+<header><h1>Brinkline admin</h1><nav class="bar" id="nav" aria-label="Sections"></nav><div id="note" role="status" hidden></div></header>
 <main id="main"></main>
 </div>
 <dialog id="ask" aria-labelledby="ask-t"><div class="stack"><h2 id="ask-t"></h2><p id="ask-b"></p><div id="ask-need" class="stack" hidden><label for="ask-in" id="ask-l"></label><input id="ask-in" autocomplete="off"></div><p class="sus" id="ask-err" role="alert"></p><div class="bar"><button id="ask-ok"></button><button id="ask-no">Cancel</button></div><small id="ask-face">Your device asks for Face ID, a fingerprint or a PIN before this goes through.</small></div></dialog>
@@ -74,7 +80,14 @@ const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const enc = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const dec = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
-const S = { tab: 'accounts', f: 'all', q: '', from: 0, sel: null, code: null, counts: {} };
+const S = { tab: 'accounts', f: 'all', q: '', from: 0, sel: null, clan: null, code: null, counts: {}, fold: {} };
+// Every page opened is a step the phone's back swipe can undo. S.y: where to scroll once the page is drawn
+const phone = matchMedia('(max-width:900px)'), here = () => ({ tab: S.tab, sel: S.sel, clan: S.clan });
+history.scrollRestoration = 'manual';
+function visit(to) { history.replaceState({ ...here(), y: scrollY }, ''); Object.assign(S, to); S.code = null; S.y = to.sel && !phone.matches ? null : 0; note(''); history.pushState(here(), ''); draw(); }
+function back(to) { if (history.state?.deep) history.back(); else visit(to); }
+function open(to) { visit(to); history.replaceState({ ...here(), deep: true }, ''); }
+addEventListener('popstate', e => { if ($('#app').hidden || !e.state) return; if ($('#ask').open) $('#ask').close(); const { tab, sel, clan, y } = e.state; Object.assign(S, { tab, sel, clan, code: null, y: y || 0 }); note(''); draw(); });
 class Fail extends Error {}
 async function api(path, body) {
   let r, j;
@@ -102,7 +115,7 @@ async function makeKey(want, name) {
 const look = (op, args) => api('do', { op, args: args || {} });
 const change = async (op, args) => api('do', { op, args, cred: await sign({ for: 'order', op, args }) });
 
-function note(t, bad) { $('#note').textContent = t || ''; $('#note').className = bad ? 'bad' : ''; $('#note').hidden = !t; if (t) $('#note').scrollIntoView({ block: 'nearest' }); }
+function note(t, bad) { $('#note').textContent = t || ''; $('#note').className = bad ? 'bad' : ''; $('#note').hidden = !t; }
 // A question before every change. need: words to type first. fields: replaces the typed box's meaning (its value is passed to run)
 let asking = null;
 function ask(title, body, ok, run, o = {}) {
@@ -138,27 +151,35 @@ async function openText(file, pw) {
 
 // ---------- the lock screen ----------
 async function showLock(msg) {
-  $('#app').hidden = true; $('#lock').hidden = false; $('#main').replaceChildren(); S.sel = null; S.code = null; if ($('#ask').open) $('#ask').close(); note('');
+  $('#app').hidden = true; $('#lock').hidden = false; $('#main').replaceChildren(); S.sel = S.clan = S.code = null; if ($('#ask').open) $('#ask').close(); note('');
   const st = await api('state').catch(e => { $('#lock-msg').textContent = e.message; return null; }); if (!st) return;
   if (st.in) return enter();
   $('#setup').hidden = !st.setup; $('#b-in').hidden = !st.keys;
   $('#lock-msg').textContent = msg || (st.setup && !st.keys ? 'Your email is checked. Now make the passkey that opens this console.' : st.setup ? 'Unlock with your passkey. A new setup key is waiting: use it only if you have lost your passkeys.' : st.keys ? 'Your email is checked. Your passkey is the second lock.' : 'There is no admin passkey yet, and no setup key. See ADMIN-SETUP.md.');
 }
-function enter() { $('#lock').hidden = true; $('#app').hidden = false; S.tab = 'accounts'; draw(); }
+function enter() { $('#lock').hidden = true; $('#app').hidden = false; S.tab = 'accounts'; history.replaceState(here(), ''); draw(); }
 const tryLock = f => async ev => { const b = ev.currentTarget; b.disabled = true; $('#lock-err').textContent = ''; try { await f(); enter(); } catch (e) { $('#lock-err').textContent = e instanceof Fail ? e.message : 'Something went wrong'; } finally { b.disabled = false; } };
 $('#b-in').addEventListener('click', tryLock(async () => { await api('login', { cred: await sign({ for: 'login' }) }); }));
 $('#b-setup').addEventListener('click', tryLock(async () => { const name = $('#setup-name').value; await api('setup', { key: $('#setup-key').value, label: name, cred: await makeKey({ for: 'setup' }, name) }); $('#setup-key').value = ''; }));
 
 // ---------- sections ----------
-const TABS = [['accounts', 'Accounts'], ['clans', 'Clans'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['backups', 'Backups'], ['log', 'Log'], ['keys', 'Passkeys']];
+const TABS = [['accounts', 'Accounts'], ['clans', 'Clans'], ['backups', 'Backups'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['log', 'Log'], ['keys', 'Passkeys']];
 function nav() {
   const c = S.counts, n = { claims: c.claims, clans: c.reported, deleted: c.deleted };
-  $('#nav').replaceChildren(...TABS.map(([k, l]) => btn(n[k] ? `${l} (${n[k]})` : l, () => { S.tab = k; S.code = null; S.clan = null; note(''); draw(); }, '', { 'aria-pressed': String(S.tab === k) })), btn('Lock', async () => { await api('lock').catch(() => {}); showLock('Locked.'); }));
+  const tabs = TABS.map(([k, l], i) => btn(n[k] ? `${l} (${n[k]})` : l, () => { $('#nav').className = 'bar'; visit({ tab: k, clan: null }); }, i > 2 ? 'x' : '', { 'aria-pressed': String(S.tab === k) }));
+  // on a phone the button for the rest shows which of them is open, and what is waiting there
+  const at = TABS.findIndex(t => t[0] === S.tab), waiting = TABS.slice(3).reduce((a, [k]) => a + (n[k] || 0), 0);
+  const more = btn(at > 2 ? TABS[at][1] : waiting ? `More (${waiting})` : 'More', () => { const all = $('#nav').classList.toggle('all'); more.setAttribute('aria-expanded', String(all)); }, '', { id: 'more', 'aria-pressed': String(at > 2), 'aria-expanded': String($('#nav').classList.contains('all')), 'aria-label': 'More sections' + (at > 2 ? ', now ' + TABS[at][1] : '') });
+  tabs.splice(3, 0, more);
+  $('#nav').replaceChildren(...tabs, btn('Lock', async () => { $('#nav').className = 'bar'; await api('lock').catch(() => {}); showLock('Locked.'); }, 'x'));
 }
 let turn = 0;
+// A card that folds on a phone, where only the ones marked first start open. short: what it says while closed
+function card(title, short, first, ...kids) { const d = h('details', { cls: 'card', open: S.fold[title] ?? (first || !phone.matches) }, h('summary', { on: () => { S.fold[title] = !d.open; } }, title, short && h('small', {}, short)), kids); return d; }
+const pick1 = (label, all, now, set) => h('select', { 'aria-label': label, onchange: e => { set(e.target.value); draw(); } }, all.map(([k, l]) => h('option', { value: k, selected: k === now }, l)));
 async function draw() {
   const me = ++turn, tab = S.tab; nav();
-  try { const v = await VIEW[tab](); if (me !== turn) return; const had = document.activeElement?.id; $('#main').replaceChildren(v); nav(); if (had === 'q') { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); } }
+  try { const v = await VIEW[tab](); if (me !== turn) return; const had = document.activeElement?.id; $('#main').replaceChildren(v); nav(); if (S.y != null) { scrollTo(0, S.y); S.y = null; } if (had === 'q') { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); } }
   catch (e) { if (me === turn && !$('#app').hidden) note(e instanceof Fail ? e.message : 'Something went wrong', true); if (!(e instanceof Fail)) console.error(e); }
 }
 let typing;
@@ -171,13 +192,13 @@ const DEVICE = { device: 'Another device' };
 const mapName = m => m ? (m[0].toUpperCase() + m.slice(1)).replace(/-/g, ' ') : 'Unknown map';
 const VIEW = {
   async accounts() {
-    const r = await look('accounts', { f: S.f, q: S.q, from: S.from }); S.counts = r.counts;
-    const one = S.sel ? await look('account', { pid: S.sel }).catch(e => { S.sel = null; if (e.message === 'Locked') throw e; return null; }) : null;
+    const [r, one] = await Promise.all([look('accounts', { f: S.f, q: S.q, from: S.from }), S.sel && look('account', { pid: S.sel }).catch(e => { S.sel = null; if (e.message === 'Locked') throw e; return null; })]);
+    S.counts = r.counts;
     return h('div', { cls: one ? 'split open' : 'split' },
-      h('section', { cls: 'list stack' }, h('h2', {}, plural(r.counts.all, 'account')), h('label', { htmlFor: 'q' }, 'Find by name or friend code'),
-        h('input', { id: 'q', type: 'search', autocomplete: 'off', value: S.q, oninput: e => { S.q = e.target.value; S.from = 0; clearTimeout(typing); typing = setTimeout(draw, 250); } }),
-        h('div', { cls: 'bar' }, FILTER.map(([k, l]) => btn(`${l} ${r.counts[k]}`, () => { S.f = k; S.from = 0; draw(); }, '', { 'aria-pressed': String(S.f === k) }))),
-        r.rows.map(p => btn([two(p.name, `${fc(p.code)} · joined ${day(p.joined)}`), h('small', { cls: p.state === 'active' ? 'ok' : 'sus' }, p.state === 'suspended' ? 'Suspended' : p.on !== 'off' ? 'Online' : 'Active')], () => { S.sel = p.id; S.code = null; note(''); draw(); if (innerWidth <= 900) scrollTo(0, 0); }, 'pl', { 'aria-pressed': String(p.id === S.sel) })),
+      h('section', { cls: 'list stack' }, h('h2', {}, plural(r.counts.all, 'account')),
+        h('div', { cls: 'find' }, h('input', { id: 'q', type: 'search', placeholder: 'Name or code', 'aria-label': 'Find by name or friend code', autocomplete: 'off', value: S.q, oninput: e => { S.q = e.target.value; S.from = 0; clearTimeout(typing); typing = setTimeout(draw, 250); } }),
+          pick1('Which accounts', FILTER.map(([k, l]) => [k, `${l} (${r.counts[k]})`]), S.f, k => { S.f = k; S.from = 0; })),
+        r.rows.length > 0 && h('div', { cls: 'rows' }, r.rows.map(p => btn([two(p.name, `${fc(p.code)} · joined ${day(p.joined)}`), p.state === 'suspended' ? h('small', { cls: 'sus' }, 'Suspended') : p.on !== 'off' && h('small', { cls: 'ok' }, 'Online')], () => open({ sel: p.id }), 'pl', { 'aria-pressed': String(p.id === S.sel) }))),
         !r.rows.length && h('p', { cls: 'dim' }, 'No account matches.'),
         (S.from > 0 || r.more) && h('div', { cls: 'bar' }, btn('Previous 50', () => { S.from = Math.max(0, S.from - 50); draw(); }, '', { disabled: S.from === 0 }), btn('Next 50', () => { S.from += 50; draw(); }, '', { disabled: !r.more }))),
       one && player(one.account));
@@ -185,10 +206,9 @@ const VIEW = {
   async clans() {
     if (S.clan) { const c = await look('clan', { id: S.clan }).catch(e => { S.clan = null; if (e.message === 'Locked') throw e; return null; }); if (c) return clan(c.clan); }
     const r = await look('clans', { q: S.cq || '', f: S.cf, from: S.cfrom || 0 }); S.counts.reported = r.reported;
-    return h('div', { cls: 'stack narrow' }, h('h2', {}, plural(r.all, 'clan')), h('label', { htmlFor: 'q' }, 'Find by name or tag'),
-      h('input', { id: 'q', type: 'search', autocomplete: 'off', value: S.cq || '', oninput: e => { S.cq = e.target.value; S.cfrom = 0; clearTimeout(typing); typing = setTimeout(draw, 250); } }),
-      h('div', { cls: 'bar' }, [['', `All ${r.all}`], ['reported', `Reported names ${r.reported}`]].map(([k, l]) => btn(l, () => { S.cf = k; S.cfrom = 0; draw(); }, '', { 'aria-pressed': String((S.cf || '') === k) }))),
-      r.rows.map(c => btn([two(`${c.name} [${c.tag}]`, `${plural(c.n, 'member')} · ${plural(c.pts, 'point')} this season`), c.reports > 0 && h('small', { cls: 'sus' }, 'Reported ' + plural(c.reports, 'time'))], () => { S.clan = c.id; note(''); draw(); scrollTo(0, 0); }, 'pl')),
+    return h('div', { cls: 'stack narrow' }, h('h2', {}, plural(r.all, 'clan')), h('div', { cls: 'find' }, h('input', { id: 'q', type: 'search', placeholder: 'Name or tag', 'aria-label': 'Find by name or tag', autocomplete: 'off', value: S.cq || '', oninput: e => { S.cq = e.target.value; S.cfrom = 0; clearTimeout(typing); typing = setTimeout(draw, 250); } }),
+        pick1('Which clans', [['', `All (${r.all})`], ['reported', `Reported names (${r.reported})`]], S.cf || '', k => { S.cf = k; S.cfrom = 0; })),
+      r.rows.length > 0 && h('div', { cls: 'rows' }, r.rows.map(c => btn([two(`${c.name} [${c.tag}]`, `${plural(c.n, 'member')} · ${plural(c.pts, 'point')} this season`), c.reports > 0 && h('small', { cls: 'sus' }, 'Reported ' + plural(c.reports, 'time'))], () => open({ clan: c.id }), 'pl'))),
       !r.rows.length && h('p', { cls: 'dim' }, S.cf ? 'No clan names have been reported.' : 'No clan matches.'),
       (S.cfrom > 0 || r.more) && h('div', { cls: 'bar' }, btn('Previous 50', () => { S.cfrom = Math.max(0, S.cfrom - 50); draw(); }, '', { disabled: !S.cfrom }), btn('Next 50', () => { S.cfrom = (S.cfrom || 0) + 50; draw(); }, '', { disabled: !r.more })));
   },
@@ -240,27 +260,27 @@ function player(p) {
   const own = 'That is your own account: the console will not lock you out of it.';
   const go = (title, body, ok, op, o) => () => ask(title, body, ok, () => change(op, id), o);
   const drop = (kind, x, what) => btn('Remove', () => ask(`Remove ${what}?`, `${p.name} can no longer sign in with it.`, 'Remove', () => change('removeWay', { ...id, kind, id: x || '' }), { danger: true }), '', { disabled: p.me, 'aria-label': 'Remove ' + what });
-  return h('section', { cls: 'one stack' }, btn('Back to all accounts', () => { S.sel = null; draw(); }, 'back'),
+  return h('section', { cls: 'one stack' }, btn('Back to all accounts', () => back({ sel: null }), 'back'),
     h('div', {}, h('h2', {}, p.name), h('p', { cls: 'dim' }, `${fc(p.code)} · `, h('span', { cls: act ? 'ok' : 'sus' }, act ? (p.on === 'off' ? 'Active' : 'Online') : p.state === 'suspended' ? 'Suspended' : 'Deleted, ' + left(p.purgeAt)), ` · joined ${day(p.joined)}`, p.seen != null && ` · last seen ${day(p.seen)}`)),
     p.me && h('p', { cls: 'warn' }, own),
     !p.passkeys.length && !p.devices.length && h('p', { cls: 'warn' }, p.main ? 'No passkey and only one device. If this player loses it, only you can get them back in.' : 'Signed out everywhere. Make a recovery code to let them back in.'),
     h('div', { cls: 'grid' },
-      h('div', { cls: 'card' }, h('h3', {}, 'Get them back in'), h('p', { cls: 'dim' }, "Ask for these first, so you don't hand the account to someone else:"),
+      card('Get them back in', '', true, h('p', { cls: 'dim' }, "Ask for these first, so you don't hand the account to someone else:"),
         row('Friends on their list', h('b', {}, p.friends.slice(0, 4).join(', ') || 'None')), row('When they started', h('b', {}, day(p.joined))),
         S.code && S.code.pid === p.id && h('div', { cls: 'code' }, h('b', {}, S.code.code), h('small', {}, `Works once, until ${time(S.code.exp)}. In the game: Friends, My code, Sign in with a code.`), btn('Copy', () => navigator.clipboard.writeText(S.code.code).then(() => note('Code copied'), () => note('Copying is blocked here: write the code down', true)), 'wide')),
         btn('Make a recovery code', () => ask(`Make a recovery code for ${p.name}?`, 'Whoever types this code gets the whole account, so send it only to them. An earlier code stops working.', 'Make the code', async () => { const r = await change('recover', id); S.code = { pid: p.id, code: r.code, exp: r.exp }; return r; }), 'p wide', { disabled: !act })),
-      h('div', { cls: 'card' }, h('h3', {}, 'Ways they sign in'),
+      card('Ways they sign in', ways ? plural(ways, 'way') : 'None', false,
         p.passkeys.map((k, i) => row(two(p.passkeys.length > 1 ? 'Passkey ' + (i + 1) : 'Passkey', 'Added ' + day(k.at)), drop('passkey', k.id, 'this passkey'))),
         p.main && row(two('First device', 'Also the backup code'), drop('main', '', 'the first device and backup code')),
         p.devices.map((d, i) => row(two(DEVICE[d.what] || d.what, 'Signed in with a code'), drop('device', d.id, (DEVICE[d.what] || d.what)))),
         !ways && h('p', { cls: 'dim' }, 'None.'),
         btn('Sign out everywhere', go(`Sign ${p.name} out everywhere?`, 'Every device, passkey and backup code stops working. Use this if someone else got into the account, then make a recovery code.', 'Sign out everywhere', 'signOutAll', { danger: true }), 'wide', { disabled: p.me })),
-      p.fw && h('div', { cls: 'card' }, h('h3', {}, '4-way'), row('Profile', h('b', {}, p.fw.name)), row('Rating', h('b', {}, String(p.fw.rating))), row('Won and lost', h('b', {}, `${p.fw.w} won, ${p.fw.l} lost`))),
-      h('div', { cls: 'card' }, h('h3', {}, 'Paid sides and packs'), p.packs.map(k => row(two(k.name, k.src === 'core' ? 'Original player: always has it' : k.src === 'bought' ? 'Bought ' + day(k.at) : k.src ? 'Given ' + day(k.at) : 'Does not have it'),
+      p.fw && card('4-way', p.fw.name, false, row('Profile', h('b', {}, p.fw.name)), row('Rating', h('b', {}, String(p.fw.rating))), row('Won and lost', h('b', {}, `${p.fw.w} won, ${p.fw.l} lost`))),
+      card('Paid sides and packs', `${p.packs.filter(k => k.src).length} of ${p.packs.length}`, false, p.packs.map(k => row(two(k.name, k.src === 'core' ? 'Original player: always has it' : k.src === 'bought' ? 'Bought ' + day(k.at) : k.src ? 'Given ' + day(k.at) : 'Does not have it'),
         k.src ? btn('Take back', () => ask(`Take the ${k.name} back from ${p.name}?`, k.src === 'bought' ? 'They paid for this. Taking it back here does not refund them.' : 'You can give it again later.', 'Take it back', () => change('revoke', { ...id, item: k.item }), { danger: true }), '', { disabled: k.src === 'core', 'aria-label': 'Take back the ' + k.name })
           : btn('Give', () => ask(`Give ${p.name} the ${k.name}?`, 'It is added to their account for free.', 'Give it', () => change('grant', { ...id, item: k.item })), '', { 'aria-label': 'Give the ' + k.name }))))),
     standing(p, id), results(p, id),
-    h('div', { cls: 'card' }, h('h3', {}, 'Account controls'), h('div', { cls: 'grid' },
+    card('Account controls', 'Suspend, delete', false, h('div', { cls: 'grid' },
       btn('Reset the name', go('Reset this name?', `${p.name} becomes a plain Commander name until the player picks a new one.`, 'Reset the name', 'resetName', { danger: true }), '', { disabled: !!p.fw || p.me }),
       btn('Reset and ban the name', () => ask(`Ban the name "${p.name}"?`, 'They become a plain Commander name, and nobody can pick this one again. You can allow it again under Names.', 'Reset and ban', () => change('resetName', { ...id, ban: true }), { danger: true }), '', { disabled: !!p.fw || p.me }),
       btn('Export their data', () => ask(`Export the data of ${p.name}?`, 'Makes one file with what is stored about this player, for when they ask for it.', 'Export', async () => { const r = await change('exportOne', id); save(`brinkline-${fc(p.code)}.json`, JSON.stringify(r.data, null, 2), 'application/json'); return r; })),
@@ -274,40 +294,40 @@ function standing(p, id) {
   const s = p.score, c = p.clan; if (!s && !c) return null;
   const number = (title, now, max, key) => btn('Correct', () => ask(title, `It is ${now} now. Use this only for a match that is no longer in their last five: cancelling one of the last five already puts the points right.`, 'Change it', v => { if (!/^\d+$/.test(v.trim()) || +v > max) throw new Fail(`Use a whole number from 0 to ${max}`); return change('correct', { ...id, [key]: +v }); }, { field: 'New number', value: String(now) }), '', { 'aria-label': title });
   return h('div', { cls: 'grid' },
-    s && h('div', { cls: 'card' }, h('h3', {}, 'High scores'), row(two(`Season points: ${s.pts}`, s.season), number('Correct the season points', s.pts, 3400, 'pts')), row(two(`Skill rating: ${s.rating}`, s.shown ? `From ${s.n} matches` : 'Not shown yet: too few matches'), number('Correct the skill rating', s.rating, 4000, 'rating')),
+    s && card('High scores', plural(s.pts, 'point'), false, row(two(`Season points: ${s.pts}`, s.season), number('Correct the season points', s.pts, 3400, 'pts')), row(two(`Skill rating: ${s.rating}`, s.shown ? `From ${s.n} matches` : 'Not shown yet: too few matches'), number('Correct the skill rating', s.rating, 4000, 'rating')),
       row(two('Disputed matches', 'Players reported different results'), h('b', { cls: s.disputes ? 'sus' : '' }, String(s.disputes))),
       s.hidden ? btn('Show in the tables again', () => ask(`Put ${p.name} back in the tables?`, 'Their points and rating are as they were.', 'Show again', () => change('hide', { ...id, on: false })), 'wide')
         : btn('Hide from the tables', () => ask(`Hide ${p.name} from the high score tables?`, 'Use this while you look into cheating. They can keep playing, and other players stop seeing them in the tables.', 'Hide', () => change('hide', { ...id, on: true }), { danger: true }), 'wide')),
-    c && h('div', { cls: 'card' }, h('h3', {}, 'Clan'), row(two(`${c.name} [${c.tag}]`, ROLE[c.role]), btn('Open', () => { S.tab = 'clans'; S.clan = c.id; note(''); draw(); scrollTo(0, 0); }, '', { 'aria-label': 'Open the clan' }))));
+    c && card('Clan', `[${c.tag}]`, false, row(two(`${c.name} [${c.tag}]`, ROLE[c.role]), btn('Open', () => visit({ tab: 'clans', clan: c.id }), '', { 'aria-label': 'Open the clan' }))));
 }
 function clan(c) {
   const id = { id: c.id };
-  return h('div', { cls: 'stack narrow' }, btn('Back to all clans', () => { S.clan = null; draw(); }), h('div', {}, h('h2', {}, `${c.name} [${c.tag}]`), h('p', { cls: 'dim' }, `Made ${day(c.made)} · ${c.open ? 'open to requests' : 'invite only'} · ${plural(c.pts, 'point')}, clan battles ${c.w} won and ${c.l} lost, ${c.season}`)),
+  return h('div', { cls: 'stack narrow' }, btn('Back to all clans', () => back({ clan: null }), 'up'), h('div', {}, h('h2', {}, `${c.name} [${c.tag}]`), h('p', { cls: 'dim' }, `Made ${day(c.made)} · ${c.open ? 'open to requests' : 'invite only'} · ${plural(c.pts, 'point')}, clan battles ${c.w} won and ${c.l} lost, ${c.season}`)),
     c.reports > 0 && h('div', { cls: 'warn' }, `Players reported this name ${plural(c.reports, 'time')}. Is it offensive?`),
     h('div', { cls: 'bar' }, btn('Reset the name', () => ask(`Reset the name ${c.name}?`, 'It becomes a plain name such as Clan 1234, and its tag changes too. The leader can pick another one.', 'Reset the name', () => change('clanName', id), { danger: true })),
       c.reports > 0 && btn('The name is fine', () => ask(`Keep the name ${c.name}?`, 'The reports are cleared.', 'Keep it', () => change('clanOk', id)))),
     h('div', { cls: 'card last5' }, h('h3', {}, plural(c.members.length, 'member')), c.members.map(m => h('div', { cls: 'row' }, two(h('b', {}, m.name), `${ROLE[m.role]} · ${plural(m.pts, 'point')}${m.seen ? ' · last seen ' + day(m.seen) : ''}${m.state === 'active' ? '' : ' · account ' + m.state}`),
-      h('span', { cls: 'bar' }, btn('Account', () => { S.tab = 'accounts'; S.sel = m.pid; S.code = null; note(''); draw(); scrollTo(0, 0); }, '', { 'aria-label': 'Open the account of ' + m.name }),
+      h('span', { cls: 'bar' }, btn('Account', () => visit({ tab: 'accounts', sel: m.pid, clan: null }), '', { 'aria-label': 'Open the account of ' + m.name }),
         m.role < 2 && m.state === 'active' && btn('Make leader', () => ask(`Make ${m.name} the leader?`, 'The leader now becomes an officer.', 'Make leader', () => change('clanLead', { ...id, pid: m.pid }))),
         btn('Remove', () => ask(`Take ${m.name} out of ${c.name}?`, 'The points they earned for the clan stay until the season ends. If they are the last member, the clan closes.', 'Remove', () => change('clanOut', { ...id, pid: m.pid }), { danger: true }), '', { 'aria-label': 'Remove ' + m.name }))))),
     h('div', { cls: 'bar' }, btn('Close this clan', () => ask(`Close ${c.name} for good?`, 'Every member leaves and its points go. The players keep their own points. Only restoring everyone from a backup brings a clan back.', 'Close the clan', () => change('clanClose', id), { danger: true, need: c.tag }), 'd')));
 }
 function results(p, id) {
   const r = p.rec, wl = x => `${x.w} won, ${x.l} lost (${Math.round(100 * x.w / Math.max(1, x.w + x.l))}%)`;
-  if (!r) return h('div', { cls: 'card' }, h('h3', {}, 'Results'), h('p', { cls: 'dim' }, 'No finished matches yet.'));
+  if (!r) return card('Results', 'None yet', false, h('p', { cls: 'dim' }, 'No finished matches yet.'));
   const fix = (e, to, label, title, body) => btn(label, () => ask(title, body, label, () => change('amend', { ...id, id: e.id, to }), { danger: to === 'cancelled' }));
   const all = 'It changes for everyone who played in it, totals included.';
   return [r.damaged && h('p', { cls: 'warn' }, 'This record was damaged. Tonight it is put right from the newest good backup, with the results since then added.'),
     h('div', { cls: 'grid' },
-      h('div', { cls: 'card' }, h('h3', {}, 'Against people'), r.played.map(x => row(SIDE[x.side] || x.side, h('b', {}, wl(x)))), row('All sides', h('b', {}, wl(r))), row('Best winning streak', h('b', {}, String(r.best)))),
-      h('div', { cls: 'card' }, h('h3', {}, 'Against the computer'), r.ai.map(x => row(SIDE[x.side] || x.side, h('b', {}, wl(x)))), !r.ai.length && h('p', { cls: 'dim' }, 'None yet.'), row('Time played, all matches', h('b', {}, plural(r.hours, 'hour'))))),
-    h('div', { cls: 'card last5' }, h('h3', {}, 'Last five against people'), h('p', { cls: 'dim' }, 'Only these can be cancelled or corrected. Older matches are in the totals but are not kept one by one.'),
+      card('Against people', `${r.w} won, ${r.l} lost`, false, r.played.map(x => row(SIDE[x.side] || x.side, h('b', {}, wl(x)))), row('All sides', h('b', {}, wl(r))), row('Best winning streak', h('b', {}, String(r.best)))),
+      card('Against the computer', '', false, r.ai.map(x => row(SIDE[x.side] || x.side, h('b', {}, wl(x)))), !r.ai.length && h('p', { cls: 'dim' }, 'None yet.'), row('Time played, all matches', h('b', {}, plural(r.hours, 'hour'))))),
+    h('div', { cls: 'last5' }, card('Last five against people', plural(r.last.length, 'match').replace('matchs', 'matches'), false, h('p', { cls: 'dim' }, 'Only these can be cancelled or corrected. Older matches are in the totals but are not kept one by one.'),
       r.last.map(e => h('div', { cls: 'row' }, two(h('b', { cls: e.r === 'won' ? 'ok' : e.r === 'lost' ? 'sus' : 'dim' }, e.r === 'won' ? 'Won' : e.r === 'lost' ? (e.left ? 'Lost (left early)' : 'Lost') : 'Cancelled'),
         [`${SIDE[e.side] || e.side} against ${e.foes.map(f => SIDE[f] || f).join(', ')}`, h('br'), `${mapName(e.map)} · ${MODE[e.mode] || e.mode} · ${SIZE[e.size] || e.size} · ${e.mins} min`, h('br'), `${time(e.at)}${e.others.length ? ' · with ' + e.others.map(o => o.name + (o.foe ? ' (other side)' : '')).join(', ') : ''}`]),
         h('span', { cls: 'bar' }, e.r !== 'won' && fix(e, 'won', 'Make it a win', 'Make this match a win?', `${p.name} gets the win and the other side gets a loss. ${all}`),
           e.r !== 'lost' && e.twoTeams && fix(e, 'lost', 'Make it a loss', 'Make this match a loss?', `${p.name} gets a loss and the other side gets the win. ${all}`),
           e.r !== 'cancelled' && fix(e, 'cancelled', 'Cancel it', 'Cancel this match?', `It stops counting for anyone. ${all} You can still set a result again while it is in the last five.`)))),
-      !r.last.length && h('p', {}, 'None yet.'))];
+      !r.last.length && h('p', {}, 'None yet.')))];
 }
 function pick(p, rows) {
   const v = h('div', { cls: 'stack narrow' }, h('h2', {}, `Roll ${p.name} back to which copy?`), h('p', { cls: 'dim' }, 'Their name, tag, friends, results and missions go back to that copy. Matches since then that are still in their last five are added again. Packs and ways to sign in stay as they are now, and nobody else is touched.'),
