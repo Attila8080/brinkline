@@ -6,7 +6,7 @@ import { isSimple, setMenuLevel, menuLevel, ADVANCED_LOCKED, veteran } from './m
 import { WFX, WfxLevel, saveWfx, weatherLabel } from './weather';
 import { dayNight, clockText, DN_SET } from './daynight';
 import { DAYNIGHT } from './data';
-import { Game, RItem, soloSetup, VIEW, setIso, lockIso, setTurn, TurnMode } from './game';
+import { Game, RItem, soloSetup, VIEW, setIso, lockIso, setTurn, TurnMode, POWERS_TITLE } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { relayUrl } from './net';
@@ -543,7 +543,11 @@ function hud() {
   setText($('#r-pow'), `${fmt(pl.power)}`);
   setText($('#r-pop'), `${Math.ceil(pl.pop - 0.01)}/${pl.popCap}`);
   const readyN = g.pl.loadout.filter(k => g.powerReady(k)).length;
-  setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyN ? `${readyN} ready` : '');
+  const superReady = !!g.mySuper() && !g.superBlock(), readyAll = readyN + (superReady ? 1 : 0);
+  setText($('#r-cp'), `${Math.floor(pl.cp)}`); setText($('#r-cp-i'), readyAll ? `${readyAll} ready` : '');
+  setText($('#c-cp-k'), g.mode === 'gamepad' ? 'LT' : 'T'); setText($('#b-pow-n'), readyAll ? `${readyAll} ready` : `${Math.floor(pl.cp)}★`);
+  document.body.classList.toggle('pow-ready', readyAll > 0 && pl.alive);
+  powerTip(g);
   $('#c-cp').title = `Commander points: earned by destroying enemies and taking masts. Spend them on powers (LT / T / ★). Cheapest: ${Math.min(...g.pl.loadout.map(k => g.power(k).cost))}★`;
   const nt = TIERS[pl.tier + 1];
   const total = g.world.map.towers.length;
@@ -613,6 +617,7 @@ function hud() {
   // info line: radial item details, else selection summary
   let info = g.selectionSummary();
   if (g.radial) { const it = g.radial.items[g.radial.hi]; if (g.mode === 'touch' && !(wheelPress && now - wheelPress.at > 250)) info = g.selBld ? info : ''; // touch: hold an option to read about it
+    else if (it && g.radial.wide) { const why = it.enabled() ? '' : it.reason?.() || ''; info = `${it.label}: ${it.info}${why ? `. ${why}` : ''}`; } // a power you can't use yet still says what it does
     else if (it) info = `${it.label}: ${it.enabled() ? (it.info || '') : (it.reason ? it.reason() : 'Not available')}`; }
   setText($('#info'), info);
   $('#info').classList.toggle('show', !!info);
@@ -915,6 +920,15 @@ function newbie(g: Game) {
   if (newbieOf !== g) { newbieOf = g; let n = 0; try { n = +(localStorage.getItem('brinkline.matches') || 0) || 0; } catch { /* private mode */ } newbieIs = n < 3; if (newbieIs) store('brinkline.matches', String(n + 1)); }
   return newbieIs;
 }
+// until someone has opened the powers wheel on this device, each match says once that a first power is ready (missions have their own tips)
+let tipOf: Game | null = null;
+function powerTip(g: Game) {
+  if (g.radial?.title === POWERS_TITLE) { if (recall('brinkline.powersknown', '', ['1']) !== '1') store('brinkline.powersknown', '1'); return; }
+  if (tipOf === g || g.mission || g.over || !g.pl.alive) return;
+  const k = g.pl.loadout.find(q => g.powerReady(q)); if (!k) return;
+  tipOf = g; if (recall('brinkline.powersknown', '', ['1']) === '1') return;
+  g.toast(`${g.power(k).name} is ready. ${g.mode === 'touch' ? 'Tap ★ Powers' : g.mode === 'gamepad' ? 'Press LT for your powers' : 'Press T for your powers'}`);
+}
 // The wheel. Position and highlight are drawn every frame, so it follows the stick, finger and mouse without lag;
 // prices, badges and progress bars change slowly and are refreshed with the rest of the HUD (full = true).
 // Touch: press an option, slide to another if you like, lift to choose; lift outside to change your mind.
@@ -922,21 +936,24 @@ let wheelPress: { i: number; at: number } | null = null, wheelAng = 0, wheelAt =
 function drawRadial(g: Game, full: boolean) {
   const el = $('#radial');
   const r = g.radial;
-  if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); radialKey = null; wheelPress = null; } return; }
+  if (!r) { if (radialKey) { el.innerHTML = ''; el.classList.remove('show'); document.body.classList.remove('wheel-wide'); radialKey = null; wheelPress = null; } return; }
   const n = r.items.length;
   const W = g.view.w, H = g.view.h;
   const tv = document.body.classList.contains('tv');
-  const R = Math.max(70, Math.min(tv ? 160 : 118, (Math.min(W, H) - 90) / 2 - (tv ? 44 : 34)));
-  const Rx = (W > H * 1.3 ? R * 1.25 : R) * (n > 8 && W > H * 1.3 ? 1.18 : 1); // wide screens: an oval ring, so the top and bottom options don't overlap; ten powers need a wider one
+  // the powers wheel has room for a line on what each option does; tw, th: the size of an option (set here, used in index.html)
+  const tall = H > W, tw = tv ? 200 : tall ? 104 : H < 500 ? 138 : 154, th = tv ? 96 : tall ? (H < 700 ? 64 : 76) : H < 500 ? 60 : 74, room0 = H - hudTop - (tall ? 100 : 8); // (upright: with space under it for the words)
+  const R = r.wide ? Math.max(90, Math.min(tv ? 218 : tall ? 190 : 168, (room0 - th - 8) / 2)) : Math.max(70, Math.min(tv ? 160 : 118, (Math.min(W, H) - 90) / 2 - (tv ? 44 : 34)));
+  const Rx = r.wide ? Math.min(tv ? 325 : 250, (W - tw) / 2 - 8) : (W > H * 1.3 ? R * 1.25 : R) * (n > 8 && W > H * 1.3 ? 1.18 : 1); // wide screens: an oval ring, so the top and bottom options don't overlap; ten options need a wider one
   if (radialKey !== r) {
-    full = true; wheelPress = null; wheelAt = ''; wheelAng = (r.hi / n) * 360; radialKey = r; el.innerHTML = ''; el.classList.add('show');
+    full = true; wheelPress = null; wheelAt = ''; wheelAng = (r.hi / n) * 360; radialKey = r; el.innerHTML = ''; el.classList.add('show'); el.classList.toggle('wide', !!r.wide); el.style.setProperty('--tw', tw + 'px'); el.style.setProperty('--th', th + 'px');
     const centre = document.createElement('div'); centre.className = 'rc';
     const title = document.createElement('b'); title.textContent = r.title; centre.appendChild(title);
+    if (r.wide) { const have = document.createElement('b'); have.className = 'cs'; centre.appendChild(have); }
     if (newbie(g)) { const hint = document.createElement('small'); hint.textContent = g.mode === 'gamepad' ? 'Stick to aim · A pick · B back' : g.mode === 'mouse' ? 'Click or press 1-' + n : 'Tap one · hold to read'; centre.appendChild(hint); }
     const ptr = document.createElement('i'); ptr.className = 'rp'; centre.appendChild(ptr);
     el.appendChild(centre);
     r.items.forEach((it, i) => {
-      const b = document.createElement('button'); b.className = 'ri';
+      const b = document.createElement('button'); b.className = 'ri' + (it.red ? ' red' : '');
       const a = (i / n) * Math.PI * 2;
       const x = Math.sin(a) * Rx, y = -Math.cos(a) * R;
       b.style.left = `${x}px`; b.style.top = `${y}px`; b.style.setProperty('--ix', `${-x * 0.45}px`); b.style.setProperty('--iy', `${-y * 0.45}px`); // slides out from the middle
@@ -946,6 +963,7 @@ function drawRadial(g: Game, full: boolean) {
       const pr = document.createElement('u'); pr.className = 'pr';
       const k = document.createElement('em'); k.textContent = String(i + 1);
       b.append(l, s, bd, pr, k);
+      if (it.does) { const d = document.createElement('span'); d.className = 'd'; d.textContent = it.does; l.after(d); }
       const pick = (j: number) => { if (g.radial === r) g.act({ a: 'radialPick', index: j }); };
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (e.pointerType === 'mouse') pick(i); else { wheelPress = { i, at: performance.now() }; r.hi = i; } });
       b.addEventListener('pointermove', e => {
@@ -963,8 +981,9 @@ function drawRadial(g: Game, full: boolean) {
   // anchor: screen centre for the pad, otherwise near the thing that opened it
   let cx = W / 2, cy = H / 2;
   if (g.mode !== 'gamepad') { const s = g.w2s(r.wx, r.wy); cx = s.x; cy = s.y; }
-  const m = R + (tv ? 60 : 46), mx = Rx + (tv ? 60 : 46);
-  cx = Math.max(mx, Math.min(W - mx, cx)); cy = Math.max(m + 30, Math.min(H - m + 10, cy));
+  if (r.wide) { cx = W / 2; cy = H / 2; }
+  const m = r.wide ? R + th / 2 : R + (tv ? 60 : 46), mx = r.wide ? Rx + tw / 2 : Rx + (tv ? 60 : 46);
+  cx = Math.max(mx, Math.min(W - mx, cx)); cy = r.wide ? Math.max(hudTop + 6 + m, tall ? Math.min(cy, H - 100 - m) : cy) : Math.max(m + 30, Math.min(H - m + 10, cy));
   const at = `translate3d(${Math.round(cx * 2) / 2}px,${Math.round(cy * 2) / 2}px,0)`; if (at !== wheelAt) { wheelAt = at; el.style.transform = at; }
   const btns = el.querySelectorAll<HTMLButtonElement>('.ri'), lit = g.mode !== 'touch' || (!!wheelPress && wheelPress.i >= 0);
   btns.forEach((b, i) => b.classList.toggle('hi', lit && i === r.hi));
@@ -980,6 +999,12 @@ function drawRadial(g: Game, full: boolean) {
   const bs = document.body.style;
   const z = ({ large: 1.2, xl: 1.4 } as Record<string, number>)[document.body.dataset.ui || ''] || 1; // the info line and messages are zoomed by the interface size (index.html): undo it, or they land off screen
   const room = `${fw >= 160}${Math.round(fl)},${Math.round(fr)},${z}`; // (only when it changes: these restyle the whole page)
+  if (r.wide) { // the words for the chosen power: right under the wheel, or on a phone held sideways in the middle of it
+    const low = Math.max(...r.items.map((_, i) => -Math.cos(i / n * Math.PI * 2))) * R + th / 2;
+    const flat = !tall && H < 500; bs.setProperty('--wy', (flat ? cy : cy + low + 14) / z + 'px'); document.body.classList.toggle('wheel-flat', flat);
+    setText(el.querySelector('.cs') as HTMLElement, `${Math.floor(g.pl.cp)} ★`);
+  }
+  document.body.classList.toggle('wheel-wide', !!r.wide);
   if (room === wheelRoom) { /* same */ }
   else if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) / z + 'px'); bs.setProperty('--fw', fw / z + 'px'); }
   else { bs.removeProperty('--fx'); bs.removeProperty('--fw'); }

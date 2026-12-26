@@ -107,6 +107,13 @@ body[data-ui=xl] #toasts,body[data-ui=xl] #info,body[data-ui=xl] #target,body[da
 body:not(.has-sel) .needsel{opacity:.45}
 .pad,.keys{position:absolute;right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:12px;color:var(--dim);max-width:340px;text-align:right}
 .pad b,.keys b{color:var(--ink)}
+/* powers: a gold button that names itself and its key, and glows when something is ready to use */
+#c-cp{border-color:#a8954a;background:#2c2610}#c-cp .nm{font-weight:700;color:#ffe066}#c-cp kbd{font:inherit;font-size:13px;font-weight:700;color:#1a1604;background:#ffe066;border-radius:4px;padding:0 6px;align-self:center}
+.pow-ready #c-cp{border-color:#ffe066;background:#3a3010;box-shadow:0 0 14px rgba(255,224,102,.4)}.pow-ready #c-cp small{color:var(--ink);font-weight:600}
+body[data-mode=touch] #c-cp{border-color:var(--line);background:var(--panel);box-shadow:none}body[data-mode=touch] #c-cp :is(kbd,.nm){display:none}
+.tb[data-a=powers]{grid-column:span 2;border-color:#a8954a;background:#2c2610;color:#ffe066;font-size:15px}.can-say .tb[data-a=powers]{grid-column:auto;font-size:13px}
+.pow-ready .tb[data-a=powers]{border-color:#ffe066;background:#3a3010;box-shadow:0 0 14px rgba(255,224,102,.4)}.pow-ready .tb[data-a=powers] small{color:var(--ink);font-weight:700}
+@media(max-width:1400px){body.tv #c-cp small{display:none}}
 #radial-back{position:fixed;inset:0;background:rgba(0,0,0,.28);display:none}
 #radial-back.show{display:block}
 #radial{position:absolute;left:0;top:0;width:0;height:0;display:none;will-change:transform}
@@ -128,6 +135,17 @@ body[data-mode=mouse] .ri em{display:block}
 .ri.off .l,.ri.off .s,.ri.off .bd{opacity:.45}
 .ri.hi{border-color:var(--ok);box-shadow:0 0 0 3px rgba(159,255,176,.35);background:#24361f;transform:translate(-50%,-50%) scale(1.08);z-index:1}
 @media (hover:hover){.ri:hover{border-color:var(--ok)}}
+/* the powers wheel: every option says what it does, then its price or what is missing */
+#radial.wide .ri{width:var(--tw);height:var(--th);gap:1px}#radial.wide .ri .l{font-size:15px}.ri .d{font-size:12.5px;line-height:1.1;text-align:center;color:#dfe6d2}#radial.wide .ri .s{font-size:12.5px;font-weight:700;color:#ffe066}
+#radial.wide .ri.off .l,#radial.wide .ri.off .s{opacity:1}#radial.wide .ri.off :is(.l,.d){color:#a9ad9f}#radial.wide .ri.off .s{color:#e8a34a}
+#radial.wide .ri.red{border-color:#c95c42;background:rgba(48,20,14,.97)}#radial.wide .ri.red .l{color:#ffb09c}#radial.wide .ri.red.off .s{color:#ff9f85}#radial.wide .ri.red.hi{border-color:var(--ok)}
+.rc .cs{font-size:20px!important;color:#ffe066;margin-top:4px}
+body.tv #radial.wide .ri .l{font-size:21px}body.tv #radial.wide .ri :is(.d,.s){font-size:17px}body.tv .rc .cs{font-size:27px!important}
+@media(max-height:500px){#radial.wide .ri .l{font-size:14px!important}#radial.wide .ri :is(.d,.s){font-size:12px}}
+body.portrait #radial.wide .ri .l{font-size:13px}body.portrait #radial.wide .ri :is(.d,.s){font-size:11px}body.portrait #radial.wide .ri .s{white-space:normal;line-height:1.05}
+body.wheel-wide #info,body.wheel-wide.portrait #info{left:50%!important;top:var(--wy);bottom:auto;width:max-content!important;max-width:min(900px,76vw)!important;border-color:var(--ok);z-index:2}body.wheel-wide.wheel-flat #info{transform:translate(-50%,-50%);max-width:270px!important}
+body.wheel-wide #toasts{z-index:2}
+#c-cp-k:empty{display:none}
 /* overlays */
 .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,rgba(59,140,255,.18),transparent 60%),radial-gradient(ellipse at 80% 90%,rgba(255,106,61,.16),transparent 55%),rgba(12,14,10,.92);padding:calc(12px + var(--sat)) 12px calc(12px + var(--sab));overflow:auto;touch-action:pan-y}
 .overlay.show{display:flex}
@@ -503,7 +521,7 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
     <div class="res">
       <div class="chip" title="Supply: from bases, supply pads and crates"><span class="ic">◆</span><b id="r-sup">0</b><small id="r-sup-i"></small></div>
       <div class="chip" id="c-pow" title="Power: from signal masts you hold"><span class="ic pw">⚡</span><b id="r-pow">0</b><small id="r-pow-i"></small></div>
-      <div class="chip" id="c-cp" title="Commander powers (T / LT)"><span class="ic cp">★</span><b id="r-cp">0</b><small id="r-cp-i"></small></div>
+      <div class="chip" id="c-cp" title="Commander powers (T / LT)"><kbd id="c-cp-k">T</kbd><span class="nm">Powers</span><span class="ic cp">★</span><b id="r-cp">0</b><small id="r-cp-i"></small></div>
       <div class="chip" title="Army size / cap"><span class="ic">Pop</span><b id="r-pop">0</b></div>
       <div class="chip" id="c-tier"><span class="ic">Tier</span><b id="r-tier">1</b><small id="r-tier-i"></small></div>
     </div>
@@ -523,7 +541,7 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
   <div id="tleft" class="touch">
     <button class="tb" data-a="home">Base<small>jump</small></button>
     <button class="tb" data-a="alert">Alert<small>jump</small></button>
-    <button class="tb" data-a="powers">★ Powers<small>commander</small></button>
+    <button class="tb" data-a="powers">★ Powers<small id="b-pow-n"></small></button>
     <button class="tb tb-sm say-on" data-a="messages">Message<small>quick</small></button>
   </div>
   <div id="tright" class="touch">
@@ -641,17 +659,17 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
         <dt>Tap unit</dt><dd>Select it</dd><dt>Double-tap</dt><dd>All of that type on screen</dd>
         <dt>Hold + drag</dt><dd>Box select</dd><dt>Tap map</dt><dd>Move, or attack an enemy</dd>
         <dt>Drag</dt><dd>Pan · pinch to zoom · twist to turn</dd><dt>Tap base</dt><dd>Build and train menu</dd>
-        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd><dt>Message</dt><dd>Quick messages (online)</dd></dl></div>
+        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Deselect</dd><dt>★ Powers</dt><dd>Commander powers and the superweapon</dd><dt>Message</dt><dd>Quick messages (online)</dd></dl></div>
     <div class="tabp card" data-tab="pad"><dl>
         <dt>Left stick</dt><dd>Move cursor and camera</dd><dt>Right stick</dt><dd>Up/down zoom · left/right turn (click: reset zoom)</dd><dt>Left stick click</dt><dd>Face north</dd>
         <dt>A</dt><dd>Select · hold to paint · on a base opens the radial</dd><dt>X</dt><dd>Move or attack at cursor</dd>
         <dt>Y</dt><dd>Unit ability</dd><dt>B</dt><dd>Back / deselect</dd><dt>RB / LB</dt><dd>All on screen / all units</dd>
-        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd><dt>Hold D-pad down</dt><dd>Quick messages (online)</dd>
+        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers and the superweapon</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd><dt>Hold D-pad down</dt><dd>Quick messages (online)</dd>
         <dt>View / Menu</dt><dd>Overview / pause</dd></dl></div>
     <div class="tabp card" data-tab="keys"><dl>
         <dt>Left click</dt><dd>Select · drag for box · Shift adds</dd><dt>Right click</dt><dd>Move or attack</dd>
         <dt>WASD</dt><dd>Pan · wheel zooms</dd><dt>Q / E</dt><dd>Screen / all units</dd><dt>Tab</dt><dd>Cycle type</dd>
-        <dt>F</dt><dd>Ability · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
+        <dt>T</dt><dd>Commander powers and the superweapon</dd><dt>F</dt><dd>Ability of the selected units · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
         <dt>Enter</dt><dd>Quick messages (online)</dd><dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
     <div class="tabp card rules" data-tab="rules">
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>

@@ -163,8 +163,9 @@ export type Action =
   | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' } | { a: 'rotate'; d: number } | { a: 'north' }
   | { a: 'powers' } | { a: 'messages' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' } | { a: 'turnAim'; d: number };
 
-export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
-export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null; says?: boolean }
+export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number;
+  does?: string; red?: boolean } // powers wheel: what it does in a few words; the superweapon stands out in red
+export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null; says?: boolean; wide?: boolean } // wide: bigger options with a line on what each one does
 
 // Messages in the top middle. alert: something of yours is in danger (red, stays longest, never pushed out by the rest).
 // info: news. note: an answer to what you just pressed (quiet, one at a time: the next replaces it).
@@ -694,6 +695,7 @@ export class Game {
       case 'ability': {
         const ids = [...this.sel].filter(i => { const u = this.world.get(i); return u && u.abilCd <= 0; });
         if (ids.length) this.issue({ t: 'ability', ids }); else if (this.sel.size) { this.toast('Ability recharging', 'note'); sfx('ui_error'); }
+        else { this.toast(this.mode === 'touch' ? 'Ability: select units first. Powers have their own ★ button' : this.mode === 'gamepad' ? 'Y is for the units you select. Powers are on LT' : 'F is for the units you select. Powers are on T', 'note'); sfx('ui_error'); }
         break;
       }
       case 'stop': if (this.sel.size) this.issue({ t: 'stop', ids: [...this.sel] }); break;
@@ -918,6 +920,12 @@ export class Game {
     if (pl.cp < d.cost) return `Need ${Math.ceil(d.cost - pl.cp)} more ★ (destroy enemies, take masts)`;
     return '';
   }
+  // the same in a few words, on the wheel: its price when it can be used
+  powerState(k: PowerKind) {
+    const d = this.power(k), pl = this.pl, wait = (pl.pready[k] || 0) - this.world.tick;
+    if (pl.tier < d.tier && !this.missionPowers) return `Needs Tier ${d.tier}`;
+    return wait > 0 ? `Ready in ${Math.ceil(wait / TICK_HZ)}s` : pl.cp < d.cost ? `Need ${Math.ceil(d.cost - pl.cp)} more ★` : `${d.cost}★`;
+  }
   // ----- the superweapon -----
   mySuper() { return this.world.superOf(this.me); }
   superBlock(): string {
@@ -934,6 +942,12 @@ export class Game {
       progress: () => { const b = this.mySuper(); return b && b.built && b.chg > 0 ? 1 - b.chg / (b.taken ? SUPER.again : SUPER.first) : 0; },
       run: () => { this.radial = null; this.selBld = 0; this.aimDir = this.screenRightDir(); this.aimSuper([]); } };
     liveSub(it, () => { const b = this.mySuper(); return !b ? 'not built' : !b.built ? 'building' : this.world.starved(b) ? 'no power' : b.chg > 0 ? this.superBlock().replace('Charging: ', '') : 'fire'; });
+    return it;
+  }
+  // on the powers wheel it is there from the start, and says what is missing
+  superPower(): RItem {
+    const it = this.superItem(); it.does = 'Superweapon'; it.red = true;
+    liveSub(it, () => { const b = this.mySuper(); return !b ? `Build ${SUPERS[this.pl.side].bld}` : !b.built ? 'Being built' : b.sellT > 0 ? 'Being sold' : this.world.starved(b) ? 'No power' : b.chg > 0 ? this.superBlock().replace('Charging:', 'Ready in') : 'Ready to fire'; });
     return it;
   }
   aimSuper(pts: { x: number; y: number }[]) {
@@ -986,20 +1000,20 @@ export class Game {
     }
   }
   powersRadial(): Radial {
-    const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [] };
+    const r: Radial = { title: POWERS_TITLE, wx: this.cam.x, wy: this.cam.y, hi: 0, parent: null, items: [], wide: true };
     for (const k of this.pl.loadout) {
       const d = this.power(k);
-      r.items.push({ label: d.name, sub: `${d.cost}★`, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
-        badge: () => this.pl.tier < d.tier && !this.missionPowers ? `🔒 T${d.tier}` : '',
+      const it: RItem = { label: d.name, does: d.does, info: d.info, enabled: () => this.powerReady(k), reason: () => this.powerReason(k),
         progress: () => { const w = (this.pl.pready[k] || 0) - this.world.tick; return w > 0 ? 1 - w / (d.cd * TICK_HZ) : -1; },
         run: () => {
           this.radial = null;
           if (!d.r) { this.castPower(k, Math.max(0, Math.min(this.world.map.w, this.cam.x)), Math.max(0, Math.min(this.world.map.h, this.cam.y))); return; } // nothing to aim
           this.aimDir = this.screenRightDir();
           this.targetMode = { label: d.name, power: k, run: (x, y) => this.castPower(k, x, y) };
-        } });
+        } };
+      liveSub(it, () => this.powerState(k)); r.items.push(it);
     }
-    if (this.mySuper()) r.items.push(this.superItem());
+    if (this.world.supers || this.mySuper()) r.items.push(this.superPower());
     return r;
   }
   // the DIR8 direction closest to "left to right on screen", so the airstrike line starts level with the camera
