@@ -19,7 +19,7 @@ const r = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iif
   define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __MESH__: JSON.stringify(mesh), __VOICE__: JSON.stringify(voice), __SFX__: JSON.stringify(sfxFiles), __TERRAIN__: JSON.stringify(terrain) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 // legal/: the privacy page and the player agreement. Shown inside the game and as pages of their own (privacy.html, eula.html)
-const law = JSON.parse(readFileSync('legal/legal.json', 'utf8')), seal = existsSync('ui/seal.svg') ? '<img class="seal" src="ui/seal.svg" alt="Seal of ' + law.operator + '" width="240" height="240">' : '';
+const law = JSON.parse(readFileSync('legal/legal.json', 'utf8')), seal = existsSync('ui/seal-light.png') ? '<img class="seal" src="ui/seal-light.png" alt="Seal of ' + law.operator + '" width="240" height="240">' : '';
 const legal = Object.fromEntries(['privacy', 'eula'].map(k => [k, (law.draft ? '<p class="draft"><b>Draft.</b> A lawyer has not checked this text yet.</p>' : '') + readFileSync(`legal/${k}.html`, 'utf8')
   .replaceAll('{{OPERATOR}}', law.operator).replaceAll('{{DATE}}', law.date).replaceAll('{{CONTACT}}', law.contact || '[contact address to be added]').replaceAll('{{LAW}}', law.law || '[to be decided]') + seal]));
 if (!law.contact || !law.law || law.draft) console.warn('legal/legal.json: ' + [!law.contact && 'no contact address', !law.law && 'no governing law', law.draft && 'still marked as a draft'].filter(Boolean).join(', '));
