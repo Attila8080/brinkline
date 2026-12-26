@@ -161,7 +161,7 @@ export class Input {
       if (g.radial && /^[1-9]$/.test(k)) { this.act({ a: 'radialPick', index: +k - 1 }); e.preventDefault(); return; }
       const map: Record<string, Action> = {
         q: { a: 'selectScreen' }, e: { a: 'selectAll' }, tab: { a: 'cycleType' }, f: { a: 'ability' }, x: { a: 'stop' },
-        h: { a: 'home' }, ' ': { a: 'alert' }, b: { a: 'cycleBase' }, g: { a: 'cycleArmy' }, m: { a: 'overview' }, t: { a: 'powers' },
+        h: { a: 'home' }, ' ': { a: 'alert' }, b: { a: 'cycleBase' }, g: { a: 'cycleArmy' }, m: { a: 'overview' }, t: { a: 'powers' }, enter: { a: 'messages' },
         n: { a: 'north' }, '=': { a: 'zoom', f: 1.2 }, '+': { a: 'zoom', f: 1.2 }, '-': { a: 'zoom', f: 1 / 1.2 }, '0': { a: 'zoomReset' },
       };
       if (k === 'escape') { if (g.radial || g.sel.size || g.selBld || g.targetMode || g.steering()) this.act({ a: 'cancel' }); else this.act({ a: 'pause' }); e.preventDefault(); return; }
@@ -174,7 +174,7 @@ export class Input {
   }
 
   // ---------------- per-frame: held keys + gamepad polling ----------------
-  prevBtn: boolean[] = []; aDownAt = 0; lastA = 0; lastStick = { x: 0, y: 0 }; menuRepeat = 0; rtWas = false; ltWas = false;
+  prevBtn: boolean[] = []; aDownAt = 0; lastA = 0; lastStick = { x: 0, y: 0 }; menuRepeat = 0; downAt = 0; rtWas = false; ltWas = false;
 
   update(dt: number) {
     const g = this.get();
@@ -208,7 +208,7 @@ export class Input {
 
     // menus (start / pause / game over)
     if (this.menuOpen()) {
-      this.menuRepeat -= dt;
+      this.menuRepeat -= dt; this.downAt = 0;
       const v = pressed(12) ? -1 : pressed(13) ? 1 : 0, hz = pressed(14) ? -1 : pressed(15) ? 1 : 0;
       const big = Math.max(Math.abs(ls.x), Math.abs(ls.y));
       let sx = 0, sy = 0;
@@ -225,6 +225,7 @@ export class Input {
     if (!g) { this.prevBtn = btn; return; }
 
     if (g.radial) {
+      this.downAt = 0;
       if (ls.m > 0.5) this.act({ a: 'radialDir', dx: ls.x, dy: ls.y });
       if (pressed(0)) this.act({ a: 'radialConfirm' });
       if (pressed(1)) this.act({ a: 'radialBack' });
@@ -260,7 +261,10 @@ export class Input {
       if (lt && !this.ltWas) this.act({ a: 'powers' });
       this.rtWas = rt; this.ltWas = lt;
       if (pressed(12)) this.act({ a: 'home' });
-      if (pressed(13)) this.act({ a: 'alert' });
+      // D-pad down: jump to the last alert. With other people online, holding it opens the quick messages (so the jump waits for the release)
+      if (pressed(13)) { if (g.canSay()) this.downAt = performance.now(); else this.act({ a: 'alert' }); }
+      else if (this.downAt && !btn[13]) { this.downAt = 0; this.act({ a: 'alert' }); }
+      else if (this.downAt && performance.now() - this.downAt > 300) { this.downAt = 0; this.act({ a: 'messages' }); }
       if (pressed(14)) this.act({ a: 'cycleBase' });
       if (pressed(15)) this.act({ a: 'cycleArmy' });
       if (pressed(11)) this.act({ a: 'zoomReset' });

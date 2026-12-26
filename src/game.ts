@@ -1,12 +1,13 @@
 // Client side of the game: the lockstep command session, camera, selection, radial menus,
 // and the one Action layer that touch, mouse+keyboard and controller all feed into.
 
+import { SAYS, SayKey, SayMsg, Heard, SayLimit, SAY_SHOW_MS, TEAM_SAYS, ALL_SAYS, FFA_SAYS, DUEL_SAYS, validSay } from './say';
 import { resetWeatherFx } from './weather';
 import { World, Command, Ent, SimEvent } from './sim';
 import { mapFor, Biome } from './map';
 import { Session } from './lockstep';
 import { Assets } from './assets';
-import { SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
+import { PCOL, SUPER, SUPERS, SUPER_FX, bldName, UNITS, BLDS, TIERS, RULES, SLOT_BUILDS, TICK_HZ, TEAM_NAMES, SALVAGE, sec, PowerKind, powerOf, RANKS, FACTORY_NAMES, FIELD, CAPTURE, LASER, GENERATOR, BLD_LEVELS, BLD_UP, CARRIER, WIN_MODES, WinKey, winOf, TeamsKey, TEAM_PRESETS, setPlayerColors, COLOR_NAMES, SNIPER, WeatherSetting, weatherOf, Side, SIDES, trainsOf, TRAP, DIG, BOMB, ANDROID, DERRICK, ALIEN_KEYS, raceKind, setPlayerSides, isAlien, forRaces, UnitDef, baseOf } from './data';
 import { AI, AiLevel, AI_PROFILES } from './ai';
 import { sfx } from './assets';
 import { preloadSfx, thump, powerSfx, superSfx } from './sfx';
@@ -160,10 +161,10 @@ export type Action =
   | { a: 'home' } | { a: 'alert' } | { a: 'cycleBase' } | { a: 'cycleArmy' }
   | { a: 'radialPick'; index: number } | { a: 'radialDir'; dx: number; dy: number } | { a: 'radialConfirm' } | { a: 'radialBack' }
   | { a: 'pan'; dx: number; dy: number } | { a: 'zoom'; f: number; sx?: number; sy?: number } | { a: 'zoomReset' } | { a: 'rotate'; d: number } | { a: 'north' }
-  | { a: 'powers' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' } | { a: 'turnAim'; d: number };
+  | { a: 'powers' } | { a: 'messages' } | { a: 'pause' } | { a: 'overview' } | { a: 'sell' } | { a: 'turnAim'; d: number };
 
 export interface RItem { label: string; sub?: string; info?: string; enabled: () => boolean; reason?: () => string; run: () => void; badge?: () => string; progress?: () => number }
-export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null }
+export interface Radial { title: string; items: RItem[]; wx: number; wy: number; hi: number; parent: Radial | null; says?: boolean }
 
 export type InputMode = 'touch' | 'mouse' | 'gamepad';
 
@@ -185,6 +186,11 @@ export class Game {
   fx: Fx[] = [];
   toasts: { text: string; t: number }[] = [];
   lastAlert: { x: number; y: number } | null = null;
+  // quick messages (online, say.ts): how they are sent (null = not online), the ones on screen, who I muted for this match
+  sendSay: ((m: SayMsg) => void) | null = null;
+  heard: Heard[] = []; private heardN = 0;
+  muted = new Set<number>();
+  private sayLimit = new SayLimit();
   lastAttackToast = -1e9;
   baseCycle = 0; armyCycle = 0;
   prevPos = new Map<number, { x: number; y: number }>();
@@ -443,6 +449,58 @@ export class Game {
     this.toasts.push({ text, t: performance.now() }); if (this.toasts.length > 3) this.toasts.shift();
   }
 
+  // ----- quick messages (online only) -----
+  // the other people still in the match (AI seats don't read)
+  sayPeople() { const s = this.session; return s.online ? s.online.humans.filter(p => p !== this.me && !s.dropAt.has(p)) : []; }
+  canSay() { return !!this.sendSay && !this.netLost && this.sayPeople().length > 0; }
+  // the wheel: with a teammate online it opens on the team lines, and one option leads on to the lines for everyone
+  saysRadial(): Radial {
+    const people = this.sayPeople(), mates = people.filter(p => this.world.isAlly(this.me, p));
+    const at = { x: Math.max(0, Math.min(this.world.map.w, this.cam.x)), y: Math.max(0, Math.min(this.world.map.h, this.cam.y)) }; // the place marked: where I was looking when the wheel opened
+    const wheel = (title: string, keys: SayKey[], all: boolean, parent: Radial | null): Radial => ({ title, wx: this.cam.x, wy: this.cam.y, hi: 0, parent, says: true,
+      items: keys.map(k => ({ label: SAYS[k].label, sub: SAYS[k].place ? 'marks map' : '', info: SAYS[k].place ? 'also marks where you are looking' : all ? 'everyone sees it' : 'only your team sees it',
+        enabled: () => true, run: () => { this.radial = null; this.say(k, all, at); } })) });
+    const sides = new Set(this.world.players.filter(p => p.alive).map(p => this.world.teams[p.id])).size;
+    const everyone = (parent: Radial | null) => { const r = wheel('To everyone', [...ALL_SAYS, ...(sides > 2 ? FFA_SAYS : DUEL_SAYS)], true, parent); r.items.push(this.muteItem(r)); return r; };
+    if (!mates.length) return everyone(null);
+    const r = wheel('To your team', TEAM_SAYS, false, null);
+    r.items.push(mates.length === people.length ? this.muteItem(r) : { label: 'To everyone', sub: 'more', info: 'Messages the other side can read too', enabled: () => true, run: () => { this.radial = everyone(r); } });
+    return r;
+  }
+  private muteItem(parent: Radial): RItem {
+    return { label: 'Mute', sub: this.muted.size ? `${this.muted.size} muted` : 'a player', info: 'Stop seeing messages from a player, until this match ends', enabled: () => true, run: () => {
+      const r: Radial = { title: 'Mute a player', wx: parent.wx, wy: parent.wy, hi: 0, parent, says: true, items: [] };
+      for (const p of this.sayPeople()) {
+        const it: RItem = { label: this.nameOf(p), info: 'Press to mute or hear this player. They are not told.', enabled: () => true,
+          run: () => { if (this.muted.has(p)) this.muted.delete(p); else { this.muted.add(p); this.heard = this.heard.filter(h => h.pid !== p); } it.sub = this.muted.has(p) ? 'muted' : 'heard'; } };
+        it.sub = this.muted.has(p) ? 'muted' : 'heard'; r.items.push(it);
+      }
+      r.items.push({ label: 'Back', enabled: () => true, run: () => { this.radial = parent; } });
+      this.radial = r;
+    } };
+  }
+  say(key: SayKey, all: boolean, at: { x: number; y: number }) {
+    if (!this.canSay()) return;
+    if (!this.sayLimit.take(performance.now())) { this.toast('Wait a moment before the next message'); sfx('ui_error'); return; }
+    const m: SayMsg = { k: 'say', m: key, all };
+    if (!all && SAYS[key].place) { m.x = Math.round(at.x); m.y = Math.round(at.y); }
+    this.sendSay!(m); this.showSay(this.me, m);
+  }
+  hearSay(pid: number, d: unknown) {
+    if (!validSay(d) || pid === this.me || this.muted.has(pid) || this.over) return;
+    const place = !d.all && !!SAYS[d.m].place && d.x !== undefined && this.world.isAlly(this.me, pid);
+    const m: SayMsg = { k: 'say', m: d.m, all: d.all };
+    if (place) { m.x = Math.max(0, Math.min(this.world.map.w, d.x!)); m.y = Math.max(0, Math.min(this.world.map.h, d.y!)); this.lastAlert = { x: m.x, y: m.y }; } // the Alert button / D-pad down goes there
+    this.showSay(pid, m); sfx(place ? 'ui_command' : 'ui_radial');
+  }
+  private showSay(pid: number, m: SayMsg) {
+    this.heard.push({ pid, key: m.m, all: m.all, x: m.x, y: m.y, t: performance.now(), n: ++this.heardN });
+    if (this.heard.length > 4) this.heard.shift();
+    if (m.x !== undefined) this.fx.push({ t: 'ring', x: m.x, y: m.y!, x2: 70, y2: 0, life: 40, max: 40, color: PCOL[pid] });
+  }
+  // messages still on screen
+  heardNow() { const now = performance.now(); this.heard = this.heard.filter(h => now - h.t < SAY_SHOW_MS); return this.heard; }
+
   // ----- camera helpers -----
   // high ground lifts what stands on it (iso view): w2s adds the lift, s2w finds the ground point that is on screen there
   hLift(x: number, y: number) { return VIEW.iso && this.world.grid.hgt ? this.world.grid.liftAt(x, y) * HL / 16 : 0; }
@@ -686,6 +744,12 @@ export class Game {
         if (this.radial && this.radial.title === POWERS_TITLE) { this.closeRadial(); break; }
         if (!this.pl.alive) break;
         this.sel.clear(); this.selBld = 0; this.radial = this.powersRadial(); sfx('ui_radial');
+        break;
+      case 'messages':
+        if (this.targetMode) this.targetMode = null;
+        if (this.radial?.says) { this.closeRadial(); break; }
+        if (!this.canSay()) { this.toast('Quick messages are for online matches with other people'); break; }
+        this.selBld = 0; this.radial = this.saysRadial(); sfx('ui_radial');
         break;
       case 'pause': this.paused = !this.paused; break;
     }

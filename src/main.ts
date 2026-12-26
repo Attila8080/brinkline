@@ -7,6 +7,7 @@ import { Game, RItem, soloSetup, VIEW, setIso, lockIso, setTurn, TurnMode } from
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
 import { Input } from './input';
+import { SAYS } from './say';
 import { render, renderMinimap } from './render';
 import { TICK_HZ, RULES, TIERS, sec, TEAM_COLORS, SPEEDS, SpeedKey, SPEED_NAMES, POWERS, POWER_KEYS, powersFor, powerOf, PCOL, WIN_MODES, WIN_KEYS, WinKey, TeamsKey, TEAM_PRESETS, COLOR_NAMES, WEATHER, WEATHER_SETTINGS, WEATHER_KEYS, WeatherSetting, Side, SIDES, SIDE_KEYS, SUPERS, BLDS } from './data';
 import { FOG, setDustMotion } from './vision';
@@ -430,6 +431,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-a]').forEach(b => {
 });
 $('#target-cancel').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'cancel' }); });
 $('#target-turn').addEventListener('pointerdown', e => { e.preventDefault(); game?.act({ a: 'turnAim', d: 1 }); });
+$('#btn-say').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.act({ a: 'messages' }); });
 $('#c-cp').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.act({ a: 'powers' }); });
 
 // minimap: tap or drag to move the camera
@@ -518,6 +520,8 @@ function hud() {
   const te = $('#toasts');
   if (te.dataset.t !== tt) { te.dataset.t = tt; te.innerHTML = ''; for (const x of g.toasts) { const d = document.createElement('div'); d.textContent = x.text; te.appendChild(d); } }
 
+  sayFeed(g);
+
   // target mode banner
   $('#target').classList.toggle('show', !!g.targetMode);
   const turn = g.aimTurns();
@@ -553,6 +557,19 @@ function hud() {
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
   else if (g.eliminated && !g.over && !reportShown && !g.mission) { reportShown = 'elim'; gameOver(g); }
+}
+
+// quick messages from the people in the match: newest at the bottom. Tap one that marks a place to look there.
+let sayKey = '';
+function sayFeed(g: Game) {
+  const can = g.canSay(); if (can !== document.body.classList.contains('can-say')) document.body.classList.toggle('can-say', can);
+  const list = g.heardNow(), key = list.map(h => h.n).join(); if (key === sayKey) return; sayKey = key;
+  $('#says').replaceChildren(...list.map(h => {
+    const b = document.createElement('button'), who = el('b', '', h.pid === g.me ? 'You' : g.nameOf(h.pid)); b.style.setProperty('--c', PCOL[h.pid]);
+    b.append(who); if (!h.all) b.append(el('small', '', 'team')); b.append(el('span', '', SAYS[h.key].text));
+    if (h.x !== undefined) { b.className = 'go'; b.title = 'Look there'; b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); game?.lookAt(h.x!, h.y!); }); }
+    return b;
+  }));
 }
 
 // every superweapon on the map with its countdown, and what is on its way down. Tap one to look at it, or to fire your own.
@@ -845,7 +862,8 @@ function drawRadial(g: Game) {
   // phone: the info line and messages move into the free space beside the ring instead of under it
   const fl = Math.max(0, cx - mx), fr = Math.max(0, W - cx - mx), fw = Math.max(fl, fr) - 12;
   const bs = document.body.style;
-  if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) + 'px'); bs.setProperty('--fw', fw + 'px'); }
+  const z = ({ large: 1.2, xl: 1.4 } as Record<string, number>)[document.body.dataset.ui || ''] || 1; // the info line and messages are zoomed by the interface size (index.html): undo it, or they land off screen
+  if (fw >= 160) { bs.setProperty('--fx', (fr >= fl ? W - fr / 2 - 6 : fl / 2 + 6) / z + 'px'); bs.setProperty('--fw', fw / z + 'px'); }
   else { bs.removeProperty('--fx'); bs.removeProperty('--fw'); }
   const btns = el.querySelectorAll<HTMLButtonElement>('.ri');
   r.items.forEach((it: RItem, i) => {

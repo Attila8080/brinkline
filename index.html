@@ -54,6 +54,13 @@ body.has-score #toasts,body.has-score #target{top:var(--sbb,110px)}
 @media(max-width:620px){#r-pow-i,#r-sup-i{display:none}}
 #btn-pause{width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:700;cursor:pointer}
 #toasts{position:absolute;top:calc(var(--tb,44px) + 6px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(560px,90vw)}
+#says{position:absolute;right:calc(8px + var(--sar));top:calc(var(--tb,44px) + 6px);display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+#says button{display:flex;gap:6px;align-items:baseline;max-width:min(300px,46vw);background:rgba(10,12,8,.88);border:1px solid var(--line);border-right:4px solid var(--c);border-radius:6px;padding:4px 10px;font-size:14px;text-align:left}
+#says b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#says span{flex:none}#says small{color:var(--dim);font-size:12px}#says .go{pointer-events:auto;cursor:pointer;border-color:var(--c)}
+body[data-mode=touch].rad-open #says{opacity:0;pointer-events:none}
+body.portrait #says{top:calc(var(--sbb,var(--tb,44px)) + 78px)}body.portrait #says button{max-width:70vw}
+.say-on{display:none}body.can-say .say-on{display:block}body.can-say span.say-on{display:inline}
+#btn-say{display:none;width:44px;height:36px;border-radius:6px;background:var(--panel);border:1px solid var(--line);cursor:pointer;align-items:center;justify-content:center}#btn-say svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}body.can-say[data-mode=mouse] #btn-say{display:flex}
 #voice-sub{position:absolute;left:50%;bottom:calc(150px + var(--sab,0px));transform:translateX(-50%);max-width:80vw;background:rgba(10,12,8,.7);padding:3px 12px;border-radius:4px;font-size:14px;font-style:italic;pointer-events:none;opacity:0;transition:opacity .25s}#voice-sub.on{opacity:1}
 #toasts div:nth-last-child(n+3){display:none}
 #toasts div{background:rgba(10,12,8,.85);border-left:3px solid var(--amber);padding:4px 12px;border-radius:4px;text-align:center;font-size:14px}
@@ -85,6 +92,7 @@ body.tv .ri{width:116px;height:74px;border-radius:14px}body.tv .ri .l{font-size:
 body.tv .rc{width:150px;padding:14px}body.tv .rc b{font-size:17px}body.tv .rc small{font-size:13px}
 /* Settings > Interface size (phones start at Large): bigger top bar, messages and info text */
 body[data-ui=large] #top{zoom:1.15}body[data-ui=xl] #top{zoom:1.35}
+body[data-ui=large] #says{zoom:1.15}body[data-ui=xl] #says{zoom:1.3}body.tv #says{zoom:1.4}
 body[data-ui=large] #toasts,body[data-ui=large] #info,body[data-ui=large] #target,body[data-ui=large] #voice-sub,body[data-ui=large] #scorebar,body[data-ui=large] #netbar{zoom:1.2}
 body[data-ui=xl] #toasts,body[data-ui=xl] #info,body[data-ui=xl] #target,body[data-ui=xl] #voice-sub,body[data-ui=xl] #scorebar,body[data-ui=xl] #netbar{zoom:1.4}
 #tright{position:absolute;right:calc(8px + var(--sar));bottom:calc(8px + var(--sab));grid-template-columns:repeat(3,58px);gap:6px}
@@ -400,12 +408,13 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="chip" title="Army size / cap"><span class="ic">Pop</span><b id="r-pop">0</b></div>
       <div class="chip" id="c-tier"><span class="ic">Tier</span><b id="r-tier">1</b><small id="r-tier-i"></small></div>
     </div>
-    <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-pause" aria-label="Pause">II</button></div>
+    <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-say" aria-label="Quick messages" title="Quick messages (Enter)"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H11l-5 4v-4H4z"/></svg></button><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="supers"></div>
   <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
+  <div id="says"></div>
   <div id="voice-sub"></div>
   <div id="target"><span></span><button id="target-turn">Turn</button><button id="target-cancel">Cancel</button></div>
   <div id="netbar"></div>
@@ -415,6 +424,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="tb" data-a="home">Base<small>jump</small></button>
     <button class="tb" data-a="alert">Alert<small>jump</small></button>
     <button class="tb" data-a="powers">★ Powers<small>commander</small></button>
+    <button class="tb tb-sm say-on" data-a="messages">Message<small>quick</small></button>
   </div>
   <div id="tright" class="touch">
     <button class="tb" data-a="selectScreen">Screen<small>select</small></button>
@@ -424,10 +434,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     <button class="tb needsel" data-a="stop">Stop</button>
     <button class="tb tb-sm" data-a="cancel">Deselect</button>
   </div>
-  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers</div>
+  <div class="pad"><b>A</b> select (hold: paint) · <b>X</b> move/attack · <b>Y</b> ability · <b>B</b> back<br><b>RB</b> screen · <b>LB</b> all · <b>RT</b> type · <b>D-pad</b> base/alert/cycle · <b>View</b> overview · <b>LT</b> powers<span class="say-on"> · hold <b>D-pad down</b> message</span></div>
   <div id="radial-back"></div>
   <div id="radial"></div>
-  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers · <b>Esc</b> back</div>
+  <div class="keys"><b>Left</b> select/drag box · <b>Right</b> move/attack · <b>WASD</b> pan · <b>Wheel</b> zoom<br><b>Q</b> screen · <b>E</b> all · <b>Tab</b> type · <b>F</b> ability · <b>H</b> base · <b>Space</b> alert · <b>T</b> powers<span class="say-on"> · <b>Enter</b> message</span> · <b>Esc</b> back</div>
 </div>
 
 <div class="overlay bgart" id="press"><div class="panel press">
@@ -516,23 +526,23 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
         <dt>Tap unit</dt><dd>Select it</dd><dt>Double-tap</dt><dd>All of that type on screen</dd>
         <dt>Hold + drag</dt><dd>Box select</dd><dt>Tap map</dt><dd>Move, or attack an enemy</dd>
         <dt>Drag</dt><dd>Pan · pinch to zoom · twist to turn</dd><dt>Tap base</dt><dd>Build and train menu</dd>
-        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd></dl></div>
+        <dt>Tap + slot</dt><dd>Build in that slot</dd><dt>Buttons</dt><dd>Screen, All, Type, Ability, Stop, Clear</dd><dt>Message</dt><dd>Quick messages (online)</dd></dl></div>
     <div class="tabp card" data-tab="pad"><dl>
         <dt>Left stick</dt><dd>Move cursor and camera</dd><dt>Right stick</dt><dd>Up/down zoom · left/right turn (click: reset zoom)</dd><dt>Left stick click</dt><dd>Face north</dd>
         <dt>A</dt><dd>Select · hold to paint · on a base opens the radial</dd><dt>X</dt><dd>Move or attack at cursor</dd>
         <dt>Y</dt><dd>Unit ability</dd><dt>B</dt><dd>Back / deselect</dd><dt>RB / LB</dt><dd>All on screen / all units</dd>
-        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd>
+        <dt>RT</dt><dd>Cycle unit type</dd><dt>LT</dt><dd>Commander powers</dd><dt>D-pad</dt><dd>Up base · down alert · left bases · right army</dd><dt>Hold D-pad down</dt><dd>Quick messages (online)</dd>
         <dt>View / Menu</dt><dd>Overview / pause</dd></dl></div>
     <div class="tabp card" data-tab="keys"><dl>
         <dt>Left click</dt><dd>Select · drag for box · Shift adds</dd><dt>Right click</dt><dd>Move or attack</dd>
         <dt>WASD</dt><dd>Pan · wheel zooms</dd><dt>Q / E</dt><dd>Screen / all units</dd><dt>Tab</dt><dd>Cycle type</dd>
         <dt>F</dt><dd>Ability · X stop</dd><dt>H / B</dt><dd>Main base / cycle bases</dd><dt>Space</dt><dd>Jump to alert</dd>
-        <dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
+        <dt>Enter</dt><dd>Quick messages (online)</dd><dt>1-9</dt><dd>Pick radial option</dd><dt>Esc</dt><dd>Back / pause</dd><dt>V</dt><dd>Top-down / isometric camera</dd><dt>Z / C</dt><dd>Turn camera · N faces north</dd></dl></div>
     <div class="tabp card rules" data-tab="rules">
       <div class="tri"><span>Infantry</span>beat<span>Air</span>beat<span>Vehicles</span>beat<span>Infantry</span></div>
       <p>A counter deals 1.5× damage and takes 0.67× back. Rocket squads are the infantry answer to vehicles; artillery hits buildings hard but cannot shoot air.</p>
       <p><b>Supply</b> comes from your bases, supply pads and crates. <b>Power</b> comes only from signal masts: park any ground unit by a mast to capture it. The centre mast counts double.</p>
-      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
+      <p><b>Win</b> (pick before the match): <b>Total destruction</b> = last side standing; <b>Top score</b> 15 or 30 min = highest score when the clock runs out (enemy value destroyed + your army and buildings + masts held); <b>Capture the flag</b> 15 or 30 min = every base you hold earns possession points, the bar shows who is closest. In every mode, losing your own command base knocks you out at once. <b>Teams:</b> pick a colour; the same colour = allies (2v2, 1v2, 1v3 or free for all). <b>Upgrades:</b> supply pads, turrets and the command base gun go to Level 2; tap a mast you hold to fit a laser (Level 1 weak, Level 2 max), lost if the mast is taken. <b>Weather</b> (Random by default): spells of a few minutes, with a 30 s forecast by the clock. Rain slows vehicles 10% and infantry 5% and cuts sight 10%; storms slow vehicles 25%, infantry 15%, air 10% and cut sight 20% and long range 15%; bright sun adds 10% sight. The Visual settings only change what you see, never the effect. <b>Online:</b> the match never pauses; if someone leaves, an AI takes over their side. Surrender knocks only you out. <b>Quick messages:</b> ready-made lines for your team or for everyone. "Attack here", "Need help" and "Defend here" also mark the place you are looking at on your team's map; Alert jumps there. Mute on the same wheel hides a player's messages until the match ends. The side with fewer masts gets +20% supply; armies over 40 pop earn 10% less.</p>
       <p><b>Sides</b> (pick yours before the match; the AI's is random unless you choose): the <b>United States</b> is balanced, with snipers, gunships and strong veterans. <b>China</b> fights with numbers: bigger squads, cheaper light tanks and drones, up to 70 population instead of 60, but each soldier is weaker and veterans gain less. The Ox truck carries 5 squads. Sappers dig trenches (select them, then press them again) and capture buildings. Porcupines shoot only aircraft. The Tortoise super unit carries 3 squads that shoot out of it. <b>The Ashen</b> hide and use explosives: everything they field is cheap, and their buildings cost and withstand a fifth less. Riggers set traps, Moles carry squads underground, Saboteurs look like your own soldiers, Rattlers are driving bombs and the Hauler blows up shortly after it is destroyed. Scouts, Runners, turrets, base guns and Recon flares find what is hidden; Engineers and Sappers clear traps. A captured factory trains your own side's units.</p>
       <p><b>Commander powers</b> cost ★ points, which you earn by destroying enemies and taking masts. The United States has 16 to choose from and every other side has 10 of its own. Before a match, choose the six you bring (Commander, then Powers). Tier 2 and 3 powers open when your base reaches that tier. Bombs, shells and quakes show a warning ring to everyone before they land, so move out.</p>
       <p>After each match you get a report: APM, five category scores, strengths and weaknesses, an <b>absolute grade</b> (fixed targets, the same for every player) and a <b>relative grade</b> (against this opponent). Pause → Surrender ends a match early so you can see it.</p>
