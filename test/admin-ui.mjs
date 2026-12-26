@@ -45,12 +45,13 @@ try {
   }
 
   const br = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-  const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { 'Cf-Access-Jwt-Assertion': await jwt('boss@example.com') } });
+  const ctx = await br.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, extraHTTPHeaders: { 'Cf-Access-Jwt-Assertion': await jwt('boss@example.com') } });
   ctx.setDefaultTimeout(8000); const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error' && !/40[0-9]|favicon/.test(m.text())) errs.push(m.text()); });
   const cdp = await ctx.newCDPSession(pg); await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   const shot = async n => { if (shots) await pg.screenshot({ path: `${shots}/${n}.png` }); };
   const yes = async (typed) => { if (typed) await pg.fill('#ask-in', typed); await pg.click('#ask-ok'); await pg.waitForFunction(() => !document.querySelector('#ask').open || document.querySelector('#ask-err').textContent, null, { timeout: 15000 }); const e = await pg.textContent('#ask-err'); if (e) console.log('       ' + e); await pg.waitForTimeout(300); };
+  const tab = async t => { const b = pg.locator('nav button:not(#more)').filter({ hasText: new RegExp('^' + t + '\\b') }); if (!await b.isVisible()) await pg.click('#more'); await b.click(); }; // on a phone some sit under More
   await pg.goto(A); await pg.waitForSelector('#setup:not([hidden])'); await shot('1-setup');
   await pg.fill('#setup-key', 'a long setup key'); await pg.click('#b-setup'); await pg.waitForSelector('#q'); ok(true, 'setup key and passkey open the console');
   ok(await pg.locator('.pl').count() === 4, 'four accounts listed'); ok(await pg.locator('.pl img').count() === 0, 'a name with HTML in it stays text');
@@ -65,7 +66,7 @@ try {
   ann.ws.send(JSON.stringify({ k: 'cl', do: 'new', name: 'Rude Lot', tag: 'RUDE' })); await pg.waitForTimeout(300); const cid = ann.got.filter(m => m.k === 'cl').at(-1).clan.id;
   bob.ws.send(JSON.stringify({ k: 'cl', do: 'ask', id: cid })); bob.ws.send(JSON.stringify({ k: 'cl', do: 'report', id: cid })); await pg.waitForTimeout(200); ann.ws.send(JSON.stringify({ k: 'cl', do: 'let', code: bob.me.code })); await pg.waitForTimeout(300);
   await pg.click('.pl'); await pg.waitForSelector('[aria-label="Open the clan"]'); if (shots) await pg.screenshot({ path: `${shots}/4c-scores.png`, fullPage: true }); await pg.unroute('**/api/do');
-  await pg.click('nav >> text=Clans (1)'); await pg.click('text=Reported names 1'); await pg.waitForTimeout(300); await shot('4d-clans'); await pg.click('.pl'); await pg.waitForSelector('text=2 members'); ok(true, 'a reported clan, made through the real relay, with its members'); await shot('4e-clan');
+  await pg.click('nav >> text=Clans (1)'); await pg.selectOption('.find select', 'reported'); await pg.waitForTimeout(300); await shot('4d-clans'); await pg.click('.pl'); await pg.waitForSelector('text=2 members'); ok(true, 'a reported clan, made through the real relay, with its members'); await shot('4e-clan');
   await pg.click('text=Reset the name'); await yes(); ok(/^Clan \d{4} \[C\d{3}\]$/.test(await pg.textContent('main h2')), 'its name is reset');
   await pg.click('text=Make leader'); await yes(); ok(/Bob/.test(await pg.textContent('.last5 .row')), 'its leader changed'); await pg.click('[aria-label="Remove Ann"]'); await yes(); ok(await pg.locator('.last5 .row').count() === 1, 'a member removed');
   await pg.click('nav >> text=Backups'); await pg.click('text=Back up now'); await pg.waitForSelector('main .row'); ok(true, 'backup made'); await shot('5-backups');
@@ -80,11 +81,14 @@ try {
   ok((await fetch(A + '/cdn-cgi/handler/scheduled?cron=0+3+*+*+*').then(r => r.status)) === 200 && (await new Promise(r => setTimeout(r, 800)), await pg.click('nav >> text=Log'), await pg.waitForSelector('text=Nightly'), true), 'the nightly job runs and is logged'); await shot('7-log');
   await pg.click('nav >> text=Passkeys'); await pg.waitForSelector('text=You have only one admin passkey'); await shot('8-passkeys');
   await pg.setViewportSize({ width: 390, height: 844 }); await pg.click('nav >> text=Accounts'); await pg.waitForSelector('.split');
-  if (await pg.isVisible('.back')) await pg.click('.back'); await pg.fill('#q', ''); await pg.waitForFunction(() => document.querySelectorAll('.pl').length === 4); await shot('9-phone-list');
-  for (const t of ['Clans', '4-way', 'Names', 'Backups', 'Log', 'Passkeys', 'Accounts']) { await pg.click(`nav >> text=${t}`); await pg.waitForTimeout(300); const w = await pg.evaluate(() => document.documentElement.scrollWidth); ok(w <= 390, `fits a phone: ${t} (${w})`); }
-  await pg.click('.pl >> nth=1'); await pg.waitForSelector('.one'); ok(!await pg.isVisible('#q') && await pg.isVisible('.back'), 'on a phone a player opens on their own page'); await shot('10-phone-player'); await pg.click('nav >> text=Clans'); await pg.click('main .bar button >> nth=0'); await pg.waitForSelector('.pl'); await pg.click('.pl'); await pg.waitForSelector('.last5'); ok(await pg.evaluate(() => document.documentElement.scrollWidth) <= 390, 'fits a phone: a clan'); if (shots) await pg.screenshot({ path: `${shots}/10a-phone-clan.png`, fullPage: true }); await pg.click('nav >> text=Accounts'); await pg.waitForSelector('.one'); await pg.click('.back'); await pg.click('.pl:has-text("Ann")'); await pg.waitForSelector('.last5'); if (shots) await pg.screenshot({ path: `${shots}/10b-phone-results.png`, fullPage: true });
+  if (await pg.isVisible('.back')) await pg.click('.back'); await pg.fill('#q', ''); await pg.waitForFunction(() => document.querySelectorAll('.pl').length === 4); await pg.evaluate(() => document.activeElement.blur()); await shot('9-phone-list'); await pg.click('#more'); await shot('9b-phone-more'); await pg.click('#more');
+  for (const t of ['Clans', '4-way', 'Names', 'Backups', 'Log', 'Passkeys', 'Accounts']) { await tab(t); await pg.waitForTimeout(300); const w = await pg.evaluate(() => document.documentElement.scrollWidth); ok(w <= 390, `fits a phone: ${t} (${w})`); }
+  await pg.click('.pl >> nth=1'); await pg.waitForSelector('.one'); ok(!await pg.isVisible('#q') && await pg.isVisible('.back'), 'on a phone a player opens on their own page'); await shot('10-phone-player'); await pg.click('nav >> text=Clans'); await pg.selectOption('.find select', ''); await pg.click('.pl'); await pg.waitForSelector('.last5'); ok(await pg.evaluate(() => document.documentElement.scrollWidth) <= 390, 'fits a phone: a clan'); if (shots) await pg.screenshot({ path: `${shots}/10a-phone-clan.png`, fullPage: true }); await pg.goBack(); await pg.waitForSelector('main .find'); ok(await pg.locator('h2:text-matches("clans?$")').count() === 1, 'the back swipe leaves the clan');
+  await pg.click('nav >> text=Accounts'); await pg.waitForSelector('.one'); await pg.click('.back'); await pg.click('.pl:has-text("Ann")'); await pg.waitForSelector('.last5');
+  ok(await pg.locator('details[open]').count() === 1, 'on a phone only the first part of an account is open'); await shot('10c-phone-folded'); await pg.goBack(); await pg.waitForSelector('#q:visible'); ok(await pg.locator('.pl').count() === 4, 'the back swipe returns to the list'); await pg.click('.pl:has-text("Ann")'); await pg.waitForSelector('.last5');
+  await pg.click('summary:has-text("Last five")'); await pg.click('summary:has-text("Account controls")'); if (shots) await pg.screenshot({ path: `${shots}/10b-phone-results.png`, fullPage: true });
   ok(await pg.evaluate(() => document.documentElement.scrollWidth) <= 390, 'fits a phone: player');
-  await pg.click('nav >> text=/^Lock$/'); await pg.waitForSelector('#b-in:not([hidden])'); await shot('11-phone-lock'); await pg.click('#b-in'); await pg.waitForSelector('#q'); ok(true, 'locks, and unlocks with the passkey');
+  await tab('Lock'); await pg.waitForSelector('#b-in:not([hidden])'); await shot('11-phone-lock'); await pg.click('#b-in'); await pg.waitForSelector('#q'); ok(true, 'locks, and unlocks with the passkey');
   ok(!errs.length, 'no errors on the page' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   if (fails) console.log(admin.out().slice(-3000));
   await br.close();

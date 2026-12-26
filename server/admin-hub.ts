@@ -1,9 +1,10 @@
 // What the admin console may do to the accounts. Runs inside the friends hub, next to its database, and is
 // reached only from the admin console's own worker (server/admin), which checks who is asking before it calls.
 // Everything here works on a player's internal id: names and friend codes can change.
-import { Hub, KEY_LEN, RECOVER_LEN, randomLetters, hashKey } from './friends';
+import { Hub, RECOVER_LEN, randomLetters, hashKey } from './friends';
 import { SLOTS, ADMIN_SLOT, pidOf, slotOf, slotName } from './fourway';
 import { PACKS } from './account';
+import { passId } from './ways';
 import { R, REC_SIDES, REC_MODES, REC_SIZES, REC_MAPS, WL, EPOCH, sumWL, unpack, tagNorm } from '../src/record';
 import { seasonName, SHOWN_AFTER, Role } from '../src/season';
 
@@ -11,6 +12,8 @@ export const DAY = 864e5, KEEP_DAYS = 30, RECOVER_MS = 30 * 60 * 1000;
 export type Dump = { v: 1; at: number; tables: Record<string, Record<string, string | number | null>[]> };
 export class AdminError extends Error {}
 const PASSING = ['tickets', 'linkcodes', 'recover']; // one-use codes: never copied, and emptied by a restore
+const KEEPS = ['erased', 'dead']; // what must stay gone: a restore only ever adds to these
+const SIGNINS = ['devices', 'passkeys'];
 const BLANK = ['clanpts']; // points a player earned for a clan: the row stays for the clan's total, without saying whose it was
 const nobody = () => 'gone-' + randomLetters(12);
 const no = (msg: string): never => { throw new AdminError(msg); };
@@ -52,7 +55,7 @@ export class AdminHub {
       this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', pid);
       const who = nobody();
       for (const t of this.tables()) {
-        if (t === 'fw' || t === 'erased' || !this.columns(t).includes('pid')) continue;
+        if (t === 'fw' || KEEPS.includes(t) || !this.columns(t).includes('pid')) continue;
         if (BLANK.includes(t)) this.sql(`UPDATE ${t} SET pid = ? WHERE pid = ?`, who, pid); else this.sql(`DELETE FROM ${t} WHERE pid = ?`, pid);
       }
       this.sql('DELETE FROM links WHERE a = ? OR b = ?', pid, pid);
@@ -62,16 +65,21 @@ export class AdminHub {
   }
   dump(): Dump {
     const tables: Dump['tables'] = {};
-    for (const t of this.tables()) if (!PASSING.includes(t) && t !== 'erased') tables[t] = this.sql(`SELECT * FROM ${t}`).map(r => ({ ...r }));
+    for (const t of this.tables()) if (!PASSING.includes(t)) tables[t] = this.sql(`SELECT * FROM ${t}`).map(r => ({ ...r }));
     return { v: 1, at: this.hub.now(), tables };
   }
   restoreAll(d: Dump) {
     if (d?.v !== 1 || !Array.isArray(d.tables?.players)) no('That backup cannot be read');
     const blank = new Map<unknown, string>();
+    // accounts that are still here keep the ways in they have now; an account that was lost gets the ones from the copy, except cancelled ones
+    const here = new Map(this.sql('SELECT id, khash FROM players').map(r => [r.id, r.khash as string])), used = new Set(here.values());
+    const ways = Object.fromEntries(SIGNINS.map(t => [t, this.sql(`SELECT * FROM ${t}`).map(r => ({ ...r }))]));
+    const back = new Set(d.tables.players.map(r => r.id));
+    for (const t of KEEPS) for (const r of d.tables[t] || []) { const k = t === 'dead' ? 'h' : 'pid'; this.sql(`INSERT OR IGNORE INTO ${t}(${k}, at) VALUES (?, ?)`, r[k], r.at); }
     const gone = new Set(this.sql('SELECT pid FROM erased').map(r => r.pid));
     this.tx(() => {
       for (const t of this.tables()) {
-        if (t === 'erased') continue;
+        if (KEEPS.includes(t)) continue;
         if (!PASSING.includes(t) && !d.tables[t]) continue; // a table newer than the backup keeps what it has
         this.sql(`DELETE FROM ${t}`);
         const cols = this.columns(t);
@@ -79,9 +87,12 @@ export class AdminHub {
           if ((t === 'players' && gone.has(r.id)) || (t === 'links' && (gone.has(r.a) || gone.has(r.b)))) continue;
           const row = { ...r };
           if (gone.has(row.pid)) { if (t === 'fw') row.pid = null; else if (BLANK.includes(t)) row.pid = blank.get(row.pid) || (blank.set(row.pid, nobody()), blank.get(row.pid)!); else continue; }
+          if (t === 'players') { const k = here.get(row.id), old = String(row.khash); row.khash = k ?? (used.has(old) || this.hub.ways.deadKey(old) ? this.hub.noKey() : old); }
+          if (SIGNINS.includes(t) && (here.has(row.pid) || (t === 'devices' ? this.hub.ways.deadKey(String(row.khash)) : this.hub.ways.deadPasskey(String(row.cid))))) continue;
           const ks = Object.keys(row).filter(k => cols.includes(k));
           this.sql(`INSERT INTO ${t}(${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`, ...ks.map(k => row[k]));
         }
+        for (const row of ways[t] || []) if (back.has(row.pid) && !gone.has(row.pid)) { const ks = Object.keys(row); this.sql(`INSERT OR REPLACE INTO ${t}(${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`, ...ks.map(k => row[k])); }
       }
     });
     this.hub.acc.fixNames(); // copies from before tags were unique
@@ -123,12 +134,12 @@ function inClan(h: AdminHub, a: any) { const c = theClan(h, a.id), m = h.hub.sco
 
 const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   // ---------- looking ----------
-  accounts(h, a) {
+  accounts(h, a) { // whoever signed in last comes first
     const f = Object.prototype.hasOwnProperty.call(FILTERS, a.f) ? a.f : 'all';
     const q = String(a.q || '').slice(0, 40), like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', code = '%' + (q.toUpperCase().replace(/[^A-Z]/g, '') || '-') + '%';
     const off = Number.isInteger(a.from) && a.from > 0 ? a.from : 0;
     const match = q ? " AND (name LIKE ? ESCAPE '\\' OR code LIKE ?)" : '', bind = q ? [like, code] : [];
-    const rows = h.sql(`SELECT id, code, name, created, s, purge_at ${FROM}${FILTERS[f]}${match} ORDER BY name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, ...bind, off);
+    const rows = h.sql(`SELECT id, code, name, created, s, purge_at ${FROM}${FILTERS[f]}${match} ORDER BY seen DESC, name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, ...bind, off);
     const counts: Record<string, number> = {};
     for (const k of Object.keys(FILTERS)) counts[k] = h.sql(`SELECT COUNT(*) AS n ${FROM}${FILTERS[k]}`)[0].n;
     counts.claims = h.sql('SELECT COUNT(*) AS n FROM fwreq')[0].n; counts.reported = h.sql('SELECT COUNT(*) AS n FROM clan WHERE reports > 0')[0].n;
@@ -224,17 +235,13 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   erase(h, a) { const p = h.other(a.pid); if (h.hub.state(p.id) !== 'deleted') no('Delete the account first'); h.purge(p.id); return { note: `Erased ${h.label(p)} for good` }; },
   signOutAll(h, a) {
     const p = h.other(a.pid);
-    h.sql("UPDATE players SET khash = ? WHERE id = ?", 'out:' + randomLetters(KEY_LEN), p.id); // no key can hash to this
-    for (const t of ['devices', 'passkeys', 'linkcodes', 'recover', 'tickets']) h.sql(`DELETE FROM ${t} WHERE pid = ?`, p.id);
+    h.hub.ways.clear(p.id); h.sql('UPDATE players SET khash = ? WHERE id = ?', h.hub.noKey(), p.id);
     h.kick(p.id, 'Signed out'); return { note: `Signed ${h.label(p)} out everywhere` };
   },
   removeWay(h, a) {
     const p = h.other(a.pid), id = String(a.id || '');
-    if (a.kind === 'main') h.sql('UPDATE players SET khash = ? WHERE id = ?', 'out:' + randomLetters(KEY_LEN), p.id);
-    else if (a.kind === 'device' && /^[0-9a-f]{16}$/.test(id)) h.sql('DELETE FROM devices WHERE pid = ? AND substr(khash, 1, 16) = ?', p.id, id);
-    else if (a.kind === 'passkey' && id) h.sql('DELETE FROM passkeys WHERE pid = ? AND cid = ?', p.id, id);
-    else no('Unknown way to sign in');
-    h.kick(p.id, 'Signed out'); // connections don't say which key they used: the ones still allowed come straight back
+    const way = a.kind === 'main' ? 'main' : a.kind === 'device' && /^[0-9a-f]{16}$/.test(id) ? id : a.kind === 'passkey' && id ? passId(id) : no('Unknown way to sign in');
+    h.hub.ways.cancel(p.id, way); h.hub.ways.note(p.id, 'off', 'Attila', '');
     return { note: `Removed ${a.kind === 'passkey' ? 'a passkey' : a.kind === 'main' ? 'the first device and backup code' : 'a device'} from ${h.label(p)}` };
   },
   resetName(h, a) {

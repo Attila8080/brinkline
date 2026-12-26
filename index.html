@@ -141,6 +141,9 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .mb.focus,.mb:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 .snd-status{font-size:12px;opacity:.8;margin-top:10px}.snd-status.bad{color:#ffb35c;opacity:1;font-weight:600}
 .press{text-align:center}.press .mbs{justify-content:center}
+/* the publisher's seal: above the title, or beside it on a phone held sideways */
+.press .seal{display:block;width:min(260px,64vw);height:auto;aspect-ratio:1;margin:0 auto 14px;border-radius:50%;background:#0a0c0899}.press .mbs{margin-top:12px}body.tv .press .seal{width:min(260px,25vh)}
+@media(max-height:460px) and (orientation:landscape){.press{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 28px}.press .seal{width:min(240px,62vh);margin:0}}
 .mb small{display:block;font-weight:500;font-size:11px;color:var(--dim)}
 .help{display:none;margin-top:16px}
 .help.open{display:block}
@@ -407,7 +410,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .mehead{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:8px 26px;align-items:center;padding:16px;margin-bottom:8px;border-radius:5px;background:linear-gradient(90deg,#0000 30%,#1a1408b3),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 40px #3b2508b0,inset 0 0 0 1px #0008}
 .mehead .mb.tagbtn{width:100%;margin:0;padding:0;background:none;border:0;box-shadow:none;filter:drop-shadow(0 6px 5px #2a180699)}
 #me .t{text-align:center;padding:10px 6px;display:grid;align-content:center}#me .t small{display:block}#me .t b{display:block;font-size:20px;line-height:1.2;color:#eef0e6}#me .rec .t b{font-size:24px}#me .big .t b{font-size:38px;line-height:1.05}
-#me #ac-pane,#me #ac-sign{margin-top:8px}#me .flt{margin-bottom:8px}#me .rec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px}#me .col{display:grid;gap:8px;align-content:start;grid-template-rows:1fr auto}#me .col+.col{grid-template-rows:auto auto 1fr}
+#me #ac-pane,#me #ac-sign{margin-top:8px}#ac-dev{display:grid;margin-bottom:8px}#ac-dev>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;min-height:50px;padding:3px 0;border-top:1px solid #ffffff1f}#ac-dev>div:first-child{border-top:0}#ac-dev b,#ac-dev small{display:block}#me #ac-dev .mb{width:auto;min-width:104px;margin:0}#me .flt{margin-bottom:8px}#me .rec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px}#me .col{display:grid;gap:8px;align-content:start;grid-template-rows:1fr auto}#me .col+.col{grid-template-rows:auto auto 1fr}
 #me .plot{padding:10px;border-radius:5px;display:grid;align-content:center;background:radial-gradient(circle at 50% 46%,#10140e99,#10140ee6 72%),url(terrain/desert-ground.jpg) center/420px;box-shadow:inset 0 0 0 1px #0a0c07,inset 0 0 0 2px #ffffff1c,inset 0 0 50px #000b}#me .plot .fine{text-align:center;margin-top:4px}
 .web{display:block;width:100%;max-width:640px;margin:auto}.web text{font:700 15px 'Chakra Petch',sans-serif;fill:#eef0e6;paint-order:stroke;stroke:#10140e;stroke-width:3px;stroke-linejoin:round}.web .n,.web .r{font-weight:500;fill:#d3d8c6}.web .r{font-size:12px}
 .web .ax{stroke:#77806a;fill:none}.web .sp{cursor:pointer}.web .sp.on .ax{stroke:#fff;stroke-width:3}
@@ -520,9 +523,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div>
 
 <div class="overlay bgart" id="press"><div class="panel press">
-  <h1>BRINK<span>LINE</span></h1>
+  <img class="seal" src="ui/seal-light.png" width="800" height="800" alt="Attila House Publishing, est. MMXXVI">
+  <div><h1>BRINK<span>LINE</span></h1>
   <div class="mbs"><button class="mb primary" id="b-press">Press A to start<small>or tap, click, or press Enter</small></button></div>
-  <p class="sub snd-status"></p>
+  <p class="sub snd-status"></p></div>
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
@@ -802,7 +806,8 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 <div class="overlay bgart" id="pairq"><div class="panel">
   <h2 id="pq-title"></h2>
   <p class="sub" id="pq-text"></p>
-  <div class="mbs"><button class="mb primary" id="b-pq-yes">Yes, sign it in</button><button class="mb" id="b-pq-no" data-autofocus>No</button></div>
+  <p class="sub warn"><b>Did someone send you this link or code? Press No.</b> They would get into your account.</p>
+  <div class="mbs"><button class="mb" id="b-pq-yes">Yes, sign it in</button><button class="mb primary" id="b-pq-no" data-autofocus>No</button></div>
 </div></div>
 
 <div class="overlay bgart" id="me"><div class="panel scrollable">
@@ -814,10 +819,11 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div id="ac-pane"></div>
   <div id="ac-sign" hidden>
     <div class="pl risk" id="ac-risk" hidden><span><b>This account could be lost.</b> It has no passkey yet, so clearing this browser could lock you out.</span><button class="mb primary" id="b-ac-risk">Save a passkey now</button></div>
+    <div class="pl risk" id="ac-new" hidden><span><b>Was this you?</b> <span id="ac-news"></span></span><div class="g c2"><button class="mb" id="b-new-ok">Yes, that was me</button><button class="mb danger" id="b-new-no">No, sign it out</button></div></div>
     <p class="fine" id="me-note" role="status"></p>
     <div class="g si">
       <div class="pl"><h3>Passkey</h3><p id="ac-pk"></p><div class="g c2"><button class="mb" id="b-me-pk">Save a passkey</button><button class="mb" id="b-me-pkin">Sign in with a passkey</button></div></div>
-      <div class="pl"><h3>Signed-in devices</h3><p id="ac-dev"></p><div class="g"><button class="mb" id="b-me-key">Sign out other devices</button></div></div>
+      <div class="pl"><h3>What can open your account</h3><div id="ac-dev"></div><div class="g"><button class="mb" id="b-me-key">Sign out everything else</button></div></div>
       <div class="pl"><h3>Add another device</h3><p id="me-link">Get a code here and type it there, or let your phone scan this screen</p><div id="me-qr" hidden><div class="qr"></div><p id="me-qr-text"></p></div><div class="g c3"><button class="mb" id="b-me-link">Get a code</button><button class="mb" id="b-me-uselink">Type a code</button><button class="mb" id="b-me-pair">Show a QR</button></div></div>
       <div class="pl"><h3>Backup code</h3><p id="me-key"></p><div class="g c2"><button class="mb" id="b-me-show">Show backup code</button><button class="mb" id="b-me-restore">Use a backup code</button></div></div>
       <div class="pl"><h3>Your data</h3><p>Everything your account holds, as a file. Settings and power choices stay on each device</p><div class="g"><button class="mb" id="b-me-data">Download my data</button></div></div>

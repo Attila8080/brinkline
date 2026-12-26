@@ -5,11 +5,12 @@ Never paste any of these values into a chat. Once published, its address is `htt
 
 ## 1. Turn on the first lock (Cloudflare)
 1. Open the Cloudflare dashboard, then **Workers & Pages**, then **brinkline-admin**.
-2. Open **Settings**, then **Domains & Routes**. On the `workers.dev` line, turn on **Cloudflare Access**.
-   If this is your first time, Cloudflare asks you to pick a team name and a plan.
-3. The box that opens shows two values: the application's **AUD** tag and your team address
-   (`https://<team>.cloudflareaccess.com`). Keep it open for the next step.
-4. Open the Access application's policy and allow only your own email address.
+2. Open its **Domains** tab. On the `workers.dev` line, press **Enable Access**. If Cloudflare asks to set up Zero Trust
+   first, do that: pick a team name and the Free plan.
+3. In **Manage Worker access**, set the scope to **All traffic**.
+4. The two values for the next step are under **Zero Trust**, **Access controls**, **Applications**, then **Edit** on this
+   application: the **AUD** tag is in its additional settings, and the team address is `https://<team>.cloudflareaccess.com`.
+5. In the application's policy, allow only your own email address.
 
 ## 2. Give the values to GitHub
 In the repository: **Settings**, **Secrets and variables**, **Actions**, **New repository secret**. Add four:
@@ -24,7 +25,7 @@ In the repository: **Settings**, **Secrets and variables**, **Actions**, **New r
 Then open **Actions**, **Build and deploy to GitHub Pages**, **Run workflow**.
 
 ## 3. Make your passkeys
-1. Open the console's address on your phone. Cloudflare emails you a code; type it in.
+1. Open the console's address on your phone. Cloudflare checks your email address first.
 2. Type the setup key and press **Make my admin passkey**. The setup key works only once.
 3. Open **Passkeys** and add a spare, on another device or in another password manager.
 

@@ -217,7 +217,7 @@ export class Accounts {
     }
     return { k: 'ac', score: this.hub.scores.mine(pid), names, rec: row?.d || '', fix: !!row && (!!row.bad || !unpack(row.d)), joined: p.created * DAY, tagIn: slotOf(this.sql, pid) ? -1 : p.named ? Math.max(0, p.named + TAG_DAYS - this.day) : 0,
       missions: this.sql('SELECT d FROM prog WHERE pid = ?', pid)[0]?.d || '', packs: this.packs(pid),
-      devices: this.sql('SELECT dev FROM devices WHERE pid = ?', pid).map(d => d.dev || 'device'), passkeys: this.sql('SELECT COUNT(*) AS n FROM passkeys WHERE pid = ?', pid)[0].n };
+      devices: this.sql('SELECT dev FROM devices WHERE pid = ?', pid).map(d => d.dev || 'device'), passkeys: this.sql('SELECT COUNT(*) AS n FROM passkeys WHERE pid = ?', pid)[0].n, ways: this.hub.ways.view(pid) };
   }
   push(pid: string) { if (this.hub.connsOf(pid).length) { const v = this.view(pid); if (v) this.hub.sendTo(pid, v); } }
 
@@ -228,8 +228,8 @@ export class Accounts {
       AND NOT EXISTS (SELECT 1 FROM rec WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM grants WHERE pid = p.id)
       AND NOT EXISTS (SELECT 1 FROM tags WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM score WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM clanpts WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE a = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE b = p.id) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices WHERE pid = p.id)
       AND NOT EXISTS (SELECT 1 FROM fw WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM fwreq WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM acct WHERE pid = p.id) LIMIT 5000`, this.day - EMPTY_DAYS).filter(p => !this.hub.connsOf(p.id).length);
-    this.tx(() => { for (const p of old) { this.sql('DELETE FROM tickets WHERE pid = ?', p.id); this.sql('DELETE FROM linkcodes WHERE pid = ?', p.id); this.sql('DELETE FROM recover WHERE pid = ?', p.id); this.sql('DELETE FROM players WHERE id = ?', p.id); } });
-    this.sql('DELETE FROM heldtag WHERE until IS NOT NULL AND until <= ?', this.day);
+    this.tx(() => { for (const p of old) { this.sql('DELETE FROM tickets WHERE pid = ?', p.id); this.sql('DELETE FROM linkcodes WHERE pid = ?', p.id); this.sql('DELETE FROM recover WHERE pid = ?', p.id); this.sql('DELETE FROM signlog WHERE pid = ?', p.id); this.sql('DELETE FROM players WHERE id = ?', p.id); } });
+    this.sql('DELETE FROM heldtag WHERE until IS NOT NULL AND until <= ?', this.day); this.hub.ways.sweep();
     return old.map(p => `${p.name} (${p.code.slice(0, 3)}-${p.code.slice(3)})`);
   }
 }
