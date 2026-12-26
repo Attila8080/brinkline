@@ -9,8 +9,8 @@ import type { Sql } from '../friends';
 export const IDLE_MS = 15 * 60e3, MAX_MS = 2 * 3600e3, CHAL_MS = 2 * 60e3, ADDKEY_MS = 5 * 60e3, WEEK_MS = 7 * 864e5, KEEP_MS = 30 * 864e5;
 const CHUNK = 1_000_000, KEY_TRIES = 5;
 const COOKIE = '__Host-admin';
-const LOOK = new Set(['accounts', 'account', 'claims']);
-const CHANGE = new Set(['recover', 'suspend', 'unsuspend', 'remove', 'bringBack', 'erase', 'signOutAll', 'removeWay', 'resetName', 'claimYes', 'claimNo', 'claimFree', 'exportOne']);
+const LOOK = new Set(['accounts', 'account', 'claims', 'names']);
+const CHANGE = new Set(['recover', 'suspend', 'unsuspend', 'remove', 'bringBack', 'erase', 'signOutAll', 'removeWay', 'resetName', 'claimYes', 'claimNo', 'claimFree', 'exportOne', 'amend', 'grant', 'revoke', 'unban']);
 const OWN = new Set(['rollback', 'restoreAll', 'download', 'import', 'addKey', 'dropKey']); // changes handled here, with a passkey check too
 
 export interface Cfg { setupKey: string }
@@ -210,11 +210,24 @@ export class AdminCore {
       this.sql('DELETE FROM chunks WHERE bid = ?', b.id); this.sql('DELETE FROM backups WHERE id = ?', b.id);
     }
   }
+  /** a record that fails its checksum goes back to the newest good copy, plus the results since */
+  async mend(pid: string) {
+    for (const b of this.sql('SELECT id FROM backups ORDER BY at DESC, id DESC')) {
+      const t = (await this.read(b.id)).tables; if (!t.rec) continue; // from before records were kept
+      const rows = Object.fromEntries(['rec', 'prog', 'grants'].map(k => [k, (t[k] || []).filter((r: any) => r.pid === pid)]));
+      const r = await this.hub('mend', { pid, rows });
+      if (r.ok && r.good) return this.log('Nightly', r.note);
+      if (!r.ok) break;
+    }
+    this.log('Nightly', `A damaged record could not be repaired: account ${pid}`);
+  }
   /** every night: erase accounts whose 30 days are over, copy the rest, thin out the old copies */
   async nightly() {
     const due = await this.hub('due', {});
     if (!due.ok) throw new Error('nightly: ' + due.msg);
     for (const n of due.names) this.log('Nightly', `Erased ${n} for good: 30 days after it was deleted`);
+    if (due.unused.length) this.log('Nightly', `Erased ${due.unused.length} account${due.unused.length > 1 ? 's' : ''} never used and not seen for 30 days: ${due.unused.slice(0, 5).join(', ')}${due.unused.length > 5 ? '…' : ''}`);
+    for (const pid of due.damaged.slice(0, 50)) await this.mend(pid); // before the copy, so damage never pushes the good copies out
     const n = await this.backup('Nightly');
     this.thin();
     this.log('Nightly', `Backed up ${n} accounts`);

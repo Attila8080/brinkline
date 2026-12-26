@@ -3,6 +3,8 @@
 // Everything here works on a player's internal id: names and friend codes can change.
 import { Hub, KEY_LEN, RECOVER_LEN, randomLetters, hashKey } from './friends';
 import { SLOTS, ADMIN_SLOT, pidOf, slotOf, slotName } from './fourway';
+import { PACKS } from './account';
+import { R, REC_SIDES, REC_MODES, REC_SIZES, REC_MAPS, WL, EPOCH, sumWL, unpack, tagNorm } from '../src/record';
 
 export const DAY = 864e5, KEEP_DAYS = 30, RECOVER_MS = 30 * 60 * 1000;
 export type Dump = { v: 1; at: number; tables: Record<string, Record<string, string | number | null>[]> };
@@ -87,8 +89,25 @@ export class AdminHub {
 }
 
 const RISK = "NOT EXISTS (SELECT 1 FROM passkeys k WHERE k.pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.pid = p.id)";
-const FILTERS: Record<string, string> = { all: "s IS NOT 'deleted'", risk: `s IS NOT 'deleted' AND ${RISK}`, sus: "s = 'suspended'", deleted: "s = 'deleted'" };
+const FILTERS: Record<string, string> = { all: "s IS NOT 'deleted'", paid: "s IS NOT 'deleted' AND EXISTS (SELECT 1 FROM grants g WHERE g.pid = p.id AND g.off IS NULL)", never: "s IS NOT 'deleted' AND NOT EXISTS (SELECT 1 FROM rec WHERE rec.pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE prog.pid = p.id)", risk: `s IS NOT 'deleted' AND ${RISK}`, sus: "s = 'suspended'", deleted: "s = 'deleted'" };
 const FROM = 'FROM (SELECT players.*, acct.state AS s, acct.purge_at AS purge_at FROM players LEFT JOIN acct ON acct.pid = players.id) p WHERE ';
+
+const TWO_TEAMS = ['1v1', '2v2', '1v2', '1v3']; // in a free-for-all the others can't all have won
+const bySide = (m: Map<number, WL>) => [...m].sort((a, b) => a[0] - b[0]).map(([k, v]) => ({ side: REC_SIDES[k], w: v[0], l: v[1] }));
+const PACK_NAMES: Record<string, string> = { ashen: 'Ashen expansion', recast: 'Recast expansion', alien: 'Alien expansion', victory: 'Victory Pack' };
+const RESULT = ['lost', 'won', 'cancelled'];
+
+/** totals and the last five, newest first, for the console */
+function record(h: AdminHub, pid: string) {
+  const row = h.sql('SELECT d, bad FROM rec WHERE pid = ?', pid)[0]; if (!row) return null;
+  const r = unpack(row.d); if (!r) return { damaged: true, played: [], ai: [], last: [], w: 0, l: 0, hours: 0, best: 0 };
+  const [w, l] = sumWL(r.played);
+  const named = (p: number) => { const lo = p.toString(16).padStart(7, '0'); return h.sql('SELECT id, name FROM players WHERE id >= ? AND id < ? LIMIT 2', lo, lo + 'g').map(x => x.name as string)[0] || 'an erased player'; };
+  return { damaged: !!row.bad, w, l, hours: Math.round(r.secs / 360) / 10, best: r.best, played: bySide(r.played), ai: bySide(r.ai), last: [...r.last].reverse().map(e => ({
+    id: e.id, at: EPOCH + e.at * 60000, r: RESULT[e.r], left: e.left, side: REC_SIDES[e.side], foes: REC_SIDES.filter((_, i) => e.foes & (1 << i)),
+    mode: REC_MODES[e.mode], size: REC_SIZES[e.size], map: REC_MAPS[e.map] || '', mins: Math.round(e.secs / 60), twoTeams: TWO_TEAMS.includes(REC_SIZES[e.size]),
+    others: e.others.map(o => ({ name: named(o.p), foe: o.foe })) })) };
+}
 
 const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   // ---------- looking ----------
@@ -104,14 +123,16 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     return { counts, more: rows.length > 50, rows: rows.slice(0, 50).map(r => ({ id: r.id, code: r.code, name: r.name, joined: r.created * DAY, state: r.s || 'active', purgeAt: r.purge_at, on: h.hub.status(r.id).st })) };
   },
   account(h, a) {
-    const p = h.who(a.pid), r = h.sql('SELECT created, khash FROM players WHERE id = ?', p.id)[0], ac = h.sql('SELECT state, purge_at FROM acct WHERE pid = ?', p.id)[0];
+    const p = h.who(a.pid), r = h.sql('SELECT created, khash, seen FROM players WHERE id = ?', p.id)[0], ac = h.sql('SELECT state, purge_at FROM acct WHERE pid = ?', p.id)[0];
     const slot = slotOf(h.sql, p.id), fw = slot ? h.sql('SELECT rating, w, l FROM fw WHERE slot = ?', slot)[0] : null;
     return { account: {
       id: p.id, name: p.name, code: p.code, joined: r.created * DAY, state: ac?.state || 'active', purgeAt: ac?.purge_at ?? null, on: h.hub.status(p.id).st, me: h.hub.fwAdmins().includes(p.id),
       friends: h.hub.list(p.id).filter(f => f.rel === 'f').map(f => f.name),
       main: !r.khash.startsWith('out:'),
-      devices: h.sql('SELECT khash FROM devices WHERE pid = ?', p.id).map(d => d.khash.slice(0, 16)),
+      devices: h.sql('SELECT khash, dev FROM devices WHERE pid = ?', p.id).map(d => ({ id: d.khash.slice(0, 16), what: d.dev || 'device' })),
       passkeys: h.sql('SELECT cid, created FROM passkeys WHERE pid = ?', p.id).map(k => ({ id: k.cid, at: k.created * DAY })),
+      seen: r.seen == null ? null : r.seen * DAY, rec: record(h, p.id),
+      packs: PACKS.map(item => { const g = h.hub.acc.packs(p.id).find(x => x.item === item); return { item, name: PACK_NAMES[item] || item, src: g?.src || null, at: g?.at || null }; }),
       fw: fw ? { name: slotName(slot!), rating: Math.round(fw.rating), w: fw.w, l: fw.l } : null,
     } };
   },
@@ -134,8 +155,15 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     const due = h.sql("SELECT pid FROM acct WHERE state = 'deleted' AND purge_at <= ?", h.hub.now()).map(r => r.pid as string);
     const names = due.map(d => { const p = h.hub.player(d); return p ? h.label(p) : d; });
     for (const d of due) h.purge(d);
-    return { names };
+    const unused = h.hub.acc.sweep(); // never used for anything and not seen for 30 days
+    return { names, unused, damaged: h.hub.acc.damaged() };
   },
+  /** nightly: one damaged record put right from a copy. good = false: that copy is no better, try an older one */
+  mend(h, a) {
+    const p = h.who(a.pid), old = (a.rows?.rec || [])[0]; if (old && (old.bad || !unpack(old.d))) return { good: false };
+    const n = h.hub.acc.repair(p.id, a.rows); return { good: true, note: `Repaired the damaged record of ${h.label(p)}${n ? `, with ${n} newer result${n > 1 ? 's' : ''} added` : ''}` };
+  },
+  names(h) { return { rows: h.sql('SELECT norm FROM heldtag WHERE until IS NULL ORDER BY norm').map(r => r.norm) }; },
   // ---------- changing ----------
   async recover(h, a) {
     const p = h.who(a.pid);
@@ -167,20 +195,46 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   },
   resetName(h, a) {
     const p = h.other(a.pid); if (slotOf(h.sql, p.id)) no('4-way players keep their profile name');
+    if (a.ban === true) { const n = tagNorm(p.name); if (n.startsWith('commander')) no('Names that start with Commander are what a reset gives out: they cannot be banned'); h.hub.acc.blockTag(p.name); }
     const n = h.hub.acc.giveName(p.id, 'Commander ' + (100 + Math.floor(Math.random() * 900))); // they can pick their own again at once
-    return { note: `Reset the name of ${h.label(p)} to ${n}` };
+    return { note: `Reset the name of ${h.label(p)} to ${n}${a.ban === true ? ' and banned the old one' : ''}` };
   },
-  rollback(h, a) { // one player back to a backup: name and friends. Sign-ins stay as they are now.
+  unban(h, a) { const n = tagNorm(String(a.name || '')); if (!h.sql('SELECT 1 FROM heldtag WHERE norm = ? AND until IS NULL', n).length) no('That name is not banned'); h.hub.acc.unblockTag(n); return { note: `Allowed the name "${n}" again` }; },
+  amend(h, a) { // one of the last five, for everyone who played in it
+    const p = h.who(a.pid), e = h.hub.acc.rec(p.id)?.last.find(x => x.id === a.id) || no('That match is not in their last five any more');
+    const to = a.to === 'won' ? R.win : a.to === 'lost' ? R.loss : a.to === 'cancelled' ? R.none : no('Unknown result');
+    if (e.r === to) no('It already says that');
+    if (to === R.loss && !TWO_TEAMS.includes(REC_SIZES[e.size])) no('This match had more than two sides: open the account of whoever won and set the win there');
+    const n = h.hub.acc.amend(p.id, e.id, to).length;
+    return { note: `${to === R.none ? 'Cancelled a match' : `Changed a match to ${RESULT[to]}`} for ${h.label(p)}, played ${new Date(EPOCH + e.at * 60000).toISOString().slice(0, 16).replace('T', ' ')} UTC: ${n} account${n === 1 ? '' : 's'} changed` };
+  },
+  grant(h, a) {
+    const p = h.who(a.pid), item = PACKS.includes(a.item) ? a.item as string : no('Unknown pack');
+    if (h.hub.acc.packs(p.id).some(g => g.item === item)) no('They have that already');
+    if (h.sql('SELECT 1 FROM grants WHERE pid = ? AND item = ?', p.id, item).length) { h.sql('UPDATE grants SET off = NULL WHERE pid = ? AND item = ?', p.id, item); h.hub.acc.push(p.id); } // taken back earlier: still says how they got it
+    else h.hub.acc.grant(p.id, item, 'gift');
+    return { note: `Gave ${h.label(p)} the ${PACK_NAMES[item] || item}` };
+  },
+  revoke(h, a) {
+    const p = h.who(a.pid), g = h.hub.acc.packs(p.id).find(x => x.item === a.item) || no('They do not have that');
+    if (g.src === 'core') no('The four original players always have everything');
+    h.hub.acc.revoke(p.id, g.item); return { note: `Took the ${PACK_NAMES[g.item] || g.item} (${g.src === 'bought' ? 'bought' : 'a gift'}) back from ${h.label(p)}` };
+  },
+  rollback(h, a) { // one player back to a backup: name, tag, friends, record, missions and packs. Sign-ins stay as they are now.
     const p = h.who(a.pid), d = a.dump as Dump, old = d?.tables?.players?.find(r => r.id === p.id);
     if (!old) no('That backup does not have this account');
     h.tx(() => {
       if (!slotOf(h.sql, p.id)) h.hub.acc.giveName(p.id, String(old!.name));
+      const tag = d.tables.tags?.find(r => r.pid === p.id);
+      if (tag) { const ks = h.columns('tags').filter(k => k in tag); h.sql(`INSERT OR REPLACE INTO tags(${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`, ...ks.map(k => tag[k])); }
       h.sql("DELETE FROM links WHERE a = ? OR (b = ? AND s <> 'x')", p.id, p.id); // blocks that others made stay
       for (const l of d.tables.links || []) if ((l.a === p.id || l.b === p.id) && h.hub.player(String(l.a)) && h.hub.player(String(l.b)) && !(l.a !== p.id && l.s === 'x')
         && !(l.a === p.id && h.hub.link(String(l.b), p.id) === 'x')) h.sql('INSERT OR IGNORE INTO links(a, b, s) VALUES (?, ?, ?)', l.a, l.b, l.s);
     });
+    const rec = d.tables.rec?.find(r => r.pid === p.id), readable = !!d.tables.rec && !(rec && !unpack(rec.d)); // copies from before records were kept leave today's alone
+    const n = readable ? h.hub.acc.repair(p.id, d.tables, a.newer !== false) : 0;
     h.kick(p.id, 'Account restored'); h.refresh(p.id);
-    return { note: `Rolled ${h.label(p)} back to the copy of ${new Date(d.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` };
+    return { note: `Rolled ${h.label(p)} back to the copy of ${new Date(d.at).toISOString().slice(0, 16).replace('T', ' ')} UTC${n ? `, with ${n} newer result${n > 1 ? 's' : ''} added` : ''}${readable ? '' : '. That copy has no readable record, so their results stay as they are now'}` };
   },
   restoreAll(h, a) { h.restoreAll(a.dump); return { note: `Restored everyone to the copy of ${new Date(a.dump.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` }; },
   claimYes(h, a) {

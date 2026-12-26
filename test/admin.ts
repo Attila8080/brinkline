@@ -6,6 +6,8 @@ import { AdminHub, DAY } from '../server/admin-hub';
 import { AdminCore, initAdmin, IDLE_MS } from '../server/admin/core';
 import { verifyAccess } from '../server/admin/access';
 import { b64u } from '../server/passkey';
+import { MatchOver, Seat } from '../server/account';
+import { R, sumWL, pack } from '../src/record';
 
 let fails = 0; const ok = (c: unknown, w: string) => { console.log((c ? '  ok   ' : '  FAIL ') + w); if (!c) fails++; };
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -156,6 +158,47 @@ console.log('recovery');
   const r2 = await pg.change('recover', { pid: annPid }, phone); clock += 31 * 60e3; ok(!(await new P().hello('z', { link: r2.code })).last('me'), 'and only for 30 minutes');
   await pg.login(phone); const r3 = await pg.change('recover', { pid: annPid }, phone), r4 = await pg.change('recover', { pid: annPid }, phone);
   ok(!(await new P().hello('z', { link: r3.code })).last('me') && !!(await new P().hello('z', { link: r4.code })).last('me'), 'a new code cancels the one before');
+}
+
+console.log('results, packs and names');
+{
+  const seat = (fc: string, side: string, team: number, r: R, foes: string[]): Seat => ({ fc, side, team, foes, r, left: false, place: r === R.win ? 1 : 2, score: 100, kills: 9, lost: 5, masts: 1, caps: 0, powers: 2, grade: 60, apm: 40 });
+  const annCode = hub.player(annPid)!.code, bobCode = hub.player(bobPid)!.code; let mid = 100;
+  const play = (win: string, size = '1v1', extra: Seat[] = []): MatchOver => { clock += 60e3; const m = { id: ++mid, secs: 900, mode: 'destroy', size, map: 'fault-line', versus: true, seats: [seat(annCode, 'us', 0, win === annCode ? R.win : R.loss, ['china']), seat(bobCode, 'china', 1, win === bobCode ? R.win : R.loss, ['us']), ...extra] }; hub.acc.finish(m); return m; };
+  const wl = (pid: string) => sumWL(hub.acc.rec(pid)!.played).join();
+  await pg.login(phone);
+  ok((await pg.look('account', { pid: annPid })).account.rec === null && (await pg.look('accounts', { f: 'never' })).rows.length === 3, 'nobody has played yet');
+  const m1 = play(annCode), m2 = play(bobCode); const a = (await pg.look('account', { pid: annPid })).account;
+  ok(a.rec.w === 1 && a.rec.l === 1 && a.rec.played[0].side === 'us' && a.rec.last[0].id === m2.id && a.rec.last[0].others[0].name === 'Bob' && a.rec.last[0].map === 'fault-line', 'shows wins and losses by side and the last five, newest first');
+  ok((await pg.look('accounts')).counts.never === 1, 'counts who never played');
+  const c = await pg.change('amend', { pid: annPid, id: m1.id, to: 'cancelled' }, phone); ok(c.ok && wl(annPid) === '0,1' && wl(bobPid) === '1,0', 'cancelling a match takes it from both players: ' + c.note);
+  await pg.change('amend', { pid: annPid, id: m1.id, to: 'lost' }, phone); ok(wl(annPid) === '0,2' && wl(bobPid) === '2,0', 'a corrected match swaps the win and the loss');
+  ok(!(await pg.change('amend', { pid: annPid, id: m1.id, to: 'lost' }, phone)).ok && !(await pg.change('amend', { pid: annPid, id: 5, to: 'won' }, phone)).ok && !(await pg.change('amend', { pid: annPid, id: m1.id, to: 'x' }, phone)).ok, 'the same result again, an unknown match and a made-up result are refused');
+  ok((await pg.look('amend', { pid: annPid, id: m1.id, to: 'won' })).status === 403 && wl(annPid) === '0,2', 'no correction without a passkey check');
+  const m3 = play(annCode, 'ffa3'); ok(!(await pg.change('amend', { pid: annPid, id: m3.id, to: 'lost' }, phone)).ok, 'in a free-for-all a loss cannot be set, only who won');
+
+  const g = await pg.change('grant', { pid: annPid, item: 'ashen' }, phone); ok(g.ok && hub.acc.packs(annPid)[0].item === 'ashen' && (await pg.look('accounts', { f: 'paid' })).rows.some((r: any) => r.id === annPid), 'gives a paid side: ' + g.note);
+  ok(!(await pg.change('grant', { pid: annPid, item: 'ashen' }, phone)).ok && !(await pg.change('grant', { pid: annPid, item: 'gold' }, phone)).ok, 'not twice, and nothing made up');
+  hub.acc.grant(bobPid, 'recast', 'bought', 'order-1'); await pg.change('revoke', { pid: bobPid, item: 'recast' }, phone); ok(!hub.acc.packs(bobPid).length, 'takes one back');
+  await pg.change('grant', { pid: bobPid, item: 'recast' }, phone); ok(hub.acc.packs(bobPid)[0]?.src === 'bought' && sql('SELECT ref FROM grants WHERE pid = ?', bobPid)[0].ref === 'order-1', 'giving it back still says it was bought, with the order number');
+  ok(!(await pg.change('revoke', { pid: bossPid, item: 'ashen' }, phone)).ok, 'the original players keep everything');
+
+  await pg.change('resetName', { pid: bobPid, ban: true }, phone); ok(hub.acc.taken('B0b', annPid).includes('not allowed') && (await pg.look('names')).rows.includes('bob'), 'a banned name cannot be picked again, look-alikes too');
+  await pg.change('unban', { name: 'bob' }, phone); ok(!hub.acc.taken('Bob', bobPid) && !(await pg.look('names')).rows.length, 'and can be allowed again'); hub.acc.giveName(bobPid, 'Bob');
+
+  // a roll back keeps corrections and adds what came after the copy
+  await pg.look('backupNow'); const id = (await pg.look('backups')).rows[0].id, m4 = play(annCode);
+  await pg.change('amend', { pid: annPid, id: m2.id, to: 'cancelled' }, phone); const today = pack(hub.acc.rec(annPid)!);
+  const rb = await pg.change('rollback', { pid: annPid, id }, phone); ok(pack(hub.acc.rec(annPid)!) === today && hub.acc.rec(annPid)!.last.some(e => e.id === m4.id), 'a roll back adds the match since, and keeps a match cancelled since cancelled: ' + rb.note);
+
+  // damage: the nightly run mends it from the newest good copy
+  sql("UPDATE rec SET d = substr(d, 1, 20) || 'x' || substr(d, 22) WHERE pid = ?", annPid); ok(hub.acc.damaged().join() === annPid && (await pg.look('account', { pid: annPid })).account.rec.damaged, 'a damaged record is noticed');
+  await pg.look('backupNow'); const m5 = play(annCode); await core.nightly(); // the newest copy holds the damage: it must use the one before
+  const rec = hub.acc.rec(annPid)!; ok(!hub.acc.damaged().length && rec.last.some(e => e.id === m5.id) && rec.last.some(e => e.id === m1.id) && !(await pg.look('account', { pid: annPid })).account.rec.damaged, 'and mended at night from the newest good copy, plus the match since');
+  ok((await pg.look('log')).rows.some((l: any) => l.who === 'Nightly' && l.what.startsWith('Repaired the damaged record of Ann')), 'which the log says');
+  const idle = await new P().hello('Idler'), idlePid = idle.pid; conns.clear(); clock += 31 * DAY; await core.nightly();
+  ok(!hub.player(idlePid) && !!hub.player(annPid) && !!hub.player(bobPid), 'an account never used goes after 30 days; the others stay');
+  await pg.login(phone); ok((await pg.look('log')).rows.some((l: any) => /Erased 1 account never used.*Idler/.test(l.what)), 'which the log says too');
 }
 
 console.log('backups, delete and erase');
