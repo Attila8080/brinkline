@@ -6,6 +6,7 @@
 import { Room, ConnLimiter, randomCode, validCode, PROTOCOL, MAX_PEERS } from './room';
 import { Matchmaker } from './quick';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
+import { AdminHub } from './admin-hub';
 
 declare const WebSocketPair: any;
 declare const WebSocketRequestResponsePair: any;
@@ -131,11 +132,13 @@ export class RoomDO {
 // every player's connection open. Heartbeats ("ping" -> "pong") are answered by Cloudflare without waking it.
 export class FriendsDO {
   hub: Hub;
+  admin: AdminHub;
   constructor(public ctx: any, public env: Env) {
     const sql: Sql = (q, ...a) => ctx.storage.sql.exec(q, ...a).toArray();
     initSchema(sql);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.hub = new Hub(sql, () => ctx.getWebSockets().map((ws: any) => this.wrap(ws)));
+    this.admin = new AdminHub(this.hub, f => ctx.storage.transactionSync(f));
     this.hub.fwAdmin = String(env.FOURWAY_ADMIN || '').toUpperCase().replace(/[^A-Z]/g, '');
     this.hub.origins = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   }
@@ -151,6 +154,8 @@ export class FriendsDO {
   }
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // Only the admin console's own worker (server/admin) can send this: the public worker above never forwards a caller's path here
+    if (url.pathname === '/admin') { const m: any = await req.json(); return Response.json(await this.admin.run(m.op, m.args || {})); }
     if (url.pathname === '/ticket') return Response.json(this.hub.redeem(url.searchParams.get('t')));
     if (url.pathname === '/result') { try { this.hub.result(await req.json()); } catch { /* ignore */ } return new Response('ok'); }
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair) as any[];

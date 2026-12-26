@@ -8,7 +8,7 @@ import { RelayClient, NetEvent, Lobby, SlotState, emptyLobby, seatPeer, unseatPe
 import { OnlineMatch } from './match';
 import { Game } from './game';
 import { FriendsUi } from './friends-ui';
-import { FC_LEN, KEY_LEN, fmtFc } from './friends';
+import { FC_LEN, KEY_LEN, RECOVER_LEN, fmtFc } from './friends';
 
 export interface UiHost {
   show(id: string | null): void;
@@ -35,7 +35,7 @@ export class OnlineUi {
   pick: 'room' | 'friend' | 'restore' | 'link' = 'room'; // what the letter picker is for
   pickBack = '#start';
 
-  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' || this.pick === 'link' ? FC_LEN : KEY_LEN; }
+  get pickLen() { return this.pick === 'room' ? CODE_LEN : this.pick === 'friend' ? FC_LEN : this.pick === 'link' ? RECOVER_LEN : KEY_LEN; } // a sign-in code has 6 letters, a recovery code 8
 
   constructor(public host: UiHost) {
     const url = relayUrl(location.search);
@@ -107,7 +107,7 @@ export class OnlineUi {
     this.pickBack = kind === 'restore' || kind === 'link' ? '#me' : kind === 'room' ? '#start' : '#online';
     this.code = cleanCode(code).slice(0, this.pickLen);
     $('#join-title').textContent = kind === 'room' ? 'Join a room' : kind === 'friend' ? 'Add a friend' : kind === 'link' ? 'Sign in with a code' : 'Use a backup code';
-    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
+    $('#join-sub').textContent = kind === 'room' ? 'Type the 5-letter code, or pick the letters below.' : kind === 'friend' ? 'Type your friend\'s 6-letter friend code, or pick the letters below. They accept, then you see when they are online.' : kind === 'link' ? 'On a device where you are signed in, open Friends → My code and press Sign in on another device. Type the 6-letter code it shows. If you were sent a recovery code, type its 8 letters.' : 'Type the 20-letter backup code from your other device. This device then becomes that player, with their friend code and friends.';
     $('#b-join-go').textContent = kind === 'room' ? 'Join' : kind === 'friend' ? 'Send request' : kind === 'link' ? 'Sign in' : 'Restore';
     const boxes = $('#code-boxes'); boxes.innerHTML = ''; boxes.classList.toggle('long', this.pickLen > 6);
     for (let i = 0; i < this.pickLen; i++) boxes.appendChild(document.createElement('i'));
@@ -120,7 +120,7 @@ export class OnlineUi {
     boxes.forEach((b, i) => { b.textContent = this.code[i] || ''; b.classList.toggle('cur', i === this.code.length); });
   }
   joinCode() {
-    if (this.code.length !== this.pickLen) { $('#join-err').textContent = `The code has ${this.pickLen} letters`; return; }
+    if (this.code.length !== this.pickLen && !(this.pick === 'link' && this.code.length === FC_LEN)) { $('#join-err').textContent = `The code has ${this.pick === 'link' ? '6 or 8' : this.pickLen} letters`; return; }
     const f = this.friends;
     if (this.pick === 'room') this.connect({ code: this.code });
     else if (this.pick === 'friend' && f) {

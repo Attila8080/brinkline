@@ -14,6 +14,7 @@ export const KEY_LEN = 20;         // secret key letters (about 86 bits), also t
 export const HUB_MAX_MSG = 2048;
 export const INVITE_MS = 2 * 60 * 1000;
 export const TICKET_MS = 60 * 1000;
+export const RECOVER_LEN = 8;       // letters in a recovery code made by the admin
 export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts 5 minutes
 const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
 const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
@@ -65,6 +66,11 @@ export function initSchema(sql: Sql) {
   // passkeys: credential id -> player, with the public key (JWK) and its algorithm
   sql('CREATE TABLE IF NOT EXISTS passkeys(cid TEXT PRIMARY KEY, pid TEXT NOT NULL, jwk TEXT NOT NULL, alg INTEGER NOT NULL, created INTEGER NOT NULL)');
   initFourway(sql);
+  // set by the admin console (server/admin-hub.ts): no row = an ordinary, active account
+  sql('CREATE TABLE IF NOT EXISTS acct(pid TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL, purge_at INTEGER)');
+  // one-use recovery codes made by the admin (hash only), and ids erased for good (a restored backup leaves them out)
+  sql('CREATE TABLE IF NOT EXISTS recover(chash TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS erased(pid TEXT PRIMARY KEY, at INTEGER NOT NULL)');
 }
 
 interface Player { id: string; code: string; name: string }
@@ -81,12 +87,14 @@ export class Hub {
 
   // ---------- storage helpers ----------
   player(id: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE id = ?', id)[0] as Player) || null; }
-  byCode(code: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE code = ?', code)[0] as Player) || null; }
+  byCode(code: string): Player | null { const p = this.sql('SELECT id, code, name FROM players WHERE code = ?', code)[0] as Player | undefined; return p && this.state(p.id) !== 'deleted' ? p : null; }
+  /** '' = active; the admin console sets the others */
+  state(id: string): '' | 'suspended' | 'deleted' { return this.sql('SELECT state FROM acct WHERE pid = ?', id)[0]?.state || ''; }
   link(a: string, b: string): string | null { const r = this.sql('SELECT s FROM links WHERE a = ? AND b = ?', a, b)[0]; return r ? r.s : null; }
   setLink(a: string, b: string, s: string) { this.sql('INSERT OR REPLACE INTO links(a, b, s) VALUES (?, ?, ?)', a, b, s); }
   dropLink(a: string, b: string) { this.sql('DELETE FROM links WHERE a = ? AND b = ?', a, b); }
   friendsOf(id: string): string[] { return this.sql("SELECT b FROM links WHERE a = ? AND s = 'f'", id).map(r => r.b); }
-  newCode() { for (;;) { const c = randomLetters(FC_LEN); if (!this.byCode(c)) return c; } }
+  newCode() { for (;;) { const c = randomLetters(FC_LEN); if (!this.sql('SELECT 1 FROM players WHERE code = ?', c).length) return c; } }
 
   // ---------- connections ----------
   live(): HubConn[] {
@@ -114,7 +122,7 @@ export class Hub {
       let rel: Entry['rel'] | null = null;
       if (m === 'f') rel = 'f'; else if (m === 'x') rel = 'x'; else if (m === 'r') rel = 'out'; else if (t === 'r') rel = 'in';
       if (!rel) continue;
-      const p = this.player(other); if (!p) continue;
+      const p = this.player(other); if (!p || this.state(other) === 'deleted') continue;
       const e: Entry = { code: p.code, name: p.name, rel };
       if (rel === 'f') Object.assign(e, this.status(other));
       out.push(e);
@@ -312,6 +320,7 @@ export class Hub {
             const row = this.sql('SELECT pid, jwk, alg FROM passkeys WHERE cid = ?', String(d.cred.id || ''))[0];
             if (!row) { err('That passkey is not known: it may have been made for an account that was deleted'); break; }
             await verifyGet(d.cred, row, chal, this.origins);
+            if (this.state(row.pid)) { err('That account is closed. Ask Attila about it'); break; }
             if (row.pid === me.id) { c.send(JSON.stringify({ k: 'pkin', same: true })); break; }
             // sign this browser in to the passkey's account, the same way as a sign-in code
             this.sql('DELETE FROM linkcodes WHERE exp < ?', now);
@@ -370,7 +379,9 @@ export class Hub {
         this.sql('DELETE FROM passkeys WHERE pid = ?', me.id);
         this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', me.id);
         this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
+        this.sql('DELETE FROM recover WHERE pid = ?', me.id);
         this.sql('DELETE FROM players WHERE id = ?', me.id);
+        this.sql('INSERT OR REPLACE INTO erased(pid, at) VALUES (?, ?)', me.id, now); // stays out of restored backups
         for (const x of this.connsOf(me.id)) { x.setAtt(null); try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } this.drop(x, 'Forgotten'); }
         for (const o of others) this.pushList(o);
         break;
@@ -384,12 +395,19 @@ export class Hub {
     const khash = await hashKey(d.key);
     let p = this.sql('SELECT id, code, name FROM players WHERE khash = ?', khash)[0] as Player | undefined;
     if (!p) { const dv = this.sql('SELECT pid FROM devices WHERE khash = ?', khash)[0]; if (dv) p = this.player(dv.pid) || undefined; }
+    const st0 = p ? this.state(p.id) : '';
+    if (st0) { c.send(JSON.stringify({ k: 'err', closed: true, msg: st0 === 'deleted' ? 'This account was deleted. Ask Attila within 30 days if you want it back' : 'This account is suspended. Ask Attila about it' })); this.drop(c, 'Account closed'); return; }
     const name = cleanName(d.name);
     if (!p && typeof d.link === 'string') { // signing in with a code from another device: this new key joins that player
       const now = this.now(), code = cleanFc(d.link);
-      const r = validFc(code) ? this.sql('SELECT pid, exp FROM linkcodes WHERE code = ?', code)[0] : null;
+      let r = validFc(code) ? this.sql('SELECT pid, exp FROM linkcodes WHERE code = ?', code)[0] : null;
       if (r) this.sql('DELETE FROM linkcodes WHERE code = ?', code);
-      const owner = r && r.exp >= now ? this.player(r.pid) : null;
+      if (code.length === RECOVER_LEN) { // a recovery code from the admin
+        const ch = await hashKey('recover:' + code);
+        r = this.sql('SELECT pid, exp FROM recover WHERE chash = ?', ch)[0];
+        if (r) this.sql('DELETE FROM recover WHERE chash = ?', ch);
+      }
+      const owner = r && r.exp >= now && !this.state(r.pid) ? this.player(r.pid) : null;
       if (!owner) { c.send(JSON.stringify({ k: 'err', msg: 'That sign-in code is wrong or has run out: make a new one', link: true })); this.drop(c, 'Unknown sign-in code'); return; }
       this.sql('INSERT OR REPLACE INTO devices(khash, pid) VALUES (?, ?)', khash, owner.id);
       p = owner;
@@ -437,7 +455,7 @@ export class Hub {
     const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
     this.sql('DELETE FROM tickets WHERE t = ?', t);
     if (!r || r.exp < this.now()) return null;
-    const p = this.player(r.pid); if (!p) return null;
+    const p = this.player(r.pid); if (!p || this.state(p.id)) return null;
     const slot = slotOf(this.sql, p.id); // 4-way members always appear under their profile name
     return { fc: p.code, name: slot ? slotName(slot) : p.name };
   }

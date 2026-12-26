@@ -7,6 +7,7 @@
 import { CODE_ALPHABET } from './net';
 
 export const FC_LEN = 6, KEY_LEN = 20;
+export const RECOVER_LEN = 8; // a one-use recovery code from the admin, typed where a sign-in code goes
 export type Status = 'menu' | 'lobby' | 'match';
 export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
@@ -115,6 +116,7 @@ export class FriendsClient {
           this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
         }
+        if (m.closed) this.stop(); // suspended or deleted: don't keep trying
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
       case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
@@ -162,7 +164,7 @@ export class FriendsClient {
   linkCode() { this.send({ k: 'linkcode' }); }
   // sign this device in with a code from a signed-in device: a fresh key joins that player
   useLink(code: string) {
-    if (code.length !== FC_LEN) return;
+    if (code.length !== FC_LEN && code.length !== RECOVER_LEN) return;
     this.prevKey = this.store.get(KEY); this.linking = code; this.store.set(KEY, newKey());
     this.me = null; this.friends = []; this.restart();
   }
