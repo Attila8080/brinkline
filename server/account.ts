@@ -27,7 +27,6 @@ export function initAccount(sql: Sql, now: number) {
   const fresh = !cols.includes('seen');
   for (const c of ['norm TEXT', 'named INTEGER', 'seen INTEGER']) if (!cols.includes(c.split(' ')[0])) sql(`ALTER TABLE players ADD COLUMN ${c}`);
   if (fresh) sql('UPDATE players SET seen = ?', Math.floor(now / DAY)); // accounts from before this: their 30 days start now
-  if (!sql("SELECT * FROM pragma_table_info('devices')").some(r => r.name === 'dev')) sql('ALTER TABLE devices ADD COLUMN dev TEXT');
   sql('CREATE UNIQUE INDEX IF NOT EXISTS players_norm ON players(norm)');
 }
 

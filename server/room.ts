@@ -226,8 +226,8 @@ export class Room {
   }
   // who played on to the end: everyone still here, or the last to go when the room is empty
   stayed(): number[] {
-    const all = [...this.starters.keys()], here = all.filter(i => !this.leftAt.has(i)), t = Math.max(...this.leftAt.values());
-    return here.length ? here : all.filter(i => this.leftAt.get(i) === t);
+    const all = [...this.starters.keys()], here = all.filter(i => !this.leftAt.has(i));
+    return here.length ? here : [...this.leftAt.keys()].slice(-1);
   }
   // everyone who walked out of a match of people against people, leaving one side alone: that side wins
   walkover(rows: number[][] | null): number | null {
@@ -253,7 +253,7 @@ export class Room {
     if (!winners && !versus) return undefined;
     const row = (p: any) => f?.rows[p.pid] || [0, 0, 0, 0, 0, 0, 0, 0];
     const last = (p: any) => (away(p) ? -1 : row(p)[6] || Infinity); // later out is better; walking out is last
-    const order = [...real].sort((a, b) => +won(b) - +won(a) || (last(a) === last(b) ? 0 : last(b) - last(a)) || row(b)[5] - row(a)[5]);
+    const order = [...real].sort((a, b) => +(won(b) && !away(b)) - +(won(a) && !away(a)) || (last(a) === last(b) ? 0 : last(b) - last(a)) || row(b)[5] - row(a)[5]);
     return {
       id: this.matchId, secs, mode: String(this.cfg.win || 'destroy'), size: sizeOf(ps.map(p => p.team)), map: f?.map || String(this.cfg.map || ''), versus,
       seats: real.map(p => { const r = row(p), m = this.mine.get(p.peer) || [0, 0]; return {

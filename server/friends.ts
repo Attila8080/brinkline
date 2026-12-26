@@ -58,19 +58,29 @@ export async function hashKey(key: string) {
   return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
+/** once: a table made before December 2026 is rebuilt without SQLite's hidden second copy of its key (about a third smaller) */
+function slim(sql: Sql, t: string, cols: string) {
+  if (/WITHOUT ROWID/.test(sql("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", t)[0].sql)) return;
+  const have = sql(`SELECT * FROM pragma_table_info('${t}')`).map(r => r.name).join(', ');
+  sql(`DROP TABLE IF EXISTS ${t}_new`); sql(`CREATE TABLE ${t}_new${cols} WITHOUT ROWID`);
+  sql(`INSERT INTO ${t}_new(${have}) SELECT ${have} FROM ${t}`);
+  sql(`DROP TABLE ${t}`); sql(`ALTER TABLE ${t}_new RENAME TO ${t}`);
+}
 export function initSchema(sql: Sql) {
   sql('CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, khash TEXT UNIQUE NOT NULL, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL)');
   // links: (a, b, s) with s = 'f' friends (stored both ways), 'r' a asked b, 'x' a blocked b
-  sql('CREATE TABLE IF NOT EXISTS links(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b))');
+  sql('CREATE TABLE IF NOT EXISTS links(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b)) WITHOUT ROWID');
+  slim(sql, 'links', '(a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL, PRIMARY KEY(a, b))');
   sql('CREATE INDEX IF NOT EXISTS links_b ON links(b)');
   sql('CREATE TABLE IF NOT EXISTS tickets(t TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
   // extra signed-in devices: each has its own key (hash only); the backup code stays in players.khash
-  sql('CREATE TABLE IF NOT EXISTS devices(khash TEXT PRIMARY KEY, pid TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS devices(khash TEXT PRIMARY KEY, pid TEXT NOT NULL, dev TEXT) WITHOUT ROWID');
+  slim(sql, 'devices', '(khash TEXT PRIMARY KEY, pid TEXT NOT NULL, dev TEXT)');
   sql('CREATE TABLE IF NOT EXISTS linkcodes(code TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
   // passkeys: credential id -> player, with the public key (JWK) and its algorithm
   sql('CREATE TABLE IF NOT EXISTS passkeys(cid TEXT PRIMARY KEY, pid TEXT NOT NULL, jwk TEXT NOT NULL, alg INTEGER NOT NULL, created INTEGER NOT NULL)');
   // player tags (insignia): a short code of picks from fixed lists (src/tagcode.ts), never text or pictures
-  sql('CREATE TABLE IF NOT EXISTS tags(pid TEXT PRIMARY KEY, tag TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS tags(pid TEXT PRIMARY KEY, tag TEXT NOT NULL) WITHOUT ROWID');
   initFourway(sql);
   // set by the admin console (server/admin-hub.ts): no row = an ordinary, active account
   sql('CREATE TABLE IF NOT EXISTS acct(pid TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL, purge_at INTEGER)');
