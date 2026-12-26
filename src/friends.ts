@@ -43,7 +43,7 @@ export class FriendsClient {
   asked = new Map<string, number>(); // friend code -> when we asked to join them (their invite then auto-joins)
   connected = false;
   st: Status = 'menu'; open = false;
-  stopped = false;
+  stopped = false; closed = false;
   retry = 0;
   timer: any = null; pinger: any = null;
   restoring: string | null = null; prevKey: string | null = null;
@@ -63,7 +63,7 @@ export class FriendsClient {
   start() {
     if (!this.url || this.ws) return;
     try { (navigator as any).storage?.persist?.(); } catch { /* ask the browser to keep our data; it may say no */ }
-    this.stopped = false;
+    this.stopped = false; this.closed = false;
     const ws = new WebSocket(this.url.replace(/\/+$/, '') + '/friends');
     this.ws = ws;
     ws.onopen = () => {
@@ -122,7 +122,7 @@ export class FriendsClient {
           this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
         }
-        if (m.closed) this.stop(); // suspended or deleted: don't keep trying
+        if (m.closed) { this.stop(); this.closed = true; } // suspended or deleted: don't keep trying
         this.onNote(String(m.msg)); break;
       case 'ticket': this.ticketWait?.(String(m.t)); this.ticketWait = null; break;
       case 'rekeyed': if (this.pendingKey) { this.store.set(KEY, this.pendingKey); this.pendingKey = null; this.onNote(m.signout ? 'Other devices are signed out, and you have a new backup code' : 'New backup code made: the old one no longer works'); } break;
