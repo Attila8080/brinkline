@@ -5,6 +5,7 @@ import { Hub, KEY_LEN, RECOVER_LEN, randomLetters, hashKey } from './friends';
 import { SLOTS, ADMIN_SLOT, pidOf, slotOf, slotName } from './fourway';
 import { PACKS } from './account';
 import { R, REC_SIDES, REC_MODES, REC_SIZES, REC_MAPS, WL, EPOCH, sumWL, unpack, tagNorm } from '../src/record';
+import { seasonName, SHOWN_AFTER, Role } from '../src/season';
 
 export const DAY = 864e5, KEEP_DAYS = 30, RECOVER_MS = 30 * 60 * 1000;
 export type Dump = { v: 1; at: number; tables: Record<string, Record<string, string | number | null>[]> };
@@ -89,7 +90,7 @@ export class AdminHub {
 }
 
 const RISK = "NOT EXISTS (SELECT 1 FROM passkeys k WHERE k.pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.pid = p.id)";
-const FILTERS: Record<string, string> = { all: "s IS NOT 'deleted'", paid: "s IS NOT 'deleted' AND EXISTS (SELECT 1 FROM grants g WHERE g.pid = p.id AND g.off IS NULL)", never: "s IS NOT 'deleted' AND NOT EXISTS (SELECT 1 FROM rec WHERE rec.pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE prog.pid = p.id)", risk: `s IS NOT 'deleted' AND ${RISK}`, sus: "s = 'suspended'", deleted: "s = 'deleted'" };
+const FILTERS: Record<string, string> = { all: "s IS NOT 'deleted'", paid: "s IS NOT 'deleted' AND EXISTS (SELECT 1 FROM grants g WHERE g.pid = p.id AND g.off IS NULL)", disputed: "s IS NOT 'deleted' AND EXISTS (SELECT 1 FROM score WHERE score.pid = p.id AND score.disputes > 0)", never: "s IS NOT 'deleted' AND NOT EXISTS (SELECT 1 FROM rec WHERE rec.pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE prog.pid = p.id)", risk: `s IS NOT 'deleted' AND ${RISK}`, sus: "s = 'suspended'", deleted: "s = 'deleted'" };
 const FROM = 'FROM (SELECT players.*, acct.state AS s, acct.purge_at AS purge_at FROM players LEFT JOIN acct ON acct.pid = players.id) p WHERE ';
 
 const TWO_TEAMS = ['1v1', '2v2', '1v2', '1v3']; // in a free-for-all the others can't all have won
@@ -109,6 +110,17 @@ function record(h: AdminHub, pid: string) {
     others: e.others.map(o => ({ name: named(o.p), foe: o.foe })) })) };
 }
 
+/** season points and skill rating, or null before the first counted match */
+function points(h: AdminHub, pid: string) {
+  const s = h.sql('SELECT hide FROM score WHERE pid = ?', pid)[0]; if (!s) return null;
+  const r = h.hub.scores.row(pid);
+  return { season: seasonName(r.season), pts: r.pts, rating: r.rating, n: r.n, shown: r.n >= SHOWN_AFTER, disputes: r.disputes, hidden: !!s.hide };
+}
+function clanOf(h: AdminHub, pid: string) { const m = h.hub.scores.clans.of(pid), c = m && h.hub.scores.clans.get(m.clan); return c ? { id: c.id, name: c.name, tag: c.tag, role: m!.role } : null; }
+const theClan = (h: AdminHub, id: unknown) => (Number.isInteger(id) && h.hub.scores.clans.get(id as number)) || no('That clan is not there any more');
+const clanLabel = (c: { name: string; tag: string }) => `the clan ${c.name} [${c.tag}]`;
+function inClan(h: AdminHub, a: any) { const c = theClan(h, a.id), m = h.hub.scores.clans.members(c.id).find(x => x.pid === a.pid) || no('That player is not in this clan any more'); return { c, m }; }
+
 const OPS: Record<string, (h: AdminHub, a: any) => any> = {
   // ---------- looking ----------
   accounts(h, a) {
@@ -119,7 +131,7 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     const rows = h.sql(`SELECT id, code, name, created, s, purge_at ${FROM}${FILTERS[f]}${match} ORDER BY name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, ...bind, off);
     const counts: Record<string, number> = {};
     for (const k of Object.keys(FILTERS)) counts[k] = h.sql(`SELECT COUNT(*) AS n ${FROM}${FILTERS[k]}`)[0].n;
-    counts.claims = h.sql('SELECT COUNT(*) AS n FROM fwreq')[0].n;
+    counts.claims = h.sql('SELECT COUNT(*) AS n FROM fwreq')[0].n; counts.reported = h.sql('SELECT COUNT(*) AS n FROM clan WHERE reports > 0')[0].n;
     return { counts, more: rows.length > 50, rows: rows.slice(0, 50).map(r => ({ id: r.id, code: r.code, name: r.name, joined: r.created * DAY, state: r.s || 'active', purgeAt: r.purge_at, on: h.hub.status(r.id).st })) };
   },
   account(h, a) {
@@ -131,7 +143,7 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
       main: !r.khash.startsWith('out:'),
       devices: h.sql('SELECT khash, dev FROM devices WHERE pid = ?', p.id).map(d => ({ id: d.khash.slice(0, 16), what: d.dev || 'device' })),
       passkeys: h.sql('SELECT cid, created FROM passkeys WHERE pid = ?', p.id).map(k => ({ id: k.cid, at: k.created * DAY })),
-      seen: r.seen == null ? null : r.seen * DAY, rec: record(h, p.id),
+      seen: r.seen == null ? null : r.seen * DAY, rec: record(h, p.id), score: points(h, p.id), clan: clanOf(h, p.id),
       packs: PACKS.map(item => { const g = h.hub.acc.packs(p.id).find(x => x.item === item); return { item, name: PACK_NAMES[item] || item, src: g?.src || null, at: g?.at || null }; }),
       fw: fw ? { name: slotName(slot!), rating: Math.round(fw.rating), w: fw.w, l: fw.l } : null,
     } };
@@ -164,7 +176,39 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     const n = h.hub.acc.repair(p.id, a.rows); return { good: true, note: `Repaired the damaged record of ${h.label(p)}${n ? `, with ${n} newer result${n > 1 ? 's' : ''} added` : ''}` };
   },
   names(h) { return { rows: h.sql('SELECT norm FROM heldtag WHERE until IS NULL ORDER BY norm').map(r => r.norm) }; },
+  clans(h, a) {
+    const q = String(a.q || '').slice(0, 40), like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', off = Number.isInteger(a.from) && a.from > 0 ? a.from : 0; h.hub.scores.roll();
+    const rows = h.sql(`SELECT id, name, tag, reports, CASE WHEN season = ? THEN pts ELSE 0 END AS pts, (SELECT COUNT(*) FROM clanpts WHERE clan = clan.id AND role >= 0) AS n FROM clan
+      WHERE ${a.f === 'reported' ? 'reports > 0' : '1'} AND (name LIKE ? ESCAPE '\\' OR tag LIKE ? ESCAPE '\\') ORDER BY reports DESC, name COLLATE NOCASE, id LIMIT 51 OFFSET ?`, h.hub.scores.season, like, like, off);
+    const n = h.sql('SELECT COUNT(*) AS n, COALESCE(SUM(reports > 0), 0) AS r FROM clan')[0];
+    return { all: n.n, reported: n.r, more: rows.length > 50, rows: rows.slice(0, 50).map(r => ({ ...r })) };
+  },
+  clan(h, a) {
+    const c = theClan(h, a.id), s = h.hub.scores.season, on = c.season === s;
+    return { clan: { id: c.id, name: c.name, tag: c.tag, open: !!c.open, made: c.created * DAY, reports: c.reports, season: seasonName(s), pts: on ? c.pts : 0, w: on ? c.w : 0, l: on ? c.l : 0,
+      members: h.hub.scores.clans.members(c.id).map(m => ({ pid: m.pid, name: m.name, code: m.code, role: m.role, pts: m.season === s ? m.pts : 0, seen: m.seen == null ? null : m.seen * DAY, state: h.hub.state(m.pid) || 'active' })) } };
+  },
   // ---------- changing ----------
+  correct(h, a) { // by hand, for matches that are no longer in the last five
+    const p = h.who(a.pid), num = (v: unknown, max: number) => (v === undefined ? null : Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : no(`Use a whole number from 0 to ${max}`));
+    const rating = num(a.rating, 4000), pts = num(a.pts, 3400); if (rating === null && pts === null) no('Nothing to change');
+    const was = points(h, p.id) || no('They have no counted matches yet');
+    h.hub.scores.correct(p.id, rating, pts);
+    return { note: `Changed ${h.label(p)}: ${[rating !== null && `skill rating ${was.rating} to ${rating}`, pts !== null && `season points ${was.pts} to ${pts}`].filter(Boolean).join(', ')}` };
+  },
+  hide(h, a) {
+    const p = h.who(a.pid); if (!points(h, p.id)) no('They are not in any table yet');
+    h.hub.scores.hide(p.id, a.on === true); return { note: a.on === true ? `Hid ${h.label(p)} from the high score tables` : `Put ${h.label(p)} back in the high score tables` };
+  },
+  clanOk(h, a) { const c = theClan(h, a.id); h.sql('UPDATE clan SET reports = 0 WHERE id = ?', c.id); return { note: `Kept the name of ${clanLabel(c)} and cleared its reports` }; },
+  clanName(h, a) {
+    const c = theClan(h, a.id); let name = '', tag = '';
+    for (let i = 0; i < 50; i++) { name = 'Clan ' + (1000 + Math.floor(Math.random() * 9000)); tag = 'C' + Math.floor(100 + Math.random() * 900); if (!h.hub.scores.clans.bad(name, tag, c.id)) break; if (i === 49) no('No free name was found: try again'); }
+    h.hub.scores.clans.rename(c.id, name, tag); return { note: `Reset the name of ${clanLabel(c)} to ${name} [${tag}]` };
+  },
+  clanLead(h, a) { const { c, m } = inClan(h, a); if (m.role === Role.leader) no('They lead it already'); if (h.hub.state(m.pid)) no('That account is closed'); h.hub.scores.clans.hand(c.id, m.pid); return { note: `Made ${h.label(m)} the leader of ${clanLabel(c)}` }; },
+  clanOut(h, a) { const { c, m } = inClan(h, a); h.hub.scores.clans.leave(c.id, m.pid); return { note: `Took ${h.label(m)} out of ${clanLabel(c)}` }; },
+  clanClose(h, a) { const c = theClan(h, a.id); h.hub.scores.clans.disband(c.id); return { note: `Closed ${clanLabel(c)} for good` }; },
   async recover(h, a) {
     const p = h.who(a.pid);
     if (h.hub.state(p.id)) no('Lift the suspension or bring the account back first');

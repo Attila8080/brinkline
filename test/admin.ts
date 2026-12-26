@@ -201,6 +201,30 @@ console.log('results, packs and names');
   await pg.login(phone); ok((await pg.look('log')).rows.some((l: any) => /Erased 1 account never used.*Idler/.test(l.what)), 'which the log says too');
 }
 
+console.log('scores and clans');
+{
+  const cs = hub.scores.clans, as = async (pid: string, m: any) => cs.message({ raw: {}, send: () => {}, close: () => {}, att: () => null, setAtt: () => {} } as any, hub.player(pid)! as any, m);
+  await pg.login(phone); const a = (await pg.look('account', { pid: annPid })).account; ok(a.score?.n > 0, `shows season points ${a.score?.pts} and rating ${a.score?.rating}`);
+  const r = await pg.change('correct', { pid: annPid, pts: 321 }, phone), b = (await pg.look('account', { pid: annPid })).account.score; ok(r.ok && b.pts === 321 && b.rating === a.score.rating, 'season points corrected, rating left alone: ' + r.note);
+  await pg.change('correct', { pid: annPid, rating: 1111 }, phone); ok(hub.scores.row(annPid).rating === 1111 && hub.scores.row(annPid).pts === 321, 'and the other way round');
+  ok(!(await pg.change('correct', { pid: annPid, pts: -5 }, phone)).ok && !(await pg.change('correct', { pid: annPid, rating: '1200' }, phone)).ok && !(await pg.change('correct', { pid: annPid }, phone)).ok, 'odd numbers are refused');
+  const inTable = () => hub.scores.table(bobPid, { t: 'season' }).rows.some(x => x.name === 'Ann');
+  await pg.change('hide', { pid: annPid, on: true }, phone); const hid = !inTable(); await pg.change('hide', { pid: annPid, on: false }, phone); ok(hid && inTable(), 'hides a player from the tables and puts them back');
+  hub.acc.onDispute([annPid]); ok((await pg.look('accounts', { f: 'disputed' })).rows.map((x: any) => x.id).join() === annPid, 'finds players with disputed matches');
+
+  await as(annPid, { do: 'new', name: 'Rude Lot', tag: 'RUDE' }); const id = cs.of(annPid)!.clan; await as(bobPid, { do: 'ask', id }); await as(annPid, { do: 'let', code: hub.player(bobPid)!.code });
+  await as(bossPid, { do: 'report', id }); const l = await pg.look('clans', { f: 'reported' }); ok(l.reported === 1 && l.rows[0].id === id && (await pg.look('accounts')).counts.reported === 1, 'lists clans with a reported name');
+  ok((await pg.look('clans', { q: 'rude' })).rows.length === 1 && !(await pg.look('clans', { q: "%' OR 1=1" })).rows.length, 'finds a clan');
+  ok((await pg.look('clanClose', { id })).status === 403 && cs.get(id), 'nothing changes without a passkey check');
+  await pg.change('clanOk', { id }, phone); ok(!cs.get(id)!.reports, 'keeping a name clears its reports');
+  const n = await pg.change('clanName', { id }, phone); ok(/^Clan \d{4}$/.test(cs.get(id)!.name) && !(await pg.look('clans', { q: 'rude' })).rows.length, 'resets a name: ' + n.note);
+  const mem = (await pg.look('clan', { id })).clan.members; ok(mem.length === 2 && mem[0].name === 'Ann' && mem[0].role === 2, 'shows the members, leader first');
+  await pg.change('clanLead', { id, pid: bobPid }, phone); ok(cs.of(bobPid)!.role === 2 && cs.of(annPid)!.role === 1, 'changes the leader');
+  await pg.change('clanOut', { id, pid: bobPid }, phone); ok(!cs.of(bobPid) && cs.of(annPid)!.role === 2, 'removes the leader, and someone else leads');
+  ok(!(await pg.change('clanOut', { id, pid: bobPid }, phone)).ok && !(await pg.change('clanName', { id: 'x' }, phone)).ok, 'someone who left, or a made-up clan, is refused');
+  await pg.change('clanClose', { id }, phone); ok(!cs.get(id) && !cs.of(annPid), 'closes a clan');
+}
+
 console.log('backups, delete and erase');
 {
   await pg.look('backupNow'); const id = (await pg.look('backups')).rows[0].id;
@@ -216,13 +240,13 @@ console.log('backups, delete and erase');
   clock += 30 * DAY + 1000; const before = await pg.login(phone); ok(before.ok, 'a month later');
   // the backup is too old to keep by now, so hold a copy of it the way a downloaded file would
   const kept = (await pg.change('download', { id: id2 }, phone)).dump; await core.nightly();
-  ok(!hub.player(bobPid) && !sql('SELECT * FROM score').length && !JSON.stringify(sql('SELECT * FROM links')).includes(bobPid), 'erased for good after 30 days, from every table');
+  ok(!hub.player(bobPid) && !sql('SELECT * FROM score WHERE pid = ?', bobPid).length && !JSON.stringify(sql('SELECT * FROM links')).includes(bobPid), 'erased for good after 30 days, from every table');
   ok(sql('SELECT SUM(pts) AS n FROM clanpts')[0].n === 40 && !JSON.stringify(sql('SELECT * FROM clanpts')).includes(bobPid), "the clan keeps the points, without the player's id");
   ok(!(await pg.look('backups')).rows.some((b: any) => b.id === id), 'old copies are gone after 30 days');
   await pg.change('import', { text: JSON.stringify(kept) }, phone); const id3 = (await pg.look('backups')).rows[0].id;
   hub.sql('UPDATE players SET name = ? WHERE id = ?', 'Broken', annPid);
   const rr = await pg.change('restoreAll', { id: id3 }, phone); ok(rr.ok && hub.player(annPid)!.name === 'Ann', 'restoring everyone brings the data back');
-  ok(!hub.player(bobPid) && !sql('SELECT * FROM score').length && sql('SELECT SUM(pts) AS n FROM clanpts')[0].n === 40 && !JSON.stringify(sql('SELECT * FROM clanpts')).includes(bobPid), 'but not a player who was erased');
+  ok(!hub.player(bobPid) && !sql('SELECT * FROM score WHERE pid = ?', bobPid).length && sql('SELECT SUM(pts) AS n FROM clanpts')[0].n === 40 && !JSON.stringify(sql('SELECT * FROM clanpts')).includes(bobPid), 'but not a player who was erased');
   ok((await pg.look('backups')).rows[0].why === 'Before restoring everyone', 'the state just before is kept, to undo it');
   for (let i = 0; i < 40; i++) { clock += DAY; await core.nightly(); }
   const n = (await pg.login(phone), await pg.look('backups')).rows.filter((b: any) => b.why === 'Nightly').length; ok(n >= 10 && n <= 13, `40 nights leave ${n} copies: a week of daily ones, then weekly`);

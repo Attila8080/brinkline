@@ -150,10 +150,10 @@ $('#b-in').addEventListener('click', tryLock(async () => { await api('login', { 
 $('#b-setup').addEventListener('click', tryLock(async () => { const name = $('#setup-name').value; await api('setup', { key: $('#setup-key').value, label: name, cred: await makeKey({ for: 'setup' }, name) }); $('#setup-key').value = ''; }));
 
 // ---------- sections ----------
-const TABS = [['accounts', 'Accounts'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['backups', 'Backups'], ['log', 'Log'], ['keys', 'Passkeys']];
+const TABS = [['accounts', 'Accounts'], ['clans', 'Clans'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['backups', 'Backups'], ['log', 'Log'], ['keys', 'Passkeys']];
 function nav() {
-  const c = S.counts, n = { claims: c.claims, deleted: c.deleted };
-  $('#nav').replaceChildren(...TABS.map(([k, l]) => btn(n[k] ? `${l} (${n[k]})` : l, () => { S.tab = k; S.code = null; note(''); draw(); }, '', { 'aria-pressed': String(S.tab === k) })), btn('Lock', async () => { await api('lock').catch(() => {}); showLock('Locked.'); }));
+  const c = S.counts, n = { claims: c.claims, clans: c.reported, deleted: c.deleted };
+  $('#nav').replaceChildren(...TABS.map(([k, l]) => btn(n[k] ? `${l} (${n[k]})` : l, () => { S.tab = k; S.code = null; S.clan = null; note(''); draw(); }, '', { 'aria-pressed': String(S.tab === k) })), btn('Lock', async () => { await api('lock').catch(() => {}); showLock('Locked.'); }));
 }
 let turn = 0;
 async function draw() {
@@ -162,10 +162,11 @@ async function draw() {
   catch (e) { if (me === turn && !$('#app').hidden) note(e instanceof Fail ? e.message : 'Something went wrong', true); if (!(e instanceof Fail)) console.error(e); }
 }
 let typing;
-const FILTER = [['all', 'All'], ['risk', 'No way back in'], ['paid', 'Has paid sides'], ['never', 'Never played'], ['sus', 'Suspended']];
+const FILTER = [['all', 'All'], ['risk', 'No way back in'], ['paid', 'Has paid sides'], ['disputed', 'Disputes'], ['never', 'Never played'], ['sus', 'Suspended']];
 const SIDE = { us: 'United States', china: 'China', ashen: 'Ashen', android: 'Recast', elders: 'Elders', shards: 'Shards', veil: 'Veil' };
 const MODE = { destroy: 'Total destruction', score15: 'Top score, 15 min', score30: 'Top score, 30 min', ctf15: 'Capture the flag, 15 min', ctf30: 'Capture the flag, 30 min' };
 const SIZE = { other: 'mixed teams', ffa3: 'three players, all against all', ffa4: 'four players, all against all', '1v1': '1 v 1', '2v2': '2 v 2', '1v2': '1 v 2', '1v3': '1 v 3' };
+const ROLE = ['Member', 'Officer', 'Leader'];
 const DEVICE = { device: 'Another device' };
 const mapName = m => m ? (m[0].toUpperCase() + m.slice(1)).replace(/-/g, ' ') : 'Unknown map';
 const VIEW = {
@@ -180,6 +181,16 @@ const VIEW = {
         !r.rows.length && h('p', { cls: 'dim' }, 'No account matches.'),
         (S.from > 0 || r.more) && h('div', { cls: 'bar' }, btn('Previous 50', () => { S.from = Math.max(0, S.from - 50); draw(); }, '', { disabled: S.from === 0 }), btn('Next 50', () => { S.from += 50; draw(); }, '', { disabled: !r.more }))),
       one && player(one.account));
+  },
+  async clans() {
+    if (S.clan) { const c = await look('clan', { id: S.clan }).catch(e => { S.clan = null; if (e.message === 'Locked') throw e; return null; }); if (c) return clan(c.clan); }
+    const r = await look('clans', { q: S.cq || '', f: S.cf, from: S.cfrom || 0 }); S.counts.reported = r.reported;
+    return h('div', { cls: 'stack narrow' }, h('h2', {}, plural(r.all, 'clan')), h('label', { htmlFor: 'q' }, 'Find by name or tag'),
+      h('input', { id: 'q', type: 'search', autocomplete: 'off', value: S.cq || '', oninput: e => { S.cq = e.target.value; S.cfrom = 0; clearTimeout(typing); typing = setTimeout(draw, 250); } }),
+      h('div', { cls: 'bar' }, [['', `All ${r.all}`], ['reported', `Reported names ${r.reported}`]].map(([k, l]) => btn(l, () => { S.cf = k; S.cfrom = 0; draw(); }, '', { 'aria-pressed': String((S.cf || '') === k) }))),
+      r.rows.map(c => btn([two(`${c.name} [${c.tag}]`, `${plural(c.n, 'member')} · ${plural(c.pts, 'point')} this season`), c.reports > 0 && h('small', { cls: 'sus' }, 'Reported ' + plural(c.reports, 'time'))], () => { S.clan = c.id; note(''); draw(); scrollTo(0, 0); }, 'pl')),
+      !r.rows.length && h('p', { cls: 'dim' }, S.cf ? 'No clan names have been reported.' : 'No clan matches.'),
+      (S.cfrom > 0 || r.more) && h('div', { cls: 'bar' }, btn('Previous 50', () => { S.cfrom = Math.max(0, S.cfrom - 50); draw(); }, '', { disabled: !S.cfrom }), btn('Next 50', () => { S.cfrom = (S.cfrom || 0) + 50; draw(); }, '', { disabled: !r.more })));
   },
   async claims() {
     const r = await look('claims');
@@ -248,7 +259,7 @@ function player(p) {
       h('div', { cls: 'card' }, h('h3', {}, 'Paid sides and packs'), p.packs.map(k => row(two(k.name, k.src === 'core' ? 'Original player: always has it' : k.src === 'bought' ? 'Bought ' + day(k.at) : k.src ? 'Given ' + day(k.at) : 'Does not have it'),
         k.src ? btn('Take back', () => ask(`Take the ${k.name} back from ${p.name}?`, k.src === 'bought' ? 'They paid for this. Taking it back here does not refund them.' : 'You can give it again later.', 'Take it back', () => change('revoke', { ...id, item: k.item }), { danger: true }), '', { disabled: k.src === 'core', 'aria-label': 'Take back the ' + k.name })
           : btn('Give', () => ask(`Give ${p.name} the ${k.name}?`, 'It is added to their account for free.', 'Give it', () => change('grant', { ...id, item: k.item })), '', { 'aria-label': 'Give the ' + k.name }))))),
-    results(p, id),
+    standing(p, id), results(p, id),
     h('div', { cls: 'card' }, h('h3', {}, 'Account controls'), h('div', { cls: 'grid' },
       btn('Reset the name', go('Reset this name?', `${p.name} becomes a plain Commander name until the player picks a new one.`, 'Reset the name', 'resetName', { danger: true }), '', { disabled: !!p.fw || p.me }),
       btn('Reset and ban the name', () => ask(`Ban the name "${p.name}"?`, 'They become a plain Commander name, and nobody can pick this one again. You can allow it again under Names.', 'Reset and ban', () => change('resetName', { ...id, ban: true }), { danger: true }), '', { disabled: !!p.fw || p.me }),
@@ -258,6 +269,28 @@ function player(p) {
         : btn('Suspend', go(`Suspend ${p.name}?`, 'They are signed out and cannot use this account until you lift it. Nothing is lost. They could still join a room as a guest.', 'Suspend', 'suspend', { danger: true }), '', { disabled: p.me || !act }),
       p.state === 'deleted' ? btn('Bring back', go(`Bring ${p.name} back?`, 'The account returns with everything it had.', 'Bring back', 'bringBack'), 'p')
         : btn('Delete account', go(`Delete ${p.name}?`, 'The account disappears from the game at once. You can bring it back for 30 days. After that it is erased for good.', 'Delete account', 'remove', { danger: true, need: fc(p.code) }), 'd', { disabled: p.me }))));
+}
+function standing(p, id) {
+  const s = p.score, c = p.clan; if (!s && !c) return null;
+  const number = (title, now, max, key) => btn('Correct', () => ask(title, `It is ${now} now. Use this only for a match that is no longer in their last five: cancelling one of the last five already puts the points right.`, 'Change it', v => { if (!/^\d+$/.test(v.trim()) || +v > max) throw new Fail(`Use a whole number from 0 to ${max}`); return change('correct', { ...id, [key]: +v }); }, { field: 'New number', value: String(now) }), '', { 'aria-label': title });
+  return h('div', { cls: 'grid' },
+    s && h('div', { cls: 'card' }, h('h3', {}, 'High scores'), row(two(`Season points: ${s.pts}`, s.season), number('Correct the season points', s.pts, 3400, 'pts')), row(two(`Skill rating: ${s.rating}`, s.shown ? `From ${s.n} matches` : 'Not shown yet: too few matches'), number('Correct the skill rating', s.rating, 4000, 'rating')),
+      row(two('Disputed matches', 'Players reported different results'), h('b', { cls: s.disputes ? 'sus' : '' }, String(s.disputes))),
+      s.hidden ? btn('Show in the tables again', () => ask(`Put ${p.name} back in the tables?`, 'Their points and rating are as they were.', 'Show again', () => change('hide', { ...id, on: false })), 'wide')
+        : btn('Hide from the tables', () => ask(`Hide ${p.name} from the high score tables?`, 'Use this while you look into cheating. They can keep playing, and other players stop seeing them in the tables.', 'Hide', () => change('hide', { ...id, on: true }), { danger: true }), 'wide')),
+    c && h('div', { cls: 'card' }, h('h3', {}, 'Clan'), row(two(`${c.name} [${c.tag}]`, ROLE[c.role]), btn('Open', () => { S.tab = 'clans'; S.clan = c.id; note(''); draw(); scrollTo(0, 0); }, '', { 'aria-label': 'Open the clan' }))));
+}
+function clan(c) {
+  const id = { id: c.id };
+  return h('div', { cls: 'stack narrow' }, btn('Back to all clans', () => { S.clan = null; draw(); }), h('div', {}, h('h2', {}, `${c.name} [${c.tag}]`), h('p', { cls: 'dim' }, `Made ${day(c.made)} · ${c.open ? 'open to requests' : 'invite only'} · ${plural(c.pts, 'point')}, clan battles ${c.w} won and ${c.l} lost, ${c.season}`)),
+    c.reports > 0 && h('div', { cls: 'warn' }, `Players reported this name ${plural(c.reports, 'time')}. Is it offensive?`),
+    h('div', { cls: 'bar' }, btn('Reset the name', () => ask(`Reset the name ${c.name}?`, 'It becomes a plain name such as Clan 1234, and its tag changes too. The leader can pick another one.', 'Reset the name', () => change('clanName', id), { danger: true })),
+      c.reports > 0 && btn('The name is fine', () => ask(`Keep the name ${c.name}?`, 'The reports are cleared.', 'Keep it', () => change('clanOk', id)))),
+    h('div', { cls: 'card last5' }, h('h3', {}, plural(c.members.length, 'member')), c.members.map(m => h('div', { cls: 'row' }, two(h('b', {}, m.name), `${ROLE[m.role]} · ${plural(m.pts, 'point')}${m.seen ? ' · last seen ' + day(m.seen) : ''}${m.state === 'active' ? '' : ' · account ' + m.state}`),
+      h('span', { cls: 'bar' }, btn('Account', () => { S.tab = 'accounts'; S.sel = m.pid; S.code = null; note(''); draw(); scrollTo(0, 0); }, '', { 'aria-label': 'Open the account of ' + m.name }),
+        m.role < 2 && m.state === 'active' && btn('Make leader', () => ask(`Make ${m.name} the leader?`, 'The leader now becomes an officer.', 'Make leader', () => change('clanLead', { ...id, pid: m.pid }))),
+        btn('Remove', () => ask(`Take ${m.name} out of ${c.name}?`, 'The points they earned for the clan stay until the season ends. If they are the last member, the clan closes.', 'Remove', () => change('clanOut', { ...id, pid: m.pid }), { danger: true }), '', { 'aria-label': 'Remove ' + m.name }))))),
+    h('div', { cls: 'bar' }, btn('Close this clan', () => ask(`Close ${c.name} for good?`, 'Every member leaves and its points go. The players keep their own points. Only restoring everyone from a backup brings a clan back.', 'Close the clan', () => change('clanClose', id), { danger: true, need: c.tag }), 'd')));
 }
 function results(p, id) {
   const r = p.rec, wl = x => `${x.w} won, ${x.l} lost (${Math.round(100 * x.w / Math.max(1, x.w + x.l))}%)`;
