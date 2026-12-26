@@ -161,6 +161,7 @@ export class OnlineUi {
   async connect(p: { create?: boolean; code?: string; quick?: boolean }) {
     const url = relayUrl(location.search); if (!url) return;
     this.leave();
+    this.friends?.rename($<HTMLInputElement>('#on-name').value); // a gamer tag typed just now goes first, so the room shows it
     const name = this.saveName($<HTMLInputElement>('#on-name').value);
     const c = new RelayClient(url);
     this.client = c; this.welcomed = false;

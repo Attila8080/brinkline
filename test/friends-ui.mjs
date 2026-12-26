@@ -1,6 +1,7 @@
 // Browser test: friends list, presence, invite into a room, ask to join, verified tick.
 // Run the relay first:  npm run relay   then: npm run build && RELAY=ws://localhost:8787 node test/friends-ui.mjs
 // SHOTS=dir saves screenshots.
+// BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
 import { chromium } from 'playwright-core';
 const exe = process.env.CHROME || '/opt/pw-browsers/chromium';
 const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
