@@ -1,4 +1,4 @@
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const page = await browser.newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));

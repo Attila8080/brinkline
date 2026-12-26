@@ -1,6 +1,6 @@
 // Browser test: the wheel (controller, touch, mouse) and the messages in the top middle.
 // Run: npm run build && node test/wheel-ui.mjs   Pictures go to $OUT (default /tmp).
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.env.OUT || '/tmp', url = process.env.BASE || 'file://' + new URL('../dist/index.html', import.meta.url).pathname;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
 let bad = 0; const ok = (t, v, why = '') => { if (!v) bad++; console.log((v ? 'PASS  ' : 'FAIL  ') + t + (v ? '' : ' ' + JSON.stringify(why))); };

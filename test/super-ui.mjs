@@ -1,6 +1,6 @@
 // The superweapons as a player meets them: the chip with the countdown, the powers wheel, aiming with touch, mouse and controller, and steering the wind.
 //   node build.mjs && node test/super-ui.mjs [side ...]     SHOTS=<folder> keeps pictures of every weapon at work
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname, join } from 'node:path';
 const DIST = new URL('../dist/', import.meta.url).pathname, MIME = { '.html': 'text/html', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.bin': 'application/octet-stream' };
 const srv = createServer(async (q, r) => { try { const p = decodeURIComponent(q.url.split('?')[0]); const b = await readFile(join(DIST, p === '/' ? 'index.html' : p)); r.setHeader('content-type', MIME[extname(p)] || (p === '/' ? 'text/html' : 'application/octet-stream')); r.end(b); } catch { r.statusCode = 404; r.end(); } }).listen(0);

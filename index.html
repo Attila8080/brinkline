@@ -6,9 +6,10 @@
 <title>Brinkline prototype</title>
 <meta name="claude:search" content="Brinkline is a prototype real-time strategy game drawn with coloured shapes. You build structures in base slots, capture signal masts for income, and fight an AI opponent with infantry, vehicles and air units that counter each other. It plays with touch, keyboard and mouse, or an Xbox controller, in the style of console RTS games.">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
 <style>
+/* Chakra Petch by Cadson Demak, SIL Open Font License 1.1, served with the game so no font service sees who plays */
+@font-face{font-family:"Chakra Petch";font-weight:500;font-display:swap;src:url(ui/chakra-500.woff2) format("woff2")}
+@font-face{font-family:"Chakra Petch";font-weight:700;font-display:swap;src:url(ui/chakra-700.woff2) format("woff2")}
 /* VOICE: field command console, terse and military, readable on a phone and a TV.
    IDEA: a tactical map table under a cracked power grid; the HUD is the commander's slate.
    PICTURE: the live battlefield fills the screen; menus are slates laid over it.
@@ -176,6 +177,8 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 .namerow{display:flex;gap:10px;align-items:center;margin:0 0 14px;color:var(--dim)}
 .namerow input{min-height:44px;width:min(260px,60vw);text-align:left;font-weight:700;cursor:text;background:#11160e}
 .fine{color:var(--dim);font-size:12px;margin-top:14px}
+.overlay>.panel.ask{background:rgba(18,22,16,.93);border:1px solid var(--line);border-radius:10px;padding:18px 20px}.ask p{margin:0 0 12px;max-width:66ch}.ask>.two{margin-bottom:16px}.ask .askbox{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:14px 0;background:var(--panel)}.ask .askbox h3{margin:0 0 6px;font-size:17px}.ask .two{display:grid;grid-template-columns:1fr 1fr}.ask .two .mb{margin:0}.ask .two .mb.on{border-color:var(--amber);color:var(--amber)}
+#doc{background:#14170f}#doc .panel{width:min(780px,100%)}#doc .shtop{position:sticky;top:0;z-index:2;background:#14170f;padding:6px 0}#doc article{font:16px/1.55 system-ui,sans-serif;padding:0 2px 30px}#doc h1{font-size:26px;margin:4px 0 10px}#doc h2{font-size:19px;margin:22px 0 6px}#doc li{margin:4px 0}#doc .draft{border:1px solid var(--amber);border-radius:6px;padding:8px 12px;color:var(--amber)}.seal{display:block;width:240px;height:240px;margin:30px auto 0}
 .err{color:#ff8a6a;min-height:1.4em}
 .code{display:flex;gap:8px;margin:4px 0 14px}
 .code i{width:52px;height:62px;border:2px solid #4f6a45;border-radius:8px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:34px;font-weight:700;background:#11160e}
@@ -579,7 +582,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="row" id="row-supers"><label>Superweapons</label><div class="dd" data-dd="supers"></div></div>
   </div></div>
   <div class="sh" id="sh-settings"><div class="shp"><div class="shtop"><h2><small>Setup</small>Settings</h2><button class="mb" data-shclose>Done</button></div>
-    <div class="tabs"><button class="mb tab" data-tab="display">Display</button><button class="mb tab" data-tab="effects">Effects</button><button class="mb tab" data-tab="sound">Sound</button></div>
+    <div class="tabs"><button class="mb tab" data-tab="display">Display</button><button class="mb tab" data-tab="effects">Effects</button><button class="mb tab" data-tab="sound">Sound</button><button class="mb tab" data-tab="privacy">Privacy</button></div>
     <div class="tabp" data-tab="display">
       <div class="row"><label>Camera view</label><div class="dd" data-dd="view"></div></div>
       <div class="row"><label>Camera turning</label><div class="dd" data-dd="rot"></div></div>
@@ -600,6 +603,11 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <div class="row"><label>Effects</label><div class="dd" data-dd="sfx"></div></div>
       <div class="row"><label>Voices</label><div class="dd" data-dd="voice"></div></div>
       <div class="row"><label>Subtitles</label><div class="dd" data-dd="subs"></div></div><div class="tracks"></div>
+    </div>
+    <div class="tabp" data-tab="privacy">
+      <div class="row"><label>Help improve the game</label><div class="dd" data-dd="stats"></div></div>
+      <p class="sub">On adds your finished matches and missions to running totals, such as how often each side wins. The totals hold no names, and no match is kept.</p>
+      <div class="mbs"><button class="mb" data-doc="privacy">Privacy page</button><button class="mb" data-doc="eula">Player agreement</button></div>
     </div>
     <p class="fine">Saved on this device and used in every match until you change them.</p>
   </div></div>
@@ -632,6 +640,33 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
       <p>Each unit has one ability (Y / F / Ability button) and gains up to three veterancy ranks from kills.</p>
     </div>
   </div></div>
+</div></div>
+
+<div class="overlay bgart" id="welcome"><div class="panel scrollable ask">
+  <h2>Before you play</h2>
+  <p>Brinkline is free. To play, you need to accept the player agreement. In short: play fair, choose a decent name, and look after your sign-in.</p>
+  <p>When you connect, you get an account with a gamer tag, your scores and your friends list. We don't ask for your name or email.</p>
+  <div class="mbs"><button class="mb" data-doc="eula">Read the player agreement</button><button class="mb" data-doc="privacy">Read the privacy page</button></div>
+  <div class="askbox">
+    <h3>May we count your matches?</h3>
+    <p>Your results would add to running totals that help us balance the game. No names, and no match is kept. It is up to you: the game is the same either way, and you can change it in Settings.</p>
+    <div class="mbs two" role="group" aria-label="Count my matches"><button class="mb" data-stats="yes">Yes, count them</button><button class="mb" data-stats="no">No, don't count them</button></div>
+  </div>
+  <div class="mbs"><button class="mb primary" id="b-accept" data-autofocus>Accept and play<small>you accept the player agreement</small></button></div>
+</div></div>
+
+<div class="overlay bgart" id="notice"><div class="panel scrollable ask">
+  <h2>We now count match results</h2>
+  <p>Finished matches and missions add to running totals, such as how often each side wins. They help us balance the game. The totals hold no names, and no match is kept.</p>
+  <p>Your matches count from now on unless you say no. You can change it at any time in Settings, Privacy.</p>
+  <div class="mbs two"><button class="mb" id="b-nt-yes">OK, count mine</button><button class="mb" id="b-nt-no">Don't count mine</button></div>
+  <p>There is also a privacy page and a player agreement now.</p>
+  <div class="mbs"><button class="mb" data-doc="privacy">Privacy page</button><button class="mb" data-doc="eula">Player agreement</button></div>
+</div></div>
+
+<div class="overlay" id="doc"><div class="panel scrollable">
+  <div class="shtop"><span></span><button class="mb" id="b-doc-back">Back</button></div>
+  <!--LEGAL-->
 </div></div>
 
 <div class="overlay bgart" id="training"><div class="panel tpanel">

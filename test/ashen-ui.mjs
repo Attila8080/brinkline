@@ -1,6 +1,6 @@
 // The Ashen on screen: units, traps, rigged crates, Mole, disguise and the Hauler's fuse, seen by their own side and by an enemy.
 // Run: node build.mjs && node test/ashen-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

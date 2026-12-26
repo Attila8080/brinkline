@@ -1,6 +1,6 @@
 // Training missions 4 to 9: each one set up, its script running (waves, guns, night), its objectives completed
 // with test shortcuts, its powers opened, and a lost case. Run: node build.mjs && node test/training-later.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

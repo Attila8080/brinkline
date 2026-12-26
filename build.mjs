@@ -18,9 +18,18 @@ for (const d of clans) voice.push(...readdirSync('audio/voice/' + d).filter(f =>
 const r = await build({ entryPoints: ['src/main.ts'], bundle: true, format: 'iife', target: 'es2020', minify: process.argv.includes('--min'), write: false,
   define: { __RELAY_URL__: JSON.stringify(relay), __ART__: JSON.stringify(art), __MESH__: JSON.stringify(mesh), __VOICE__: JSON.stringify(voice), __SFX__: JSON.stringify(sfxFiles), __TERRAIN__: JSON.stringify(terrain) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-const html = readFileSync('index.html', 'utf8');
+// legal/: the privacy page and the player agreement. Shown inside the game and as pages of their own (privacy.html, eula.html)
+const law = JSON.parse(readFileSync('legal/legal.json', 'utf8')), seal = existsSync('ui/seal.svg') ? '<img class="seal" src="ui/seal.svg" alt="Seal of ' + law.operator + '" width="240" height="240">' : '';
+const legal = Object.fromEntries(['privacy', 'eula'].map(k => [k, (law.draft ? '<p class="draft"><b>Draft.</b> A lawyer has not checked this text yet.</p>' : '') + readFileSync(`legal/${k}.html`, 'utf8')
+  .replaceAll('{{OPERATOR}}', law.operator).replaceAll('{{DATE}}', law.date).replaceAll('{{CONTACT}}', law.contact || '[contact address to be added]').replaceAll('{{LAW}}', law.law || '[to be decided]') + seal]));
+if (!law.contact || !law.law || law.draft) console.warn('legal/legal.json: ' + [!law.contact && 'no contact address', !law.law && 'no governing law', law.draft && 'still marked as a draft'].filter(Boolean).join(', '));
+const page = (title, body) => `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+<style>:root{color-scheme:dark}body{margin:0;background:#14170f;color:#e8eadf;font:17px/1.6 system-ui,sans-serif}main{max-width:70ch;margin:0 auto;padding:24px 18px 60px}h1{font-size:28px;line-height:1.2}h2{font-size:20px;margin:28px 0 6px}a{color:#ffd166}.draft{border:1px solid #ffd166;border-radius:6px;padding:8px 12px;color:#ffd166}.seal{display:block;width:240px;height:240px;margin:36px auto 0}</style></head>
+<body><main><p><a href="./">Brinkline</a> · <a href="privacy.html">Privacy</a> · <a href="eula.html">Player agreement</a></p>\n${body}</main></body></html>\n`;
+const html = readFileSync('index.html', 'utf8').replace('<!--LEGAL-->', () => Object.entries(legal).map(([k, t]) => `<article data-text="${k}" hidden>${t}</article>`).join('\n'));
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html.replace('/*BUNDLE*/', () => '{' + js + '}'));
+writeFileSync('dist/privacy.html', page('Brinkline privacy', legal.privacy)); writeFileSync('dist/eula.html', page('Brinkline player agreement', legal.eula));
 const audio = existsSync('audio') ? readdirSync('audio').filter(f => /^[a-z0-9_-]+\.m4a$/.test(f)) : [];
 if (audio.length) { mkdirSync('dist/audio', { recursive: true }); for (const f of audio) copyFileSync('audio/' + f, 'dist/audio/' + f); }
 if (voice.length) { for (const d of ['', ...clans]) mkdirSync('dist/audio/voice/' + d, { recursive: true }); for (const f of voice) copyFileSync('audio/voice/' + f, 'dist/audio/voice/' + f); }
@@ -28,7 +37,7 @@ if (sfxFiles.length) { mkdirSync('dist/audio/sfx', { recursive: true }); for (co
 if (art.length) { mkdirSync('dist/art', { recursive: true }); for (const f of art) copyFileSync('art/' + f, 'dist/art/' + f); }
 if (mesh.length) { mkdirSync('dist/mesh', { recursive: true }); for (const k of mesh) for (const e of ['.bin', '.webp']) copyFileSync('mesh/' + k + e, 'dist/mesh/' + k + e); }
 if (terrain.length) { mkdirSync('dist/terrain', { recursive: true }); for (const f of terrain) copyFileSync('terrain/' + f, 'dist/terrain/' + f); }
-const ui = existsSync('ui') ? readdirSync('ui').filter(f => /^[a-z0-9_-]+\.(jpg|png)$/.test(f)) : [];
+const ui = existsSync('ui') ? readdirSync('ui').filter(f => /^[a-z0-9_-]+\.(jpg|png|svg|woff2)$/.test(f)) : [];
 if (ui.length) { mkdirSync('dist/ui', { recursive: true }); for (const f of ui) copyFileSync('ui/' + f, 'dist/ui/' + f); }
 // guide/: pictures for the unit guide, <unit or building>.webp
 const guide = existsSync('guide') ? readdirSync('guide').filter(f => /^[a-z0-9_]+\.webp$/.test(f)) : [];

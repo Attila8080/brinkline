@@ -41,6 +41,7 @@ summary::after{content:"";flex:none;width:9px;height:9px;margin:0 4px;border:sol
 .code{margin:10px 0;padding:12px;border:1.5px dashed #ffd166;border-radius:8px;text-align:center}.code b{display:block;font-size:30px;letter-spacing:.1em;color:#ffd166}
 .warn{background:#3a3010;border:1px solid #ffd166;border-radius:10px;padding:12px 16px;color:#ffe3a0}
 @media(max-width:600px){.last5 .row{flex-direction:column;align-items:stretch}.last5 .row>:last-child{max-width:none;text-align:left}.last5 .row .bar{margin-top:0}}
+.few{opacity:.55}.worth{padding:9px 0;border-top:1px solid #2c3325}
 .ok{color:#9fffb0}.sus{color:#ff9a7a}
 dialog{width:calc(100% - 32px);max-width:480px;background:#1b2016;color:inherit;border:1.5px solid #6b7a5c;border-radius:12px;padding:22px}dialog::backdrop{background:rgba(8,10,6,.82)}
 dialog h2{font-size:24px}
@@ -76,6 +77,7 @@ const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month
 const time = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fc = c => c.slice(0, 3) + '-' + c.slice(3);
 const left = t => { const d = Math.max(0, Math.ceil((t - Date.now()) / 864e5)); return d === 0 ? 'erased tonight' : 'erased in ' + d + (d === 1 ? ' day' : ' days'); };
+const games = n => n + (n === 1 ? ' match' : ' matches');
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const enc = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const dec = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -163,7 +165,7 @@ $('#b-in').addEventListener('click', tryLock(async () => { await api('login', { 
 $('#b-setup').addEventListener('click', tryLock(async () => { const name = $('#setup-name').value; await api('setup', { key: $('#setup-key').value, label: name, cred: await makeKey({ for: 'setup' }, name) }); $('#setup-key').value = ''; }));
 
 // ---------- sections ----------
-const TABS = [['accounts', 'Accounts'], ['clans', 'Clans'], ['backups', 'Backups'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['log', 'Log'], ['keys', 'Passkeys']];
+const TABS = [['accounts', 'Accounts'], ['clans', 'Clans'], ['backups', 'Backups'], ['claims', '4-way'], ['deleted', 'Deleted'], ['names', 'Names'], ['game', 'Game'], ['log', 'Log'], ['keys', 'Passkeys']];
 function nav() {
   const c = S.counts, n = { claims: c.claims, clans: c.reported, deleted: c.deleted };
   const tabs = TABS.map(([k, l], i) => btn(n[k] ? `${l} (${n[k]})` : l, () => { $('#nav').className = 'bar'; visit({ tab: k, clan: null }); }, i > 2 ? 'x' : '', { 'aria-pressed': String(S.tab === k) }));
@@ -190,7 +192,50 @@ const SIZE = { other: 'mixed teams', ffa3: 'three players, all against all', ffa
 const ROLE = ['Member', 'Officer', 'Leader'];
 const DEVICE = { device: 'Another device' };
 const mapName = m => m ? (m[0].toUpperCase() + m.slice(1)).replace(/-/g, ' ') : 'Unknown map';
+// the Game tab: match statistics (server/stats.ts). name: an internal key in plain words
+const plain = k => k ? (k[0].toUpperCase() + k.slice(1)).replace(/[-_]/g, ' ') : '';
+const CAMP = { us: 'US', as: 'Ashen', an: 'Recast', vl: 'Veil', sd: 'Shards', el: 'Elders', fn: 'Finale' };
+const mission = id => { const [a, b] = id.split('-'); return a === 'fn' ? 'Finale' : `${CAMP[a] || a} mission ${+b.replace('t', '')}`; };
+const DEV = { touch: 'Touch', mouse: 'Mouse and keyboard', gamepad: 'Controller' }, LEVEL = l => `${plain(l.level)}${l.many ? ', more than one enemy' : ''}, ${l.exp} players`;
+const WORTH = {
+  side: r => `${SIDE[r.side]} beats ${SIDE[r.foe]} more than it should: ${r.won}% of ${r.n}, where the players' ratings said ${r.fair}%.`,
+  hard: r => `The ${r.level} computer may be too hard: ${r.exp} players won ${r.won}% of ${r.done} finished matches.`,
+  easy: r => `The ${r.level} computer may be too easy: ${r.exp} players won ${r.won}% of ${r.done} finished matches.`,
+  mission: r => `${mission(r.id)} on ${r.diff}: ${r.gone}% of ${r.n} tries were given up${r.when ? `, mostly ${r.when === 'early' ? 'near the start' : 'near the end'}` : ''}.`,
+  unit: r => `${plain(r.unit)}: players who build it win ${r.won}% of ${r.n} matches.`,
+  map: r => `${mapName(r.map)}: starting place ${r.seat} wins ${r.won}% of ${r.n}.`,
+};
+// every list of the page as [title, note, lines of [text, figure, how many it rests on]]
+function gameLists(s) {
+  const pc = r => `${r.won}% won`, unit = r => [plain(r.unit), `${pc(r)} · ${r.built} built, ${r.lost} lost a match`, r.n], power = r => [plain(r.power), `${pc(r)} · used ${r.uses} times a match`, r.n];
+  return [
+    ['Side against side', 'People only. Expected is what the ratings of the players predicted.', s.sides.map(r => [`${SIDE[r.side]} against ${SIDE[r.foe]}`, `${pc(r)} · expected ${r.fair}%`, r.n])],
+    ['Units', 'People only, for players who built the unit.', s.units.map(unit)],
+    ['Powers', 'People only, for players who used the power.', s.powers.map(power)],
+    ['Maps and starting places', 'People only.', s.maps.map(r => [`${mapName(r.map)}, place ${r.seat}`, pc(r), r.n])],
+    ['Kinds of match', '', s.kinds.map(r => [`${plain(SIZE[r.size] || r.size)}, ${(MODE[r.mode] || r.mode).toLowerCase()}`, games(r.n), null])],
+    ['Length of matches', '', s.lengths.map(r => [r.what, games(r.n), null])],
+    ['Played on', 'People only.', s.devices.map(r => [DEV[r.dev] || r.dev, pc(r), r.n])],
+    ['Computer levels', 'Sent by players\' browsers, so use it for difficulty and not for balance between people. Given up includes closing the game.', s.levels.map(r => [LEVEL(r), `${r.won}% won · ${r.quit}% given up`, r.n])],
+    ['Missions', 'Sent by players\' browsers. Closed means the game was shut before the end.', s.missions.map(r => [`${mission(r.id)}, ${r.diff}`, `${r.won}% won · ${r.lost}% lost · ${r.quit}% gave up · ${r.shut}% closed`, r.n])],
+    ['First steps of new players', 'Only new players who agreed to be counted.', s.steps.map(r => [r.what, String(r.n), null])],
+    ['Units with a computer player in the match', '', s.unitsAi.map(unit)],
+    ['Powers with a computer player in the match', '', s.powersAi.map(power)],
+  ];
+}
+const gameText = s => [`Brinkline match statistics, balance version ${s.ver}${s.since ? ', since ' + day(s.since) : ''}`, 'Worth a look', ...(s.look.length ? s.look.map(r => '- ' + WORTH[r.k](r)) : ['- nothing yet']), 'Accounts that have played each side online: ' + (Object.entries(s.players).map(([k, n]) => `${SIDE[k]} ${n}`).join(', ') || 'none'),
+  ...gameLists(s).flatMap(([t, n, l]) => l.length ? ['', t + (n ? ` (${n})` : ''), ...l.map(([a, b, c]) => `- ${a}: ${b}${c === null ? '' : ` (${c}${c < s.enough ? ', too few to go by' : ''})`}`)] : [])].join('\n');
 const VIEW = {
+  async game() {
+    const s = (await look('stats', { ver: S.ver })).stats, lists = gameLists(s);
+    return h('div', { cls: 'stack' }, h('h2', {}, 'Game'),
+      h('p', { cls: 'dim' }, `Totals of finished matches, with nothing about who played. ${s.since ? `Counting since ${day(s.since)}.` : 'Nothing has been counted yet.'} Grey lines rest on fewer than ${s.enough} and can still change a lot.`),
+      h('div', { cls: 'bar' }, s.vers.length > 1 && pick1('Balance version', s.vers.map(v => [v, `Balance version ${v}`]), s.ver, v => { S.ver = +v; }),
+        btn('Copy everything as text', async () => { try { await navigator.clipboard.writeText(gameText(s)); note('Copied. Paste it to Claude for the next balance round.'); } catch { save('brinkline-statistics.txt', gameText(s), 'text/plain'); } }, 'p')),
+      card('Worth a look', s.look.length ? String(s.look.length) : 'Nothing yet', true, s.look.map(r => h('p', { cls: 'worth' }, WORTH[r.k](r))), !s.look.length && h('p', { cls: 'dim' }, `Gaps bigger than chance show here once enough matches are in.`)),
+      h('div', { cls: 'grid' }, lists.map(([t, n, l]) => card(t, l.length ? String(l.length) : 'Nothing yet', false, n && h('p', { cls: 'dim' }, n), l.map(([a, b, c]) => { const few = c !== null && c < s.enough, x = c === null ? row(a, h('b', {}, b)) : row(two(a, b), h('b', {}, games(c))); if (few) x.classList.add('few'); return x; }),
+        !l.length && h('p', { cls: 'dim' }, 'Nothing yet.'), t === 'Side against side' && Object.keys(s.players).length > 0 && h('p', { cls: 'dim' }, 'Accounts that have played each side online: ' + Object.entries(s.players).map(([k, v]) => `${SIDE[k]} ${v}`).join(', ') + '. With few accounts, one keen player can tilt a side.')))));
+  },
   async accounts() {
     const [r, one] = await Promise.all([look('accounts', { f: S.f, q: S.q, from: S.from }), S.sel && look('account', { pid: S.sel }).catch(e => { S.sel = null; if (e.message === 'Locked') throw e; return null; })]);
     S.counts = r.counts;

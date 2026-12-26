@@ -112,7 +112,7 @@ export class FriendsClient {
         if (mine) this.onSignedIn(mine.name);
         break;
       }
-      case 'ac': case 'prog': case 'aiok': case 'tagok': this.onAccount(m); break; // the account page (account-ui.ts)
+      case 'ac': case 'prog': case 'aiok': case 'gsok': case 'tagok': this.onAccount(m); break; // the account page (account-ui.ts)
       case 'fwres': { const me = (m.d as any[])?.find(x => x.slot === this.fw?.member); if (me) this.onNote(`4-way ranking: ${me.delta >= 0 ? '+' : ''}${me.delta}`); break; }
       case 'fwask': this.onNote(`${m.name} asks to be ${m.slot} in 4-way`); break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;

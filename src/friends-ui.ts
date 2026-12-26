@@ -2,6 +2,8 @@
 // incoming invites and join requests, and the backup and privacy screen.
 // Works with a controller (menus are plain buttons), touch and keyboard + mouse.
 
+import { whenAgreed } from './consent';
+import { Counter } from './count';
 import qrcode from 'qrcode-generator';
 import { AccountUi } from './account-ui';
 import { TAG_RULE, tagOk } from './record';
@@ -46,7 +48,7 @@ export class FriendsUi {
   pendingPair = '';
   fw: FourwayUi;
   sc: ScoresUi;
-  acct: AccountUi; meFrom = '#online'; private wasOn = false; private noteAt = 0;
+  acct: AccountUi; count: Counter; meFrom = '#online'; private wasOn = false; private noteAt = 0;
   pairAsk: { code: string; dev: string } | null = null;
   qrFor = '';
   invited = new Set<string>();
@@ -57,8 +59,8 @@ export class FriendsUi {
     this.fw = new FourwayUi(this, url);
     this.sc = new ScoresUi(this);
     this.fc.onScores = m => this.sc.handle(m); this.fc.onHello = () => this.sc.hello();
-    this.acct = new AccountUi(this.fc, store);
-    this.fc.onAccount = m => { if (m.k === 'me') this.acct.ready(); else if (m.k === 'gone') this.acct.clear(); else if (m.k === 'tagok') this.nameNote('Saved: that gamer tag is yours'); else if (m.k === 'err') this.nameNote(m.msg); else { this.acct.handle(m); if (m.k === 'ac' && Date.now() - this.noteAt > 8000) this.nameNote(''); } };
+    this.acct = new AccountUi(this.fc, store); this.count = new Counter(m => this.fc.send(m), store);
+    this.fc.onAccount = m => { if (m.k === 'me') { this.acct.ready(); this.count.flush(); } else if (m.k === 'gsok') this.count.acked(+m.id); else if (m.k === 'gone') this.acct.clear(); else if (m.k === 'tagok') this.nameNote('Saved: that gamer tag is yours'); else if (m.k === 'err') this.nameNote(m.msg); else { this.acct.handle(m); if (m.k === 'ac' && Date.now() - this.noteAt > 8000) this.nameNote(''); } };
     $('#b-account').hidden = false;
     $('#b-account').addEventListener('click', () => this.openMe('#start'));
     this.fc.onChange = () => this.render();
@@ -106,7 +108,7 @@ export class FriendsUi {
       this.pendingAdd = f;
       q.delete('friend'); try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch { /* ignore */ }
     }
-    this.fc.start();
+    whenAgreed(() => this.fc.start()); // this makes the account on the server, so a new player accepts first
     setInterval(() => this.tick(), 1000);
   }
 

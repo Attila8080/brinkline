@@ -268,9 +268,11 @@ export class Room {
   facts(winners: number[] | null, agree: number[]): MatchOver | undefined {
     const ps = this.cfg.players as any[], end = Date.now(), secs = Math.max(0, Math.round((end - this.startedAt) / 1000));
     // the facts most of the believed games gave
-    const said = agree.map(i => this.rows.get(i)).filter(x => !!x).map(x => JSON.stringify(x));
-    const most = said.sort((a, b) => said.filter(x => x === b).length - said.filter(x => x === a).length)[0];
-    const f = most ? JSON.parse(most) as { map: string; rows: number[][]; kinds: [number[], number[]][] | null } : null;
+    const said = agree.map(i => this.rows.get(i)).filter(x => !!x);
+    const common = (l: string[]) => l.sort((a, b) => l.filter(x => x === b).length - l.filter(x => x === a).length)[0];
+    const most = common(said.map(x => JSON.stringify({ map: x.map, rows: x.rows }))), f = most ? JSON.parse(most) as { map: string; rows: number[][] } : null;
+    // units and powers apart: only the statistics use them, so games that disagree here still agree on the match
+    const kinds = JSON.parse(common(said.filter(x => x.kinds).map(x => JSON.stringify(x.kinds))) || 'null') as [number[], number[]][] | null;
     const stay = this.stayed(), away = (p: any) => p.peer !== undefined && (f ? !!f.rows[p.pid][7] : !stay.includes(p.peer) && !this.results.has(p.peer)) && this.leftAt.has(p.peer);
     const early = (p: any) => away(p) && this.leftAt.get(p.peer)! - this.startedAt < LEAVE_MS;
     const alone = winners ? this.walkover(f?.rows || null) : null; // whoever stayed wins, however the match against the computer that took over went
@@ -288,7 +290,7 @@ export class Room {
         fc: this.starters.get(p.peer) || '', side: p.side, team: p.team, foes: [...new Set(ps.filter(q => q.team !== p.team).map(q => q.side))] as string[],
         r: !winners ? R.none : away(p) || !won(p) ? R.loss : R.win, left: away(p), place: order.indexOf(p) + 1, score: r[5],
         kills: r[0], lost: r[1], masts: r[2], caps: r[3], powers: r[4], grade: m[0], apm: m[1],
-        seat: p.pid, skip: this.skip.has(p.peer), dev: m[2], units: f?.kinds?.[p.pid][0] || [], used: f?.kinds?.[p.pid][1] || [] }; }),
+        seat: p.pid, skip: this.skip.has(p.peer), dev: m[2], units: kinds?.[p.pid][0] || [], used: kinds?.[p.pid][1] || [] }; }),
     };
   }
 

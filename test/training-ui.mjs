@@ -1,6 +1,6 @@
 // Training missions in the browser: menu, briefing, each mission played through (with test shortcuts), progress saved,
 // next mission opens, a lost mission, phone / PC / TV layouts. Run: node build.mjs && node test/training-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

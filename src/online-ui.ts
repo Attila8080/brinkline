@@ -1,6 +1,7 @@
 // Online screens: name, create/join, the controller-friendly code picker, and the lobby.
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
+import { counted, whenAgreed } from './consent';
 import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
 import { openSides } from './unlocks';
@@ -92,7 +93,7 @@ export class OnlineUi {
     }
     // a shared link like ...?room=ABCDE opens the join screen with the code filled in
     const room = cleanCode(new URLSearchParams(location.search).get('room') || '');
-    if (room.length === CODE_LEN && url) setTimeout(() => this.openJoin(room), 0);
+    if (room.length === CODE_LEN && url) whenAgreed(() => setTimeout(() => this.openJoin(room), 0));
     if (url) this.friends = new FriendsUi(this, url);
   }
 
@@ -171,7 +172,7 @@ export class OnlineUi {
     // a one-use ticket from the friends hub lets friends in the room see a verified tick beside our name
     const t = this.friends ? await this.friends.fc.ticket() : '';
     if (this.client !== c) return;
-    c.open({ ...p, name, t });
+    c.open({ ...p, name, t, skip: !counted() });
   }
 
   leave() {

@@ -24,7 +24,14 @@ Reviewed 2026-12-09 for v0.3.
   each other's friend code. Clan names pass a word filter and can be reported; the points of an erased member stay with the
   clan under a random id.
 - The browser keeps a copy of the account, and a match history of its own, on that device only (localStorage).
-- The page loads its font from Google Fonts (as v0.2 did), so Google sees page visits.
+- The page loads nothing from other companies: its font (Chakra Petch, SIL Open Font License 1.1) is served with the game.
+- Match statistics (`src/stats.ts`, `server/stats.ts`): totals for balancing the game, in a database of their own
+  (`StatsDO`) that is only ever told numbers to add, never who played. New players are counted only after saying yes on
+  the welcome page, apart from accepting the player agreement; people who played before are told by a notice and can switch
+  it off there or in Settings. The relay leaves out anyone who switched it off. Numbers sent by a browser (matches against
+  the computer, missions, first steps) are checked for shape and limited to 80 a day per account.
+- A new player's browser contacts the relay, and so gets an account, only after they accept the player agreement
+  (`src/consent.ts`). The texts are in `legal/`; the build prints what is still missing in `legal/legal.json`.
 
 ## Abuse protection
 - Room codes: 5 letters from 20 (3.2 million codes). Each address may open at most 20 connections a

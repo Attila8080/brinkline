@@ -1,7 +1,7 @@
 // The campaign menu in the browser: seven campaigns, what is locked, every briefing fits, a pack's free mission starts, the
 // last win earns the title, the finale's side picker. Phone, PC and TV with a controller.
 // Run: node build.mjs && node test/campaigns-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

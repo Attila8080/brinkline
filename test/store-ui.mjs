@@ -1,7 +1,7 @@
 // The store and the locks, as a new player meets them: locked sides and powers can be seen but not picked, nothing can be bought,
 // a finished mission opens a power, and the four original players have every side.
 // Run: node build.mjs && node test/store-ui.mjs [folder for screenshots]
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2]; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

@@ -1,6 +1,6 @@
 // Browser test: quick messages on a phone (touch), a PC (mouse + keyboard) and a TV with a controller, in one 2v2.
 // Run the relay first (npm run relay), npm run build, then: node test/say-ui.mjs   Pictures go to $OUT (default /tmp).
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.env.OUT || '/tmp', url = 'file://' + new URL('../dist/index.html', import.meta.url).pathname + '?relay=' + (process.env.RELAY || 'ws://localhost:8787');
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
 let bad = 0; const ok = (t, v, why = '') => { if (!v) bad++; console.log((v ? 'PASS  ' : 'FAIL  ') + t + (v ? '' : ' ' + why)); };

@@ -112,8 +112,9 @@ export interface PlayerStats {
   prodIdle: number; prodTotal: number; // production-building seconds idle / existing
   powers: number; cpEarned: number; // commander powers used, ★ earned
   captures: number; // enemy buildings taken with engineers
+  made: Record<string, number>; gone: Record<string, number>; pw: Record<string, number>; // units built, units lost and powers used, by kind (match statistics)
 }
-export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0, captures: 0 });
+export const newStats = (): PlayerStats => ({ kills: 0, lost: 0, crates: 0, towersTaken: 0, supplyEarned: 0, cmds: 0, dmg: 0, dmgCounter: 0, valueKilled: 0, valueLost: 0, bankSum: 0, samples: 0, mastShare: 0, prodIdle: 0, prodTotal: 0, powers: 0, cpEarned: 0, captures: 0, made: {}, gone: {}, pw: {} });
 
 export interface SimEvent {
   t: 'shot' | 'boom' | 'death' | 'ready' | 'built' | 'tower' | 'attacked' | 'crate' | 'tier' | 'win' | 'heal' | 'ability' | 'sold' | 'research' | 'power' | 'strike' | 'rank' | 'upgraded'
@@ -439,7 +440,7 @@ export class World {
         const d = POWERS[c.kind] && powerOf(pl.side, c.kind);
         if (!d || !powersFor(pl.side).includes(c.kind) || !pl.loadout.includes(c.kind) || !this.canAim(cmd.player, c.kind, c.x, c.y)) return;
         if ((pl.tier < d.tier && !this.freePowerTier) || pl.cp < d.cost || (pl.pready[c.kind] || 0) > this.tick) return;
-        pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++;
+        pl.cp -= d.cost; pl.pready[c.kind] = this.tick + sec(d.cd); pl.stats.powers++; pl.stats.pw[c.kind] = (pl.stats.pw[c.kind] || 0) + 1;
         const dir = DIR8[((c.dir | 0) % 8 + 8) % 8];
         this.zones.push({ id: this.zoneId++, kind: c.kind, owner: cmd.player, x: c.x, y: c.y, r: d.r, dx: dir[0], dy: dir[1],
           start: this.tick + sec(d.delay), end: this.tick + sec(d.delay) + sec(d.dur), n: 0 });
@@ -971,7 +972,7 @@ export class World {
       else for (const p of ps) this.removeEnt(p, died);
     }
     if (e.type === 'unit') {
-      const pl = this.players[e.jackT > 0 ? e.jackOf : e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) pl.stats.lost++; }
+      const pl = this.players[e.jackT > 0 ? e.jackOf : e.owner]; if (pl) { pl.pop -= UNITS[e.kind].pop; if (died) { pl.stats.lost++; if (pl.alive) pl.stats.gone[e.kind] = (pl.stats.gone[e.kind] || 0) + 1; } }
       if (died) this.events.push({ t: 'death', owner: e.owner, x: e.x, y: e.y, kind: e.kind, cls: UNITS[e.kind].cls, id: e.id });
       if (died && pl?.alive) { // the Ashen's vehicles go out with a bang
         const d = UNITS[e.kind];
@@ -1240,7 +1241,7 @@ export class World {
         b.prodT++;
         const ud = UNITS[b.queue[0]];
         if (b.prodT >= this.trainTicks(b, b.queue[0])) {
-          const kind = b.queue.shift()!; b.prodT = 0;
+          const kind = b.queue.shift()!, made = this.players[b.owner].stats.made; b.prodT = 0; made[kind] = (made[kind] || 0) + 1;
           const base = this.get(b.base) || b;
           const u = this.spawnUnit(kind, b.owner, b.x + (base.rallyX > b.x ? b.radius + 8 : -b.radius - 8), b.y + 10);
           if (b.lvl >= 3) { u.vet = FACTORY.vetRank; u.kills = RULES.vetKills[FACTORY.vetRank - 1]; }

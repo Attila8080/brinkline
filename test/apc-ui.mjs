@@ -1,5 +1,5 @@
 // Touch flow for the APC, crates and a Command-base breach on a phone-sized screen. Saves screenshots to /tmp/apc-*.png.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const page = await ctx.newPage();

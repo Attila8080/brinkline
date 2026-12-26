@@ -2,7 +2,7 @@
 // a room, the 4-way area, Quick Match and the results of an online match.
 // Run the relay first:  npm run relay   then: npm run build && node test/tag-ui.mjs [folder for screenshots]
 // BASE=http://localhost:PORT/index.html (dist served by any web server) is steadier: Chromium sometimes forgets a file:// page's storage.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 const out = process.argv[2], relay = process.env.RELAY || 'ws://localhost:8787'; let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });

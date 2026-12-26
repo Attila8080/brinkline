@@ -2,7 +2,10 @@
 // that ends with points for both. Starts its own relay with a few made-up players.
 // Run: npm run scoresuitest [-- folder for screenshots]
 import './env';
-import { chromium, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
+// @ts-ignore: plain JavaScript, as the other browser tests use it
+import { chromium as shared } from './browser.mjs';
+const chromium = shared as typeof import('playwright-core').chromium;
 import { startRelay } from '../server/node-relay';
 import { R, tagNorm } from '../src/record';
 import { MatchOver, Seat } from '../server/account';

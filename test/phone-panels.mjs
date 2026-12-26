@@ -1,6 +1,6 @@
 // Phone check for the start screen: every setup panel and every dropdown list can be swiped to its last option,
 // sideways and upright, with the panels shown as pop-ups (as on a real phone, not inline as other tests see them).
-import { chromium, devices } from 'playwright-core';
+import { chromium, devices } from './browser.mjs';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 let fails = 0; const errs = [];
 const check = (ok, what, info = '') => { if (!ok) fails++; console.log(ok ? 'PASS' : 'FAIL', what, info); };
