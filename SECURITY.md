@@ -37,13 +37,16 @@ Reviewed 2026-12-09 for v0.3.
 - Orders from other players are checked for shape before they run, and the game checks that every order
   is for the sender's own units and buildings. The relay stamps who sent each message, so nobody can
   give orders for someone else.
+- Quick messages are ready-made lines only (`src/say.ts`); nobody can type. The relay passes on known lines
+  only, rebuilds each one so nothing else can ride along, sends team lines to the team only, and drops more
+  than 4 at once or one every 3 seconds. Players can mute each other for the match. Nothing is stored.
 - Worst case: someone uses up the free plan's daily allowance, and online play stops until midnight UTC.
   The free plan has no card attached, so there is never a bill.
 
 ## Anti-cheat (added December 2026)
 - The relay starts every match itself: it checks the host's settings (seats, teams, AI levels, input delay),
   drops anything unknown, cleans names and picks the random seed, so nobody can choose a seed or map roll.
-- Players who are not seated when the match starts are removed. After the start, only game frames pass
+- Players who are not seated when the match starts are removed. After the start, only game frames and quick messages pass
   (at most 50 orders each); before it, only the host may change the lobby and guests may only ask for a colour.
 - Out-of-sync vote: every second each player reports a checksum of the game. When a clear majority agrees,
   anyone who disagrees is removed and an AI takes over their side on every screen at the same tick.
