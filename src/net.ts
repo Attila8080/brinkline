@@ -112,7 +112,7 @@ export class RelayClient {
 
   constructor(public url: string) {}
 
-  open(params: { create?: boolean; code?: string; quick?: boolean; name: string; t?: string; skip?: boolean }) { // skip: leave me out of the match statistics
+  open(params: { create?: boolean; code?: string; quick?: boolean; name: string; t?: string; skip?: boolean; build?: string }) { // skip: leave me out of the match statistics
     const u = new URL(this.url.replace(/\/+$/, '') + '/ws');
     if (params.create) u.searchParams.set('create', '1');
     if (params.code) u.searchParams.set('code', params.code);
@@ -121,6 +121,7 @@ export class RelayClient {
     u.searchParams.set('v', String(PROTOCOL));
     if (params.t) u.searchParams.set('t', params.t);
     if (params.skip) u.searchParams.set('ns', '1');
+    if (params.build) u.searchParams.set('b', params.build); // a match is only recorded when everyone plays the same version
     const ws = new WebSocket(u.toString());
     this.ws = ws;
     ws.onmessage = ev => {

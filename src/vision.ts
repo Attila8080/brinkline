@@ -30,6 +30,7 @@ export class Vision {
   alpha: Float32Array; // displayed alpha (eases toward target, so reveals fade in instead of popping)
   lastTick = -999;
   allSeen = false;
+  all = false; // watching a recording from above: nothing is hidden
   ghosts = new Map<number, Ent>(); // enemy buildings as last seen
   mask: HTMLCanvasElement; mctx: CanvasRenderingContext2D; img: ImageData;
   comp: HTMLCanvasElement; cctx: CanvasRenderingContext2D;
@@ -76,7 +77,7 @@ export class Vision {
     if (w.tick === this.lastTick) return;
     this.lastTick = w.tick;
     const pl = w.players[this.me];
-    this.allSeen = !FOG.on || !pl || !pl.alive || w.winner >= 0; // knocked out or match over: see everything
+    this.allSeen = this.all || !FOG.on || !pl || !pl.alive || w.winner >= 0; // knocked out or match over: see everything
     const now = w.vis[this.team], seen = w.seen[this.team];
     // target alpha, then a small blur so the edge of sight is a soft drift, not a staircase
     const C = this.cols, R = this.rows, raw = new Float32Array(C * R);

@@ -9,8 +9,9 @@ import type { Sql } from '../friends';
 export const IDLE_MS = 15 * 60e3, MAX_MS = 2 * 3600e3, CHAL_MS = 2 * 60e3, ADDKEY_MS = 5 * 60e3, WEEK_MS = 7 * 864e5, KEEP_MS = 30 * 864e5;
 const CHUNK = 1_000_000, KEY_TRIES = 5;
 const COOKIE = '__Host-admin';
-const LOOK = new Set(['accounts', 'account', 'claims', 'names', 'clans', 'clan', 'stats']);
-const CHANGE = new Set(['recover', 'suspend', 'unsuspend', 'remove', 'bringBack', 'erase', 'signOutAll', 'removeWay', 'resetName', 'claimYes', 'claimNo', 'claimFree', 'exportOne', 'amend', 'grant', 'revoke', 'unban', 'correct', 'hide', 'clanOk', 'clanName', 'clanLead', 'clanOut', 'clanClose']);
+const LOOK = new Set(['accounts', 'account', 'claims', 'names', 'clans', 'clan', 'stats', 'recs', 'recList']);
+const LOGGED = new Set(['recWatch', 'recRead', 'recGet']); // looks that open what people did: written in the log
+const CHANGE = new Set(['recover', 'suspend', 'unsuspend', 'remove', 'bringBack', 'erase', 'signOutAll', 'removeWay', 'resetName', 'claimYes', 'claimNo', 'claimFree', 'exportOne', 'amend', 'grant', 'revoke', 'unban', 'correct', 'hide', 'clanOk', 'clanName', 'clanLead', 'clanOut', 'clanClose', 'recOff', 'recOn', 'recExtend', 'recWipe', 'recDrop']);
 const OWN = new Set(['rollback', 'restoreAll', 'download', 'import', 'addKey', 'dropKey']); // changes handled here, with a passkey check too
 
 export interface Cfg { setupKey: string }
@@ -148,6 +149,7 @@ export class AdminCore {
   async order(b: any, s: { h: string; cid: string; addkey: number; label: string }, origin: string): Promise<any> {
     const op = String(b.op), a = b.args && typeof b.args === 'object' ? b.args : {};
     if (LOOK.has(op)) return this.hub(op, a);
+    if (LOGGED.has(op)) { const r = await this.hub(op, a); if (r.ok) this.log(s.label, r.note); return r; }
     if (op === 'log') { const before = Number.isInteger(a.before) ? a.before : Number.MAX_SAFE_INTEGER; const rows = this.sql('SELECT id, at, who, what FROM log WHERE id < ? ORDER BY id DESC LIMIT 101', before); return { ok: true, more: rows.length > 100, rows: rows.slice(0, 100) }; }
     if (op === 'backups') return { ok: true, rows: this.sql('SELECT id, at, why, n FROM backups ORDER BY id DESC') };
     if (op === 'keys') return { ok: true, rows: this.sql('SELECT cid AS id, label, created, used FROM keys ORDER BY created').map(k => ({ ...k, here: k.id === s.cid })) };
@@ -227,6 +229,7 @@ export class AdminCore {
     if (!due.ok) throw new Error('nightly: ' + due.msg);
     for (const n of due.names) this.log('Nightly', `Erased ${n} for good: 30 days after it was deleted`);
     if (due.unused.length) this.log('Nightly', `Erased ${due.unused.length} account${due.unused.length > 1 ? 's' : ''} never used and not seen for 30 days: ${due.unused.slice(0, 5).join(', ')}${due.unused.length > 5 ? '…' : ''}`);
+    if (due.recs) this.log('Nightly', `Deleted ${due.recs} match recording${due.recs > 1 ? 's' : ''} whose time was up`);
     for (const pid of due.damaged.slice(0, 50)) await this.mend(pid); // before the copy, so damage never pushes the good copies out
     const n = await this.backup('Nightly');
     this.thin();

@@ -17,7 +17,8 @@ export const STALL_MS = 20 * 1000;  // in a match, a player silent this long whi
 import { MatchOver, LEAVE_MS } from './account';
 import { R } from '../src/record';
 import { cleanTag } from '../src/tagcode';
-import { cleanList, ST_POWERS, ST_UNITS } from '../src/stats';
+import { Tape, Recording, okBuild } from '../src/recording';
+import { cleanList, STATS_VER, ST_POWERS, ST_UNITS } from '../src/stats';
 // Quick messages (ready-made lines): the only ones that exist, and how often one person may send them
 export const SAY_KEYS = ['attack', 'help', 'defend', 'omw', 'wait', 'yes', 'no', 'luck', 'gg', 'nice', 'thanks', 'sorry', 'truce', 'leader', 'minute']; // keep in sync with src/say.ts
 export const SAY_BURST = 4, SAY_EVERY_MS = 3000;
@@ -95,7 +96,7 @@ const sizeOf = (teams: number[]) => {
   return ({ 11: '1v1', 111: 'ffa3', 1111: 'ffa4', 22: '2v2', 12: '1v2', 13: '1v3' } as Record<string, string>)[n] || 'other';
 };
 
-interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; skip: boolean; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
+interface PeerConn { id: number; name: string; fc: string; tag: string; side: string; skip: boolean; rec: string; build: string; sock: Sock; tokens: number; last: number; heard: number; says: number; saidAt: number }
 
 export class Room {
   peers = new Map<number, PeerConn>();
@@ -119,6 +120,9 @@ export class Room {
   leftAt = new Map<number, number>();     // who left the running match, and when
   // players and winners: for the 4-way rating (empty when it should not be rated). over: for everyone's wins and losses
   onResult: (r: { players: string[]; winners: string[]; over?: MatchOver }) => void = () => {};
+  // A recording of the match: only when every person in it said yes and all play the same version. Handed over when it ends
+  tape: Tape | null = null;
+  onTape: (t: { rec: Recording; who: [number, string][] }) => void = () => {};
   // Quick Match room: the relay runs the lobby (seats, countdown, AI fill, start); nobody can change settings or kick.
   quick = false;
   quickDue = 0;      // when the match starts on its own (0 = waiting for a second person)
@@ -141,12 +145,13 @@ export class Room {
   // fc: the player's friend code, only when the friends hub vouched for it (a one-use ticket)
   // tag: their insignia, from the hub as well; for show only, it is no part of the match
   // skip: they switched the match statistics off
-  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = '', skip = false): number {
+  // rec: their account, if they said yes to recording (the hub vouches for it). build: the game version they play
+  join(sock: Sock, rawName: string | null, creating: boolean, fc = '', tag = '', skip = false, rec = '', build = ''): number {
     if (this.closed) { Room.refuse(sock, 'That room has closed'); return -1; }
     if (!creating && this.empty) { Room.refuse(sock, 'No room with that code'); return -1; }
     if (this.locked) { Room.refuse(sock, 'That match has already started'); return -1; }
     if (this.peers.size >= MAX_PEERS) { Room.refuse(sock, 'That room is full'); return -1; }
-    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', skip, sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
+    const p: PeerConn = { id: this.nextId++, name: cleanName(rawName), fc, tag: cleanTag(tag), side: 'us', skip, rec, build: okBuild(build) ? build : '', sock, tokens: this.burst, last: Date.now(), heard: Date.now(), says: SAY_BURST, saidAt: Date.now() };
     if (this.empty) this.host = p.id;
     this.peers.set(p.id, p);
     this.lastActive = Date.now();
@@ -186,6 +191,7 @@ export class Room {
     if (d.k === 'mine') { this.own(id, d.m); return; } // knocked out, the others play on
     if (d.k === 'say') { this.say(p, d, now); return; }
     if (d.k !== 'f' || !Number.isInteger(d.t) || !Array.isArray(d.c) || d.c.length > MAX_FRAME_CMDS) return;
+    this.tape?.frame(id, d);
     p.heard = now; // pings do not count: only game frames show a player is still playing
     this.broadcast({ k: 'm', f: id, d }, id);
     if (Array.isArray(d.h) && Number.isInteger(d.h[0]) && typeof d.h[1] === 'number') this.vote(id, d.h[0], d.h[1]);
@@ -216,7 +222,9 @@ export class Room {
     const now = Date.now(), b = new Uint32Array(1); crypto.getRandomValues(b);
     this.cfg = r.cfg; this.startedAt = now; this.matchId = (b[0] >>> 2) || 1;
     for (const q of this.peers.values()) q.heard = now;
-    this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg } });
+    const all = [...this.peers.values()], build = all[0]?.build;
+    if (build && all.every(q => q.rec && q.build === build)) this.tape = new Tape(r.cfg, build, STATS_VER, new Map(all.map(q => [q.id, q.rec])));
+    this.broadcast({ k: 'm', f: this.host, d: { k: 'start', cfg: r.cfg, rec: this.tape ? true : undefined } });
   }
 
   // End of match: each player's game reports which humans won. Once everyone still here has reported and
@@ -232,11 +240,13 @@ export class Room {
     this.own(id, d.m);
     this.settle();
   }
+  private tapeOut() { const t = this.tape?.done(); this.tape = null; if (t) this.onTape(t); }
   own(id: number, m: unknown) { if (this.starters.has(id) && !this.mine.has(id) && Array.isArray(m) && int(m[0], 0, 100) && int(m[1], 0, 999)) this.mine.set(id, [m[0], m[1], int(m[2], 0, 3) ? m[2] : 0]); }
   settle() {
     if (this.reported || !this.results.size) return;
     const here = [...this.peers.keys()].filter(i => this.starters.has(i));
     if (!here.every(i => this.results.has(i))) return;
+    this.tapeOut();
     const count = new Map<string, number>();
     for (const v of this.results.values()) count.set(v, (count.get(v) || 0) + 1);
     const [best, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -339,7 +349,7 @@ export class Room {
       this.reported = true;
       const t = this.walkover(null); if (t !== null) this.tellOver(this.cfg.players.filter((p: any) => p.team === t && p.peer !== undefined).map((p: any) => p.peer));
     }
-    if (this.empty) this.closed = true;
+    if (this.empty) { this.closed = true; this.tapeOut(); }
   }
 
   // Quick room lobby: after every join and leave, work out when the match starts and tell everyone.
@@ -362,7 +372,7 @@ export class Room {
   seats(free: number, now = Date.now()) { this.seatsTold = now; this.onSeats(free); }
 
   close(why: string) {
-    this.closed = true;
+    this.closed = true; this.tapeOut();
     if (this.quick) this.seats(0);
     for (const p of [...this.peers.values()]) Room.refuse(p.sock, why);
     this.peers.clear();

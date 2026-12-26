@@ -66,6 +66,11 @@ jobs:
           # the relay address: from the deploy above, or a repository variable RELAY_URL if set by hand
           RELAY_URL: ${{ steps.relay.outputs.deployment-url || vars.RELAY_URL }}
 
+      # recorded matches only play back on the version they were made with
+      - name: Keep the versions of the last 90 days
+        continue-on-error: true
+        run: node tools/keep-versions.mjs https://attila8080.github.io/brinkline/
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

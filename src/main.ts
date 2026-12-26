@@ -9,6 +9,7 @@ import { DAYNIGHT } from './data';
 import { Game, RItem, soloSetup, VIEW, setIso, lockIso, setTurn, TurnMode } from './game';
 import { OnlineUi } from './online-ui';
 import { OnlineMatch } from './match';
+import { relayUrl } from './net';
 import { Input } from './input';
 import { SAYS } from './say';
 import { render, renderMinimap } from './render';
@@ -29,6 +30,7 @@ import { BFX, saveBfx } from './boomfx';
 import { AudioSettings, saveAudio, unlock, updateMusic, matchEnd, musicDebug, soundStatus, forceMedia, TRACKS, trackOn, setTrackOn, previewTrack, previewing, Mood } from './music';
 import { MissionDef, MissionRun, Diff, DIFFS as TDIFFS, DIFF_NAMES, missionSetup, loadProgress, saveWin, powerNames } from './mission-kit';
 import { CAMPAIGNS, Campaign, campaignBy, campaignOf, doneIn, finished, owned, shut, nextMission, upNext, sidesFor } from './campaigns';
+import { Watch, viewer } from './watch';
 import { baseReport, withRelative, saveHistory, loadHistory, grade, DEVICE_NAMES, Device, HistoryRow, Report } from './report';
 const UI_MINI: Record<string, number> = { normal: 1, large: 1.15, xl: 1.3 }; // minimap grows a little with the interface
 let uiSize = (() => { try { const v = localStorage.getItem('brinkline.uisize'); return v && ['auto', 'normal', 'large', 'xl'].includes(v) ? v : 'auto'; } catch { return 'auto'; } })();
@@ -70,9 +72,9 @@ resize();
 setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag', '#welcome', '#notice', '#doc'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag', '#welcome', '#notice', '#recask', '#doc'];
 function show(id: string | null) {
-  if (id === '#start') id = mustAsk() ? '#welcome' : mustTell() ? '#notice' : id; // the agreement, or the notice about statistics, comes before the menu
+  if (id === '#start') id = mustAsk() ? '#welcome' : mustTell() ? '#notice' : online?.friends?.recs.mustAsk() ? '#recask' : id; // the agreement, the notice about statistics and the question about recording come before the menu
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
   closeDropdown();
@@ -154,8 +156,9 @@ function refocus() { focusMenu(); }
 
 function guessMode(): Game['mode'] { return game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'); }
 function useGame(g: Game | null, m: OnlineMatch | null) {
-  const count = online.friends?.count; if (game && game !== g && !match) count?.left(game);
-  if (g && g !== game) count?.start(g, !!m);
+  const count = online.friends?.count, recs = online.friends?.recs; if (game && game !== g && !match && !game.replay) { count?.left(game); recs?.finish(game); }
+  if (g && g !== game && !g.replay) { count?.start(g, !!m); recs?.begin(g); }
+  $('#rec-on').hidden = !g?.recording;
   game = g; match = m; reportShown = ''; if (g) $('#over-score').hidden = true;
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
@@ -526,6 +529,7 @@ registerDropdown('fxq', { get: () => BFX.quality, set: v => { BFX.quality = v as
 registerDropdown('blood', { get: () => (GORE.blood ? 'on' : 'off'), set: v => setBlood(v === 'on'), opts: () => [['on', 'On', 'small marks, fade away'], ['off', 'Off']] });
 registerDropdown('dust', { get: () => (FOG.motion ? 'on' : 'off'), set: v => setDustMotion(v === 'on'), opts: () => [['on', 'Drifting'], ['off', 'Still']] });
 registerDropdown('stats', { get: () => (counted() ? 'on' : 'off'), set: v => setCounted(v === 'on'), opts: () => [['on', 'On', 'totals only, no names'], ['off', 'Off', 'nothing is counted']] });
+registerDropdown('rec', { get: () => (online.friends?.recs.yes ? 'on' : 'off'), set: v => { if (!online.friends?.recs.answer(v === 'on')) recNote(); }, opts: () => [['on', 'Yes', 'only if everyone in it said yes'], ['off', 'No', 'and delete the ones I am in']] });
 mountDropdowns();
 startLabels();
 
@@ -625,6 +629,7 @@ function hud() {
 
   if (g.paused && !openOverlay()) show('#pause');
   if (!g.paused && $('#pause').classList.contains('show')) show(null);
+  if (g.replay) return;
   if (g.over && reportShown !== 'over') { reportShown = 'over'; gameOver(g); }
   else if (g.eliminated && !g.over && !reportShown && !g.mission) { reportShown = 'elim'; gameOver(g); }
 }
@@ -792,6 +797,7 @@ function gameOver(g: Game) {
   const run = g.mission as MissionRun | null, stats = online.friends?.count; // the match statistics, if the player is counted
   if (match ? g.over : run || g.over || !w.players.some(p => p.id !== g.me && p.alive && w.teams[p.id] === w.teams[g.me])) stats?.end(g, run ? run.won : win, !!match);
   if (acct && win && g.over) { const t = acct.hint(); if (t) box.appendChild(el('p', 'ai-line', t)); }
+  if (g.over) online.friends?.recs.finish(g);
   show('#over');
 }
 
@@ -905,6 +911,7 @@ let radialKey: any = null;
 // the first three matches on this device, counted once a match
 let newbieOf: Game | null = null, newbieIs = false;
 function newbie(g: Game) {
+  if (g.replay) return false;
   if (newbieOf !== g) { newbieOf = g; let n = 0; try { n = +(localStorage.getItem('brinkline.matches') || 0) || 0; } catch { /* private mode */ } newbieIs = n < 3; if (newbieIs) store('brinkline.matches', String(n + 1)); }
   return newbieIs;
 }
@@ -1000,7 +1007,9 @@ function frame(now: number) {
   sndT -= dt;
   if (sndT <= 0) { sndT = 0.5; const s = soundStatus(); document.querySelectorAll<HTMLElement>('.snd-status').forEach(e => { if (e.textContent !== s.text) e.textContent = s.text; e.classList.toggle('bad', s.bad); }); }
   if (g) {
-    if (match) {
+    let part = 0;
+    if (g.replay) part = watch.advance(dt);
+    else if (match) {
       // online: the match never pauses; menus open on top while the simulation keeps pace with everyone
       if (!g.over) {
         acc += dt;
@@ -1022,7 +1031,7 @@ function frame(now: number) {
     for (const f of g.fx) f.life -= dt * 60;
     g.fx = g.fx.filter(f => f.life > 0);
     if (g.steering()) { const p = g.mode === 'gamepad' ? { x: g.view.w / 2, y: g.view.h / 2 } : g.mode === 'mouse' ? input.hover : input.steerPt; if (p) g.steer(g.s2w(p.x, p.y)); }
-    render(ctx, g, Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.super || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
+    render(ctx, g, g.replay ? part : Math.min(1, acc * g.hz), { box: input.box, paintR: input.paintR, cursor: g.mode === 'gamepad' && !g.radial, aim: g.targetMode?.power || g.targetMode?.super || g.targetMode?.bunker ? (g.mode === 'gamepad' ? g.s2w(g.view.w / 2, g.view.h / 2) : g.mode === 'mouse' && input.hover ? g.s2w(input.hover.x, input.hover.y) : null) : null }, dpr);
     hudT -= dt;
     if (hudT <= 0) { hud(); renderMinimap(mctx, g, mini.width / dpr, mini.height / dpr, dpr); hudT = 1 / 20; }
     if (debug) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(`tick ${g.world.tick}  hash ${g.world.hash().toString(16)}  fps ${fps.toFixed(0)}  ents ${g.world.ents.size}`, 10, g.view.h - 10); }
@@ -1053,10 +1062,19 @@ statsChoice();
 $('#b-accept').addEventListener('click', () => { accept(wantStats); refreshDropdowns(); show('#start'); });
 for (const [id, yes] of [['#b-nt-yes', true], ['#b-nt-no', false]] as const) $(id).addEventListener('click', () => { tell(yes); refreshDropdowns(); show('#start'); });
 refreshDropdowns();
+// ---------- may matches be recorded? (rec-ui.ts) ----------
+function recNote() {
+  const r = online.friends?.recs;
+  setText($('#rec-note'), !r?.known ? 'Your answer shows here once the game is connected.' : !r.on ? 'No matches are being recorded at the moment.' : r.yes ? `You are in ${r.n} recording${r.n === 1 ? '' : 's'}. No deletes them.` : 'Your matches are not recorded.');
+}
+if (online.friends) online.friends.recs.onState = () => { recNote(); refreshDropdowns(); if (openOverlay()?.id === 'start' && !openOverlay()!.querySelector('.sh.show') && online.friends!.recs.mustAsk()) show('#start'); };
+recNote();
+for (const [id, yes] of [['#b-rec-no', false], ['#b-rec-yes', true]] as const) $(id).addEventListener('click', () => { online.friends?.recs.answer(yes); refreshDropdowns(); show('#start'); });
+const watch = new Watch(relayUrl(location.search).replace(/^ws/, 'http').replace(/\/+$/, ''), g => { useGame(g, null); }, (t, b) => { setText($('#msg h2'), t); setText($('#msg-text'), b); show('#msg'); });
 
 // first screen: one press (A, tap, click or key) that also lets the browser start sound
 $('#b-press').addEventListener('click', () => { unlock(); show('#start'); });
-show('#press');
+if (viewer) watch.open(); else show('#press');
 requestAnimationFrame(frame);
 (window as any).__game = () => game; // for automated tests
 (window as any).__view = VIEW;

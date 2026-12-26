@@ -202,6 +202,9 @@ export class Game {
   prevPos = new Map<number, { x: number; y: number }>();
   lastHp = new Map<number, number>(); // voices: which of my units just got hit
   paused = false; over = false;
+  replay = false; // a recording is being watched (replay.ts): nobody gives orders here, and everything is in sight unless seeAs is on
+  recording = false; // this match is being recorded: everyone in it said yes (rec-ui.ts)
+  seeAs = false;  // watch with the sight of the player whose view it is
   onOut: () => void = () => {};  // my base fell and the match goes on
   onOver: () => void = () => {}; // the match was decided (online: report the result for 4-way rankings)
   overviewPrev: { x: number; y: number; zoom: number } | null = null;
@@ -257,6 +260,7 @@ export class Game {
   get pl() { return this.world.players[this.me]; }
   get online() { return !!this.session.online; }
   issue(c: Command) {
+    if (this.replay) return;
     if (c.t === 'tier' && this.pl.tier >= this.missionMaxTier) { this.toast(`Tier ${this.pl.tier + 1} is not open in this mission`); sfx('ui_error'); return; }
     this.session.submit(this.me, c);
   }
@@ -1007,8 +1011,9 @@ export class Game {
     this.fx.push({ t: 'ring', x, y, x2: Math.min(80, this.power(k).r), y2: 0, life: 18, max: 18, color: '#ffe066' });
   }
   // can I see this point right now? (knocked out or match over: everything)
-  seesPoint(x: number, y: number) { return !this.pl.alive || this.world.winner >= 0 || this.world.visibleTo(this.me, x, y); }
-  seesEnt(e: Ent) { return !this.pl.alive || this.world.winner >= 0 || this.world.canSee(this.me, e); }
+  seesPoint(x: number, y: number) { return this.seesAll() || !this.pl.alive || this.world.winner >= 0 || this.world.visibleTo(this.me, x, y); }
+  seesAll() { return this.replay && !this.seeAs; }
+  seesEnt(e: Ent) { return this.seesAll() || !this.pl.alive || this.world.winner >= 0 || this.world.canSee(this.me, e); }
 
   setRally(b: Ent, x: number, y: number) {
     this.issue({ t: 'rally', base: b.id, x, y });

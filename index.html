@@ -237,6 +237,9 @@ h2{font-size:clamp(30px,5vw,44px);margin:0 0 4px;line-height:1.05}
 body.is-online .solo,body:not(.is-online) .onl{display:none}
 #b-watch{display:none}
 body.elim #b-watch{display:inline-block}
+#rec-on{position:absolute;right:calc(8px + var(--sar,0px));top:calc(var(--tb,44px) + 6px);display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:13px;pointer-events:none}#rec-on[hidden]{display:none}#rec-on i{width:9px;height:9px;border-radius:50%;background:#ff5a4a}body.tv #rec-on{font-size:18px}
+#watchbar{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:calc(8px + var(--sab,0px));display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 16px);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px}#watchbar[hidden]{display:none}#watchbar button{min-height:44px;min-width:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#1e2619;color:inherit;font:inherit;font-weight:700}#watchbar b{padding:0 8px;font-variant-numeric:tabular-nums}
+body.watching #tleft,body.watching #tright,body.watching #btn-say,body.watching #btn-pause,body.watching #info{display:none!important}@media(max-width:900px){body.watching #mini{bottom:calc(118px + var(--sab,0px))}}
 #netbar{position:absolute;top:calc(var(--tb,44px) + 42px);left:50%;transform:translateX(-50%);background:#3a1610;border:1px solid #ff8a6a;color:#ffd0c4;border-radius:6px;padding:4px 12px;font-size:13px;display:none;pointer-events:none;text-align:center}
 #netbar.show{display:block}
 .board{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 12px}
@@ -507,6 +510,7 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
     <div class="right"><div class="chip" id="c-time"><span id="wx-i"></span><b id="wx"></b><span id="tod-i"></span><small id="tod"></small><b id="clock">0:00</b></div><button id="btn-say" aria-label="Quick messages" title="Quick messages (Enter)"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H11l-5 4v-4H4z"/></svg></button><button id="btn-pause" aria-label="Pause">II</button></div>
   </div>
   <div id="supers"></div>
+  <div id="rec-on" title="This match is being recorded: everyone in it said yes" hidden><i></i>Recording</div>
   <div id="obj"><b id="obj-t"></b><ul id="obj-l"></ul></div>
   <div id="scorebar"><div class="sbt" id="sb-title">Score</div><div id="sb-bar"></div><div id="sb-nums"></div></div>
   <div id="toasts"></div>
@@ -624,7 +628,9 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
     </div>
     <div class="tabp" data-tab="privacy">
       <div class="row skeep"><label>Help improve the game</label><div class="dd" data-dd="stats"></div></div>
-      <p class="sub">On adds your finished matches and missions to running totals, such as how often each side wins. The totals hold no names, and no match is kept.</p>
+      <p class="sub">On adds your finished matches and missions to running totals, such as how often each side wins. The totals hold no names, and are kept apart from any recordings.</p>
+      <div class="row"><label>Record my matches</label><div class="dd" data-dd="rec"></div></div>
+      <p class="sub" id="rec-note"></p>
       <div class="mbs"><button class="mb" data-doc="privacy">Privacy page</button><button class="mb" data-doc="eula">Player agreement</button></div>
     </div>
     <p class="fine">Saved on this device and used in every match until you change them.</p><p class="fine sonly">Camera, effects and every volume are under Menus: Advanced. Statistics can be switched off here at any time. Your choices are kept.</p>
@@ -667,7 +673,7 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
   <div class="mbs"><button class="mb" data-doc="eula">Read the player agreement</button><button class="mb" data-doc="privacy">Read the privacy page</button></div>
   <div class="askbox">
     <h3>May we count your matches?</h3>
-    <p>Your results would add to running totals that help us balance the game. No names, and no match is kept. It is up to you: the game is the same either way, and you can change it in Settings.</p>
+    <p>Your results would add to running totals that help us balance the game. No names. It is up to you: the game is the same either way, and you can change it in Settings.</p>
     <div class="mbs two" role="group" aria-label="Count my matches"><button class="mb" data-stats="yes">Yes, count them</button><button class="mb" data-stats="no">No, don't count them</button></div>
   </div>
   <div class="mbs"><button class="mb primary" id="b-accept" data-autofocus>Accept and play<small>you accept the player agreement</small></button></div>
@@ -675,11 +681,20 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
 
 <div class="overlay bgart" id="notice"><div class="panel scrollable ask">
   <h2>We now count match results</h2>
-  <p>Finished matches and missions add to running totals, such as how often each side wins. They help us balance the game. The totals hold no names, and no match is kept.</p>
+  <p>Finished matches and missions add to running totals, such as how often each side wins. They help us balance the game. The totals hold no names.</p>
   <p>Your matches count from now on unless you say no. You can change it at any time in Settings, Privacy.</p>
   <div class="mbs two"><button class="mb" id="b-nt-yes">OK, count mine</button><button class="mb" id="b-nt-no">Don't count mine</button></div>
   <p>There is also a privacy page and a player agreement now.</p>
   <div class="mbs"><button class="mb" data-doc="privacy">Privacy page</button><button class="mb" data-doc="eula">Player agreement</button></div>
+</div></div>
+
+<div class="overlay bgart" id="recask"><div class="panel scrollable ask">
+  <h2>May we record your matches?</h2>
+  <p>We would like to see how matches are won and lost, so we can make the sides fair. A recording holds the map, the settings, and the orders each player gave. It is not video or sound. It leaves out gamer tags and quick messages, but the server notes which accounts took part.</p>
+  <ul><li>An online match is recorded only if everyone in it said yes. You see a small Recording mark.</li><li>Only the person who runs the game can open a recording. The tools it is studied with see seat numbers, not names.</li><li>Each one is deleted 90 days after the match, or at once if you change your mind.</li></ul>
+  <p>The answer is No unless you say yes, and the game is the same either way. You can change it at any time in Settings, Privacy. If you are under 13, leave it at No.</p>
+  <div class="mbs two"><button class="mb" id="b-rec-no" data-autofocus>No, don't record</button><button class="mb" id="b-rec-yes">Yes, record my matches</button></div>
+  <div class="mbs"><button class="mb" data-doc="privacy">Privacy page</button></div>
 </div></div>
 
 <div class="overlay" id="doc"><div class="panel scrollable">
@@ -880,6 +895,8 @@ body.simple #lc-bf,body.simple #lc-rules{display:none!important}
     </div>
   </div>
 </div></div>
+
+<div id="watchbar" hidden><button id="w-play">Pause</button><button id="w-speed" aria-label="Speed">1×</button><button id="w-skip">1 min on</button><button id="w-again">From the start</button><button id="w-view" >View: everything</button><b id="w-time">0:00</b></div>
 
 <div class="overlay" id="msg"><div class="panel">
   <h2 id="msg-title"></h2>

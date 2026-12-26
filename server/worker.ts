@@ -8,14 +8,16 @@ import { Matchmaker } from './quick';
 import { Hub, HubConn, Att, initSchema, Sql } from './friends';
 import { AdminHub } from './admin-hub';
 import { Stats } from './stats';
+import { Records, recHttp, SOLO_MAX } from './records';
 import { STATS_VER } from '../src/stats';
 
 declare const WebSocketPair: any;
 declare const WebSocketRequestResponsePair: any;
-interface Env { ROOMS: any; FRIENDS: any; MATCH: any; STATS: any; ALLOWED_ORIGINS?: string; FOURWAY_ADMIN?: string }
+interface Env { ROOMS: any; FRIENDS: any; MATCH: any; STATS: any; RECORDS: any; ALLOWED_ORIGINS?: string; FOURWAY_ADMIN?: string }
 
 const limiter = new ConnLimiter(20);
 const creates = new ConnLimiter(6); // new rooms per address per minute (on top of the connection limit)
+const recs = new ConnLimiter(240);  // recordings: the console's reader fetches many
 
 function originOk(req: Request, env: Env) {
   const o = req.headers.get('Origin');
@@ -34,6 +36,13 @@ export default {
       if (originOk(req, env)) h['access-control-allow-origin'] = o;
       return new Response(JSON.stringify({ c: cf.country || '', p: String(cf.postalCode || '').toUpperCase().slice(0, 4) }), { headers: h });
     }
+    if (url.pathname === '/rec') { // a match against the computer from a player who said yes, or a recording opened with a link from the console
+      if (!originOk(req, env)) return new Response('Forbidden', { status: 403 });
+      if (!recs.allow(req.headers.get('CF-Connecting-IP') || 'unknown')) return new Response('Slow down', { status: 429 });
+      if (Number(req.headers.get('Content-Length') || 0) > SOLO_MAX) return new Response('Too large', { status: 413 });
+      const r = await recHttp((op, a) => records(env, op, a), async t => (await ticket(env, t))?.pid || '', req.method, url.searchParams, () => textUpTo(req, SOLO_MAX));
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': req.headers.get('Origin')! } });
+    }
     if (url.pathname !== '/ws' && url.pathname !== '/friends') return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (!originOk(req, env)) return new Response('Forbidden', { status: 403 });
@@ -44,10 +53,11 @@ export default {
     if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) return refuseSocket('A new version of the game is out: please reload the page');
     // a friends-hub ticket proves the player's friend code (shown as a tick to their friends)
     const t = url.searchParams.get('t'), skip = url.searchParams.get('ns') === '1'; // ns: leave me out of the match statistics
-    let fc = '', tag = '', name = url.searchParams.get('name') || '';
+    let fc = '', tag = '', rec = '', name = url.searchParams.get('name') || '';
     if (t) {
-      try { const v = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json() as any; if (v && typeof v.fc === 'string') { fc = v.fc; tag = String(v.tag || ''); name = String(v.name || name); } } catch { fc = ''; }
+      try { const v = await ticket(env, t); if (v && typeof v.fc === 'string') { fc = v.fc; tag = String(v.tag || ''); name = String(v.name || name); rec = await records(env, 'may', { pid: v.pid }).catch(() => false) ? v.pid : ''; } } catch { fc = ''; }
     }
+    const build = url.searchParams.get('b') || '';
     if (url.searchParams.get('quick') === '1') {
       // Quick Match: the matchmaker names the fullest open public room (or a new code); a room that has
       // filled or started in the meantime answers 409 and we ask again without it
@@ -57,7 +67,7 @@ export default {
         let pk: any;
         try { pk = await (await mmStub(env).fetch('https://mm/pick?skip=' + full.join(','))).json(); } catch { break; }
         if (!pk || !validCode(pk.code)) break;
-        const res = await roomStub(env, pk.code).fetch(innerReq(req, pk.code, name, !!pk.create, fc, tag, skip, true));
+        const res = await roomStub(env, pk.code).fetch(innerReq(req, pk.code, name, !!pk.create, fc, tag, skip, rec, build, true));
         if (res.status !== 409) return res;
         full.push(pk.code);
       }
@@ -67,28 +77,41 @@ export default {
       if (!creates.allow(ip)) return refuseSocket('Too many new rooms: wait a minute');
       for (let i = 0; i < 8; i++) {
         const code = randomCode();
-        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc, tag, skip));
+        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc, tag, skip, rec, build));
         if (res.status !== 409) return res;
       }
       return new Response('Busy, try again', { status: 503 });
     }
     const code = (url.searchParams.get('code') || '').toUpperCase();
     if (!validCode(code)) return refuseSocket('That code is not valid');
-    return roomStub(env, code).fetch(innerReq(req, code, name, false, fc, tag, skip));
+    return roomStub(env, code).fetch(innerReq(req, code, name, false, fc, tag, skip, rec, build));
   },
 };
 
 function roomStub(env: Env, code: string) { return env.ROOMS.get(env.ROOMS.idFromName(code)); }
 function hubStub(env: Env) { return env.FRIENDS.get(env.FRIENDS.idFromName('hub')); }
 function statsStub(env: Env) { return env.STATS.get(env.STATS.idFromName('stats')); }
+async function records(env: Env, op: string, a?: any): Promise<any> { // the recordings' own store; a failure is never taken for a yes
+  const r = await env.RECORDS.get(env.RECORDS.idFromName('records')).fetch('https://records/' + op, { method: 'POST', body: JSON.stringify(a ?? {}) });
+  if (!r.ok) throw new Error('records: ' + r.status);
+  return r.json();
+}
+async function ticket(env: Env, t: string): Promise<{ fc: string; name: string; tag: string; pid: string } | null> { return (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json(); }
+/** the body as text, given up once it is longer than it may be, whatever its header says */
+async function textUpTo(req: Request, max: number): Promise<string> {
+  const rd = req.body?.getReader(), dec = new TextDecoder(); let s = ''; if (!rd) return s;
+  for (;;) { const { done, value } = await rd.read(); if (done) return s + dec.decode(); s += dec.decode(value, { stream: true }); if (s.length > max) { await rd.cancel(); return ''; } }
+}
 function mmStub(env: Env) { return env.MATCH.get(env.MATCH.idFromName('mm')); }
-function innerReq(req: Request, code: string, name: string, create: boolean, fc: string, tag: string, skip: boolean, quick = false) {
+function innerReq(req: Request, code: string, name: string, create: boolean, fc: string, tag: string, skip: boolean, rec: string, build: string, quick = false) {
   const u = new URL('https://room/ws');
   u.searchParams.set('code', code); u.searchParams.set('name', name); if (create) u.searchParams.set('create', '1');
   if (quick) u.searchParams.set('quick', '1');
   if (fc) u.searchParams.set('fc', fc);
   if (tag) u.searchParams.set('tag', tag);
   if (skip) u.searchParams.set('ns', '1');
+  if (rec) u.searchParams.set('rec', rec);
+  if (build) u.searchParams.set('b', build.slice(0, 40));
   return new Request(u.toString(), { headers: req.headers });
 }
 function refuseSocket(msg: string) {
@@ -121,8 +144,9 @@ export class RoomDO {
     server.accept();
     const room = this.room;
     if (room && !room.closed) room.onResult = r => { this.state.waitUntil?.(hubStub(this.env).fetch('https://hub/result', { method: 'POST', body: JSON.stringify(r) }).catch(() => {})); };
+    if (room && !room.closed) room.onTape = t => { this.state.waitUntil?.(records(this.env, 'save', t).catch(() => {})); };
     if (!room || room.closed) { Room.refuse(server, 'No room with that code'); return new Response(null, { status: 101, webSocket: client } as any); }
-    const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '', url.searchParams.get('tag') || '', url.searchParams.get('ns') === '1');
+    const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '', url.searchParams.get('tag') || '', url.searchParams.get('ns') === '1', url.searchParams.get('rec') || '', url.searchParams.get('b') || '');
     if (id >= 0) {
       server.addEventListener('message', (ev: any) => room.message(id, ev.data));
       server.addEventListener('close', () => room.leave(id));
@@ -145,7 +169,8 @@ export class FriendsDO {
     this.hub = new Hub(sql, () => ctx.getWebSockets().map((ws: any) => this.wrap(ws)));
     this.admin = new AdminHub(this.hub, f => ctx.storage.transactionSync(f));
     const stats = (path: string, body: unknown) => statsStub(env).fetch('https://stats/' + path, { method: 'POST', body: JSON.stringify(body ?? null) });
-    this.hub.acc.onStats = d => ctx.waitUntil(stats('add', d).catch(() => {}));
+    this.hub.rec = (op, a) => { const p = records(env, op, a); ctx.waitUntil(p.catch(() => {})); return p; };
+    this.hub.acc.onStats = d => ctx.waitUntil(records(env, 'on').then(on => on === true ? stats('add', d) : null).catch(() => {})); // the console's switch stops the totals too
     this.admin.stats = async (op, a) => (await stats(op, a)).json();
     this.hub.acc.tx = this.admin.tx; this.hub.closeAccount = pid => this.admin.softDelete(pid);
     this.hub.fwAdmin = String(env.FOURWAY_ADMIN || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -187,6 +212,13 @@ export class StatsDO {
     if (op === '/load') { this.stats.load(a); return Response.json(null); }
     return Response.json(op === '/dump' ? this.stats.dump() : this.stats.view(a));
   }
+}
+
+// Match recordings (server/records.ts), apart from the accounts and never in a backup. Reached from the rooms, the hub and /rec.
+export class RecordsDO {
+  recs: Records;
+  constructor(ctx: any, _env: Env) { this.recs = new Records((q, ...a) => ctx.storage.sql.exec(q, ...a).toArray()); }
+  async fetch(req: Request): Promise<Response> { return Response.json(await this.recs.call(new URL(req.url).pathname.slice(1), await req.json()) ?? null); }
 }
 
 // The Quick Match matchmaker: one per relay. Holds only which public rooms have free seats, in memory.
