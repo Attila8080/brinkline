@@ -56,6 +56,9 @@ export class FriendsClient {
   onNote: (text: string) => void = () => {};
   takeTag: () => string = () => '';        // a tag designed here that the account does not have yet
   onTag: (tag: string) => void = () => {}; // the tag the account wears ('' = none)
+  onAccount: (m: any) => void = () => {}; // messages for the account page. me: signed in, gone: signed out or closed
+  dev = 'device';                         // what this device is called in the account's list
+  wantName = '';                          // a gamer tag typed while offline: asked for once connected
   onSignedIn: (name: string) => void = () => {}; // this device became an existing player: use that player's name here too
 
   constructor(public url: string, public store: KeyStore, public name: () => string) {}
@@ -70,7 +73,7 @@ export class FriendsClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring, link: this.linking || undefined }));
+      ws.send(JSON.stringify({ k: 'hello', key: this.key(), name: this.name(), st: this.st, open: this.open, restore: !!this.restoring, link: this.linking || undefined, dev: this.dev }));
       this.pinger = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000);
     };
     ws.onmessage = ev => { if (ev.data === 'pong') return; let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; } if (m && typeof m === 'object') this.handle(m); };
@@ -98,7 +101,9 @@ export class FriendsClient {
         }
         this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
-        this.passkeyPrep(); this.onHello();
+        this.passkeyPrep();
+        { const want = this.wantName; this.wantName = ''; if (want && want !== this.me.name) this.rename(want); this.onSignedIn(this.me.name); } // the server owns the name
+        this.onAccount({ k: 'me' }); this.onHello();
         if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
       case 'fw': {
@@ -107,6 +112,7 @@ export class FriendsClient {
         if (mine) this.onSignedIn(mine.name);
         break;
       }
+      case 'ac': case 'prog': case 'aiok': case 'tagok': this.onAccount(m); break; // the account page (account-ui.ts)
       case 'fwres': { const me = (m.d as any[])?.find(x => x.slot === this.fw?.member); if (me) this.onNote(`4-way ranking: ${me.delta >= 0 ? '+' : ''}${me.delta}`); break; }
       case 'fwask': this.onNote(`${m.name} asks to be ${m.slot} in 4-way`); break;
       case 'list': this.friends = Array.isArray(m.friends) ? m.friends : []; break;
@@ -121,6 +127,7 @@ export class FriendsClient {
       case 'sent': this.onNote(`Sent to ${m.name}`); break;
       case 'err':
         this.lastErr = m.msg;
+        if (m.tag) this.onAccount(m); // a gamer tag that was refused
         if ((m.restore && this.restoring) || (m.link && this.linking)) { // unknown code: go back to our own key
           this.restoring = null; this.linking = null;
           if (this.prevKey) this.store.set(KEY, this.prevKey); this.prevKey = null;
@@ -140,8 +147,8 @@ export class FriendsClient {
       case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
       case 'signedout': // another device signed this one out: start again as a new, empty player
         this.store.del(KEY); this.me = null; this.friends = []; this.link = null; this.onTag('');
-        this.onNote('You were signed out from another device'); break;
-      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onTag(''); this.onNote('Your friend code and friends list were deleted'); break;
+        this.onAccount({ k: 'gone' }); this.onNote('You were signed out from another device'); break;
+      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onTag(''); this.onAccount({ k: 'gone' }); this.onNote('Your account is closed, and erased in 30 days. Changed your mind? Ask Attila before then'); break;
     }
     this.onChange();
   }
@@ -167,7 +174,6 @@ export class FriendsClient {
   decline(i: Incoming) { this.drop(i); this.send({ k: 'no', to: i.from, what: i.k }); }
   drop(i: Incoming) { this.incoming = this.incoming.filter(x => x !== i); }
   pending() { const now = Date.now(); this.incoming = this.incoming.filter(i => i.exp > now); return this.incoming; }
-  newCode() { this.send({ k: 'newcode' }); }
   newBackup() { const k = newKey(); this.pendingKey = k; this.send({ k: 'rekey', key: k }); }
   forget() { this.send({ k: 'forget' }); }
   // sign in on another device: ask for a short code to type there

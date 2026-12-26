@@ -89,7 +89,11 @@ export function addAi(rec: Rec, id: number, side: number, won: boolean, secs: nu
 /** an older copy brought up to date with the newer results still in the last five; returns how many were added */
 export function replay(old: Rec, newer: Result[]): number {
   let n = 0; const from = old.last.at(-1)?.at ?? 0;
-  for (const e of newer) if (e.at >= from && addResult(old, e)) n++;
+  for (const e of newer) {
+    const was = old.last.find(x => x.id === e.id);
+    if (was) { if (was.r !== e.r) amend(old, e.id, e.r); } // corrected or cancelled since the copy
+    else if (e.at >= from && addResult(old, e)) n++;
+  }
   return n;
 }
 

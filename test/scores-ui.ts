@@ -87,5 +87,6 @@ for (const [n, s] of [['the winner', T], ['the loser', P]] as const) ok(await s.
 ok(hub.scores.mine(hub.byCode(await code(T))!.id).pts > was, 'match: the winner\'s season points went up'); await P.shot('phone-results'); if (out) await P.p.setViewportSize({ width: 844, height: 390 });
 await P.p.evaluate(() => document.querySelector<HTMLElement>('#b-menu')!.click()); await P.until("document.querySelector('#start.show')"); await P.p.setViewportSize({ width: 844, height: 390 }); for (const [id, back] of [['#b-scores', '#b-hs-back'], ['#b-clan', '#b-cl-back']]) { await P.hit(id); await P.p.waitForTimeout(400); ok(!(await P.cut()), 'phone sideways: fits ' + await P.cut()); await P.shot('side' + id.slice(1)); await P.hit(back); }
 
+await P.p.setViewportSize({ width: 390, height: 844 }); await P.hit('#b-account'); ok(await P.until("/season points[^]*skill[^]*Salt Flats Crew/.test(document.querySelector('#ac-score')?.innerText || '')"), 'account page: season points, skill and clan'); await P.p.locator('#ac-score').scrollIntoViewIfNeeded(); await P.shot('phone-account');
 ok(!errs.length, 'no errors in the pages ' + errs.join(' / '));
 await b.close(); relay.close(); console.log(fails ? fails + ' FAILED' : 'all score screens fine'); process.exit(fails ? 1 : 0);

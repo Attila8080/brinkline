@@ -23,6 +23,7 @@
     "friendstest": "esbuild test/friends.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.friends.mjs --log-level=warning && node --no-warnings test/.friends.mjs",
     "scorestest": "esbuild test/scores.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.scores.mjs --log-level=warning && node --no-warnings test/.scores.mjs",
     "scoresuitest": "node build.mjs && esbuild test/scores-ui.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.scores-ui.mjs --log-level=warning && node --no-warnings test/.scores-ui.mjs",
+    "accountuitest": "node test/account-ui.mjs",
     "accounttest": "esbuild test/account.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.account.mjs --log-level=warning && node --no-warnings test/.account.mjs",
     "voices": "esbuild tools/voice-placeholders.ts --bundle --platform=node --outfile=/tmp/voice-placeholders.js --log-level=warning && node /tmp/voice-placeholders.js",
     "voicetest": "node build.mjs && node test/voice.mjs && node test/voice-sides.mjs",

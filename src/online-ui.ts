@@ -50,7 +50,7 @@ export class OnlineUi {
     }
     const name = $<HTMLInputElement>('#on-name');
     name.value = this.savedName();
-    name.addEventListener('change', () => this.friends?.fc.rename(this.saveName(name.value)));
+    name.addEventListener('change', () => { if (this.friends) setTimeout(() => this.friends!.rename(name.value)); else this.saveName(name.value); });
     name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
     $('#b-on-back').addEventListener('click', () => host.show('#start'));
     $('#b-create').addEventListener('click', () => this.connect({ create: true }));
@@ -98,7 +98,7 @@ export class OnlineUi {
 
   get isHost() { return !!this.client && this.client.isHost; }
   savedName() { try { return localStorage.getItem(NAME_KEY) || 'Commander ' + (10 + Math.floor(Math.random() * 90)); } catch { return 'Commander'; } }
-  saveName(n: string) { const c = cleanName(n) || 'Commander'; $<HTMLInputElement>('#on-name').value = c; try { localStorage.setItem(NAME_KEY, c); } catch { /* private mode */ } this.onName(); return c; }
+  saveName(n: string) { const c = cleanName(n) || 'Commander'; const box = $<HTMLInputElement>('#on-name'); if (document.activeElement !== box) box.value = c; try { localStorage.setItem(NAME_KEY, c); } catch { /* private mode */ } this.onName(); return c; }
 
   open() { this.host.show('#online'); }
 
@@ -135,7 +135,8 @@ export class OnlineUi {
   back(): boolean {
     const cur = this.host.current();
     if (cur === '#join') { this.host.show(this.pickBack); return true; }
-    if (cur === '#friend' || cur === '#me' || cur === '#pairq' || cur === '#fourway') { this.host.show('#online'); return true; }
+    if (cur === '#me') { this.host.show(this.friends?.meFrom || '#online'); return true; }
+    if (cur === '#friend' || cur === '#pairq' || cur === '#fourway') { this.host.show('#online'); return true; }
     if (cur === '#scores' || cur === '#clan') { this.host.show('#start'); return true; }
     if (cur === '#invite') { this.host.show('#lobby'); return true; }
     if (cur === '#quick') { this.leave(); this.host.show('#start'); return true; }
