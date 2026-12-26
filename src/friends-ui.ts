@@ -121,7 +121,7 @@ export class FriendsUi {
       if (this.pendingAdd !== this.fc.me.code) { this.fc.add(this.pendingAdd); this.note(`Friend request sent to ${fmtFc(this.pendingAdd)}`); }
       this.pendingAdd = '';
     }
-    $('#fr-code').textContent = this.fc.me ? fmtFc(this.fc.me.code) : this.fc.connected ? '…' : 'connecting…';
+    $('#fr-code').textContent = this.fc.me ? fmtFc(this.fc.me.code) : this.fc.closed ? 'closed' : this.fc.connected ? '…' : 'connecting…';
     const box = $('#fr-list');
     const focused = this.focusKey(box);
     box.innerHTML = '';
