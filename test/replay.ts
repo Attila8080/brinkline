@@ -126,6 +126,11 @@ console.log('findings');
   ok(all.every(f => f.seats.every(s => s.first.length > 0 && s.army.length > 0)), `first builds: ${all[0].seats.map(s => s.first.join(' ')).join(' / ')}`);
   ok(v.reports[0].n === 1 && v.reports[1].n === 1 && v.reports[0].first.length > 0 && v.reports[0].falls.length > 0, 'online and against the computer are added up apart');
   ok(!/Ann|Bob/.test(JSON.stringify(v)) && !JSON.stringify(v).includes(A.pid), 'the console sees no names');
+  { // a balance change: the lists start again with the new version, whatever the relay thought when it was recorded
+    const id = rows('SELECT id FROM rec LIMIT 1')[0].id; rows('UPDATE rec SET read = 0 WHERE id = ?', id);
+    await fetch(`http://127.0.0.1:${PORT}/rec?r=${rd.token}&id=${id}`, { method: 'POST', body: JSON.stringify({ ...all[0], ver: STATS_VER + 1 }) }); const w = (await con('recs')).recs;
+    ok(w.reports[0].n + w.reports[1].n === 1, 'after a balance change only matches on the new balance are added up'); rows('DELETE FROM fact WHERE ver = ?', STATS_VER + 1);
+  }
   ok(await get(`w=${rd.token}`) === null && (await fetch(`http://127.0.0.1:${PORT}/rec?r=${rd.token}&id=x`, { method: 'POST', body: '{}' })).status === 404, 'a reading link opens nothing else');
   const id = (await con('recList')).rows[0].id, w = await con('recWatch', { id }); ok(validRecording(await unsqueeze((await get('w=' + w.token)).d)) && await get('w=' + 'a'.repeat(32)) === null, 'a watching link opens that recording');
   shift += 3601e3; ok(await get('w=' + w.token) === null, 'and stops working after an hour'); shift = 0;

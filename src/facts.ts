@@ -6,12 +6,12 @@ export const EVERY_MIN = 2;       // minutes between two looks at the armies
 export interface SeatFacts { side: string; team: number; ai: string; won: boolean; left: boolean; first: string[]; army: Record<string, number>[]; masts: number } // army: what stood at 2, 4, 6... minutes. masts: share of the time it held them, percent
 /** a command base that fell. by: the most attackers of each kind near it in the last minute. guns: turrets standing near it, beside its own gun. lost: attackers that died there */
 export interface Fall { min: number; seat: number; side: string; from: string; how: 'destroyed' | 'captured'; guns: number; gun: number; by: Record<string, number>; cost: number; lost: number; defenders: number }
-export interface Facts { v: 1; mins: number; map: string; size: number; seats: SeatFacts[]; falls: Fall[]; lead: number; winTeam: number } // lead: the team ahead on masts at 5 minutes, -1 = none
+export interface Facts { v: 1; ver: number; mins: number; map: string; size: number; seats: SeatFacts[]; falls: Fall[]; lead: number; winTeam: number } // lead: the team ahead on masts at 5 minutes, -1 = none. ver: the balance version of the game that played it back, which is the one it was made on
 
 const kind = (k: unknown) => typeof k === 'string' && /^[a-z0-9_]{1,24}$/.test(k), num = (n: unknown, max = 1e6) => typeof n === 'number' && n >= 0 && n <= max;
 const counts = (o: any) => !!o && typeof o === 'object' && Object.keys(o).length <= 60 && Object.entries(o).every(([k, n]) => kind(k) && num(n));
 export function validFacts(f: any): f is Facts {
-  return f?.v === 1 && num(f.mins, 600) && typeof f.map === 'string' && f.map.length <= 40 && num(f.size, 4) && Number.isInteger(f.lead) && Number.isInteger(f.winTeam)
+  return f?.v === 1 && Number.isInteger(f.ver) && f.ver > 0 && num(f.mins, 600) && typeof f.map === 'string' && f.map.length <= 40 && num(f.size, 4) && Number.isInteger(f.lead) && Number.isInteger(f.winTeam)
     && Array.isArray(f.seats) && f.seats.length >= 2 && f.seats.length <= 4 && f.seats.every((s: any) => kind(s?.side) && num(s.team, 3) && typeof s.ai === 'string' && s.ai.length <= 12 && typeof s.won === 'boolean' && typeof s.left === 'boolean' && num(s.masts, 100) && Array.isArray(s.first) && s.first.length <= FIRSTS && s.first.every(kind) && Array.isArray(s.army) && s.army.length <= 300 && s.army.every(counts))
     && Array.isArray(f.falls) && f.falls.length <= 4 && f.falls.every((x: any) => num(x?.min, 600) && num(x.seat, 3) && kind(x.side) && kind(x.from) && (x.how === 'destroyed' || x.how === 'captured') && num(x.guns, 99) && num(x.gun, 9) && counts(x.by) && num(x.cost) && num(x.lost) && num(x.defenders));
 }

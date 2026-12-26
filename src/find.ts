@@ -3,6 +3,7 @@ import { World, Ent } from './sim';
 import { UNITS } from './data';
 import { EVERY_MIN, Fall, Facts, FIRSTS, SeatFacts } from './facts';
 import { Replay } from './replay';
+import { STATS_VER } from './stats';
 import { HZ } from './recording';
 
 const NEAR = 420, LAST = 60;       // an attack: enemies this close to the base, over its last 60 seconds
@@ -56,7 +57,7 @@ export class Finder {
   done(): Facts {
     const w = this.r.game.world, rec = this.r.rec;
     this.seats.forEach((s, i) => { s.won = w.teamWon(i); s.left = !s.ai && rec.last[i] < rec.end - 10 * SEC && w.players[i].outAt === 0 || (!s.ai && w.players[i].outAt > rec.last[i] + 10 * SEC); s.masts = Math.round(100 * this.mast[i] / Math.max(1, this.secs)); });
-    return { v: 1, mins: Math.round(w.tick / SEC / 6) / 10, map: String(w.map.name).slice(0, 40), size: this.seats.length, seats: this.seats, falls: this.falls.slice(0, 4), lead: this.lead, winTeam: w.winTeam };
+    return { v: 1, ver: STATS_VER, mins: Math.round(w.tick / SEC / 6) / 10, map: String(w.map.name).slice(0, 40), size: this.seats.length, seats: this.seats, falls: this.falls.slice(0, 4), lead: this.lead, winTeam: w.winTeam };
   }
 }
 

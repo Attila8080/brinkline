@@ -110,10 +110,10 @@ export class Records {
   /** what a playback found. A recording that did not play back right counts for nothing */
   found(t: unknown, id: unknown, f: unknown) {
     if (this.opens(t) !== '') return false;
-    const r = this.sql('SELECT ver, online FROM rec WHERE id = ? AND read = 0', String(id))[0]; if (!r) return false;
-    const ok = validFacts(f);
+    const r = this.sql('SELECT online FROM rec WHERE id = ? AND read = 0', String(id))[0]; if (!r) return false;
+    const ok = validFacts(f); // the balance version comes from the playback: a page left open over an update is still on the old one
     this.sql('UPDATE rec SET read = ? WHERE id = ?', ok ? 1 : 2, String(id));
-    if (ok) this.sql('INSERT INTO fact(ver, online, d) VALUES (?, ?, ?)', r.ver, r.online, JSON.stringify(f));
+    if (ok) this.sql('INSERT INTO fact(ver, online, d) VALUES (?, ?, ?)', (f as Facts).ver, r.online, JSON.stringify(f));
     return true;
   }
 
