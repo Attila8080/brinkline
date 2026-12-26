@@ -2,6 +2,7 @@
 // The host's browser owns the lobby (who sits where, AI seats, mode) and tells everyone else.
 
 import { counted, whenAgreed } from './consent';
+import { BUILD } from './rec-ui';
 import { SPEEDS, SpeedKey, SPEED_NAMES, TEAM_COLORS, COLOR_NAMES, TEAM_PRESETS, TeamsKey, WIN_MODES, WIN_KEYS, winOf, teamsLabel, WEATHER_SETTINGS, WEATHER_KEYS, weatherOf, SIDES, sideOf, Side } from './data';
 import { mapsFor, setOfChoice } from './map';
 import { openSides } from './unlocks';
@@ -172,7 +173,7 @@ export class OnlineUi {
     // a one-use ticket from the friends hub lets friends in the room see a verified tick beside our name
     const t = this.friends ? await this.friends.fc.ticket() : '';
     if (this.client !== c) return;
-    c.open({ ...p, name, t, skip: !counted() });
+    c.open({ ...p, name, t, skip: !counted(), build: BUILD });
   }
 
   leave() {
@@ -244,13 +245,13 @@ export class OnlineUi {
         break;
       case 'msg':
         // in a Quick Match only the relay can start the match (players cannot send a start)
-        if (c.quick) { if (e.d && e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg); break; }
+        if (c.quick) { if (e.d && e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg, e.d.rec === true); break; }
         // a player picked their colour: the host checks it is their own seat and updates the lobby
         if (this.isHost && this.lobby && e.d && e.d.k === 'col') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setColor(i, e.d.c); break; }
         if (this.isHost && this.lobby && e.d && e.d.k === 'side') { const i = this.lobby.slots.findIndex(s => s.s === 'human' && s.peer === e.from); if (i >= 0) this.setSide(i, e.d.s); break; }
         if (e.from !== c.host) break; // only the host speaks for the lobby
         if (e.d.k === 'lobby' && e.d.l && Array.isArray(e.d.l.slots)) { this.lobby = e.d.l; this.renderLobby(); }
-        if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg);
+        if (e.d.k === 'start' && e.d.cfg) this.begin(e.d.cfg, e.d.rec === true);
         break;
       case 'nostart':
         this.renderLobby();
@@ -388,12 +389,12 @@ export class OnlineUi {
     $('#lb-note').textContent = 'Starting…';
   }
 
-  begin(cfg: MatchCfg) {
+  begin(cfg: MatchCfg, rec = false) {
     const c = this.client!;
     this.stopQuickTimer();
     if (!cfg.players.some(p => p.peer === c.you)) { this.leave(); this.message('Match started without you', 'All seats were taken.'); return; }
     const m = new OnlineMatch(c, cfg, () => { const g = this.match?.game; return g ? [g.selections, g.mainDevice()] : [0, 'unknown']; });
-    this.match = m;
+    this.match = m; m.game.recording = rec;
     m.game.mode = this.host.prevMode();
     m.onLost = () => { m.game.toast('Connection lost'); m.game.netLost = true; };
     this.host.setGame(m.game, m);

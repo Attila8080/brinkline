@@ -187,13 +187,17 @@ export class AccountUi {
     }).join('') || '<p>Shows here once you are online</p>';
   }
   /** everything the account holds, in plain words, as a file */
-  private download() {
+  /** the recordings of matches this player is in (rec-ui.ts) */
+  recordings: () => Promise<unknown[]> = async () => [];
+  private async download() {
+    const recordings = await this.recordings();
     const r = this.rec, name = (m: Map<number, WL>, f: (k: number) => string) => Object.fromEntries([...m].map(([k, [won, lost]]) => [f(k), { won, lost }]));
     const data = {
       gamerTag: $<HTMLInputElement>('#on-name').value, friendCode: this.fc.me ? fmtFc(this.fc.me.code) : '', joined: this.view?.joined ? day(this.view.joined) : '', insignia: myTag(), packs: this.view?.packs || [], passkeys: this.view?.passkeys || 0, otherDevices: this.view?.devices || [],
       friends: this.fc.friends.map(f => ({ name: f.name, code: fmtFc(f.code) })), missions: readMissions(this.view?.missions || ''),
       online: { bySidePlayed: name(r.played, short), byMatchUp: name(r.vs, k => `${short(k >> 3)} v ${short(k & 7)}`), unitsDestroyed: r.kills, unitsLost: r.lost, masts: r.masts, buildingsCaptured: r.caps, powersUsed: r.powers, bestStreak: r.best, minutesPlayed: Math.round(r.secs / 60) }, againstComputer: name(r.ai, short),
       lastFive: r.last.map(e => ({ ended: new Date(EPOCH + e.at * 60000).toISOString(), result: ['lost', 'won', 'void'][e.r], leftEarly: e.left, side: short(e.side), map: REC_MAPS[e.map], minutes: Math.round(e.secs / 60), grade: e.grade ? grade(e.grade) : '' })),
+      matchRecordings: recordings,
     };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = 'brinkline-account.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }

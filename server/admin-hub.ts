@@ -48,11 +48,12 @@ export class AdminHub {
     this.kick(pid, 'Account closed'); this.refresh(pid);
   }
   /** hidden at once, erased KEEP_DAYS later: also for a player's own delete */
-  softDelete(pid: string) { this.setState(pid, 'deleted', this.hub.now() + KEEP_DAYS * DAY); }
+  softDelete(pid: string) { this.setState(pid, 'deleted', this.hub.now() + KEEP_DAYS * DAY); this.hub.rec('forget', { pid }).catch(() => {}); } // recordings go now, not in 30 days
   tables(): string[] { return this.sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => String(r.name)).filter(n => /^[a-z][a-z0-9_]*$/.test(n) && !n.startsWith('sqlite_')); }
   columns(t: string): string[] { return this.sql(`SELECT * FROM pragma_table_info('${t}')`).map(r => String(r.name)); }
   /** gone for good, from every table that has a pid column */
   purge(pid: string) {
+    this.hub.rec('forget', { pid }).catch(() => {});
     this.tx(() => {
       this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', pid);
       const who = nobody();
@@ -165,7 +166,7 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     return { slots: SLOTS.map(s => { const pid = pidOf(h.sql, s.id), p = pid ? h.hub.player(pid) : null; return { id: s.id, name: s.name, mine: s.id === ADMIN_SLOT, held: p ? h.label(p) : null,
       asks: h.sql('SELECT pid, at FROM fwreq WHERE slot = ? ORDER BY at', s.id).map(r => { const o = h.hub.player(r.pid); return o ? { pid: o.id, who: h.label(o), at: r.at } : null; }).filter(Boolean) }; }) };
   },
-  exportOne(h, a) {
+  async exportOne(h, a) {
     const p = h.who(a.pid), out: Record<string, unknown> = {};
     for (const t of h.tables()) {
       if (PASSING.includes(t) || t === 'devices') continue;
@@ -173,16 +174,30 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
         : h.columns(t).includes('pid') ? h.sql(`SELECT * FROM ${t} WHERE pid = ?`, p.id) : [];
       if (rows.length) out[t] = rows;
     }
+    const recs = await h.hub.rec('mine', { pid: p.id, i: 0 }).catch(() => null);
+    for (let i = 0; i < (recs?.n || 0); i++) (out.recordings ??= [] as unknown[], out.recordings as unknown[]).push((await h.hub.rec('mine', { pid: p.id, i })).r);
+    if (recs) out.recordingAnswer = (await h.hub.rec('state', { pid: p.id })).yes;
     return { note: `Exported the data of ${h.label(p)}`, data: out };
   },
   async stats(h, a) { return { stats: { ...await h.stats('view', a.ver), players: h.hub.acc.players() } }; },
+  // match recordings (records.ts): the console sees seat numbers, never who played
+  async recs(h) { return { recs: await h.hub.rec('view') }; },
+  async recList(h, a) { return await h.hub.rec('list', { from: a.from }); },
+  async recWatch(h, a) { const r = await h.hub.rec('watch', { id: a.id }); return r ? { ...r, note: 'Opened a match recording' } : no('That recording is not there any more'); },
+  async recRead(h) { const r = await h.hub.rec('reading'); return r ? { ...r, note: 'Read the new match recordings' } : no('There are no new recordings to read'); },
+  async recGet(h, a) { const r = await h.hub.rec('one', { id: a.id }); return r ? { ...r, note: 'Downloaded a match recording' } : no('That recording is not there any more'); },
+  async recOff(h) { await h.hub.rec('collect', { on: false }); return { note: 'Match data switched off: no recordings and no totals. Recordings are deleted in 30 days' }; },
+  async recOn(h) { await h.hub.rec('collect', { on: true }); return { note: 'Match data switched on' }; },
+  async recExtend(h) { const v = await h.hub.rec('extend'); return { note: `Recording now stops by itself on ${new Date(v.until - 1).toISOString().slice(0, 10)}` }; },
+  async recWipe(h) { const n = await h.hub.rec('wipe'); return { note: `Deleted ${n} match recording${n === 1 ? '' : 's'}` }; },
+  async recDrop(h, a) { return await h.hub.rec('drop', { id: a.id }) ? { note: 'Deleted a match recording' } : no('That recording is not there any more'); },
   async dump(h) { return { dump: { ...h.dump(), stats: await h.stats('dump').catch(() => null) } }; }, // accounts are copied even when the statistics can't be
-  due(h) { // nightly: accounts whose 30 days are over
+  async due(h) { // nightly: accounts whose 30 days are over
     const due = h.sql("SELECT pid FROM acct WHERE state = 'deleted' AND purge_at <= ?", h.hub.now()).map(r => r.pid as string);
     const names = due.map(d => { const p = h.hub.player(d); return p ? h.label(p) : d; });
     for (const d of due) h.purge(d);
     const unused = h.hub.acc.sweep(); // never used for anything and not seen for 30 days
-    return { names, unused, damaged: h.hub.acc.damaged() };
+    return { names, unused, damaged: h.hub.acc.damaged(), recs: await h.hub.rec('night').catch(() => 0) };
   },
   /** nightly: one damaged record put right from a copy. good = false: that copy is no better, try an older one */
   mend(h, a) {

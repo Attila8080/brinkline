@@ -27,6 +27,8 @@
     "accountuitest": "node test/account-ui.mjs",
     "accounttest": "esbuild test/account.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.account.mjs --log-level=warning && node --no-warnings test/.account.mjs",
     "statstest": "esbuild test/stats.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.stats.mjs --log-level=warning && node --no-warnings test/.stats.mjs",
+    "replaytest": "esbuild test/replay.ts --bundle --platform=node --format=esm --packages=external --define:__BUILD__='\"abcdef1234\"' --outfile=test/.replay.mjs --log-level=warning && node --no-warnings test/.replay.mjs",
+    "recorduitest": "node build.mjs && esbuild test/record-ui.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.record-ui.mjs --log-level=warning && node --no-warnings test/.record-ui.mjs",
     "voices": "esbuild tools/voice-placeholders.ts --bundle --platform=node --outfile=/tmp/voice-placeholders.js --log-level=warning && node /tmp/voice-placeholders.js",
     "voicetest": "node build.mjs && node test/voice.mjs && node test/voice-sides.mjs",
     "waystest": "esbuild test/ways.ts --bundle --platform=node --format=esm --packages=external --outfile=test/.ways.mjs --log-level=warning && node --no-warnings test/.ways.mjs",

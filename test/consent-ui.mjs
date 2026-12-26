@@ -13,6 +13,7 @@ async function open(name, w, h, touch, store = null, q = '') {
   p.on('websocket', ws => { p.sockets = (p.sockets || 0) + 1; ws.on('framesent', f => { try { p.sent.push(JSON.parse(f.payload)); } catch { /* ping */ } }); });
   p.on('pageerror', e => errs.push(name + ': ' + e.message));
   await p.addInitScript(st => { window.__b = Array(17).fill(0); navigator.getGamepads = () => (window.__pad ? [{ connected: true, buttons: window.__b.map(v => ({ pressed: !!v, value: v })), axes: [0, 0, 0, window.__ry || 0], mapping: 'standard', id: 'pad', index: 0 }] : []); if (st && !localStorage.length) for (const k in st) localStorage.setItem(k, st[k]); }, store);
+  await p.addInitScript(() => setInterval(() => { if (document.querySelector('#recask.show')) document.querySelector('#b-rec-no').click(); }, 20)); // the question about recording has a test of its own (record-ui.ts)
   await p.goto(url(q)); await p.evaluate(() => document.body.classList.remove('sheets-inline'));
   p.hit = s => (touch ? p.tap(s) : p.click(s)); p.shot = async k => { if (out) await p.screenshot({ path: `${out}/${k}.png` }); };
   p.until = (f, a, ms = 6000) => p.waitForFunction(f, a, { timeout: ms }).then(() => true, () => false);
@@ -38,13 +39,13 @@ console.log('a new player on a phone');
   ok(await p.until(() => localStorage.getItem('brinkline.pkey') || Object.keys(localStorage).length > 3) && p.sockets > 0, 'and the account is made');
   const a = await p.agreed(); ok(a.eula === 1 && a.stats === false && /^\d{4}-/.test(a.on), 'accepted, counting stays off');
   await p.waitForTimeout(500); ok(!p.notes().length, 'no statistics sent');
-  await p.goto(url()); await p.hit('#b-press'); ok(await p.on2('#start'), 'not asked again');
+  await p.goto(url()); await p.hit('#b-press'); ok(await p.until(() => document.querySelector('#start').classList.contains('show')), 'not asked again');
   await p.context().close();
 }
 console.log('a new player who says yes, on a computer');
 {
   const p = await open('pc', 1280, 720, false); await p.hit('#b-press'); await p.hit('[data-stats=yes]'); await p.shot('new-player-computer'); await p.hit('#b-accept');
-  ok((await p.agreed()).stats === true && await p.on2('#start'), 'counting is on, and the menu opens');
+  ok((await p.agreed()).stats === true && await p.until(() => document.querySelector('#start').classList.contains('show')), 'counting is on, and the menu opens');
   ok(await p.until(() => !localStorage.getItem('brinkline.count')), 'the server took the first note'); ok(p.notes().some(n => n.t === 's' && n.s === 0), 'opened the game');
   await p.hit('#b-go'); await p.until(() => window.__game()); await p.waitForTimeout(400);
   ok(p.notes().some(n => n.t === 'a' && n.r === 's' && n.level === 1) && p.notes().some(n => n.s === 1), 'a match against the computer began');

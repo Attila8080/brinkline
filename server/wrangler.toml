@@ -27,6 +27,10 @@ class_name = "MatchDO"
 name = "STATS"
 class_name = "StatsDO"
 
+[[durable_objects.bindings]]
+name = "RECORDS"
+class_name = "RecordsDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -45,3 +49,8 @@ new_sqlite_classes = ["MatchDO"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["StatsDO"]
+
+# v5: match recordings of players who said yes (server/records.ts), apart from the accounts
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["RecordsDO"]
