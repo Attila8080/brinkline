@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { execSync } from 'child_process';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'fs';
+import { rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'fs';
 // RELAY_URL: address of the online game server (set by the deploy workflow). Empty = online play switched off.
 const relay = (process.env.RELAY_URL || '').trim();
 // BUILD: which published version this is, so a recorded match can be played on the version it was made with (tools/keep-versions.mjs)
@@ -48,4 +48,5 @@ const guide = existsSync('guide') ? readdirSync('guide').filter(f => /^[a-z0-9_]
 if (guide.length) { mkdirSync('dist/guide', { recursive: true }); for (const f of guide) copyFileSync('guide/' + f, 'dist/guide/' + f); }
 console.log('built', (js.length / 1024).toFixed(1) + ' KB', relay ? 'relay ' + relay : '(no relay: online play off)', art.length + ' art files', audio.length + ' audio files', voice.length + ' voice lines', sfxFiles.length + ' sound effects', terrain.length + ' terrain textures');
 // v/<version>/index.html: the same page in a place of its own, using the pictures and sounds of the main one
+rmSync('dist/v', { recursive: true, force: true }); // only this one: older versions come from the live site
 if (version) { mkdirSync('dist/v/' + version, { recursive: true }); writeFileSync(`dist/v/${version}/index.html`, readFileSync('dist/index.html', 'utf8').replace('<head>', '<head><base href="../../">')); }
