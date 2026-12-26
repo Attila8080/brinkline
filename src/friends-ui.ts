@@ -61,6 +61,11 @@ export class FriendsUi {
     this.fc.onAccount = m => { if (m.k === 'me') this.acct.ready(); else if (m.k === 'gone') this.acct.clear(); else if (m.k === 'tagok') this.nameNote('Saved: that gamer tag is yours'); else if (m.k === 'err') this.nameNote(m.msg); else { this.acct.handle(m); if (m.k === 'ac' && Date.now() - this.noteAt > 8000) this.nameNote(''); } };
     $('#b-account').hidden = false;
     $('#b-account').addEventListener('click', () => this.openMe('#start'));
+    this.acct.armed = id => this.armed === 'way:' + id && performance.now() - this.armedAt < 4000;
+    this.fc.onNews = () => { this.acct.draw(); if (!on.match) this.note('Something new can open your account. Look at Sign-in on your account page'); };
+    $('#ac-dev').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-way]'); if (!b) return; const id = b.dataset.way!; if (this.confirm('way:' + id)) this.fc.removeWay(id); this.acct.draw(); this.on.host.refocus(); });
+    $('#b-new-ok').addEventListener('click', () => { this.fc.seen(); this.note(''); this.on.host.refocus(); });
+    $('#b-new-no').addEventListener('click', async () => { if (this.confirm('news')) { await this.fc.signOutOthers(); } this.renderMe(); });
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
     this.fc.onSignedIn = n => on.saveName(n);
@@ -92,7 +97,7 @@ export class FriendsUi {
       if (p.same) { this.note('That device is already signed in as you'); return; }
       this.pairAsk = p;
       $('#pq-title').textContent = `Sign in your ${p.dev} as ${this.fc.me?.name || 'you'}?`;
-      $('#pq-text').textContent = `Code ${fmtFc(p.code)}. Only say yes if the ${p.dev} in front of you shows this code. It will get your name, friend code and friends.`;
+      $('#pq-text').textContent = `Say yes only if you are looking at your own ${p.dev} right now, and it shows the code ${fmtFc(p.code)}. It can then play as you and change your account.`;
       on.host.show('#pairq');
     };
     $('#b-me-forget').addEventListener('click', () => { if (this.confirm('forget')) this.fc.forget(); this.renderMe(); });
@@ -276,7 +281,8 @@ export class FriendsUi {
     $('#me-code').textContent = me ? fmtFc(me.code) : '…';
     $('#me-key').textContent = this.showKey ? fmtKey(this.fc.key()) : '20 letters to write down, for when nothing else works';
     $('#b-me-show').textContent = this.showKey ? 'Hide backup code' : 'Show backup code';
-    $('#b-me-key').textContent = this.armed === 'key' ? 'Press again: other devices and the old backup code stop working' : 'Sign out other devices';
+    $('#b-me-key').textContent = this.armed === 'key' ? 'Press again: devices, other passkeys and the old backup code stop working' : 'Sign out everything else';
+    $('#b-new-no').textContent = this.armed === 'news' ? 'Press again: everything else is signed out' : 'No, sign it out';
     this.renderLink();
     $('#b-me-forget').textContent = this.armed === 'forget' ? 'Press again to close your account' : 'Forget me';
     this.on.host.refocus();
