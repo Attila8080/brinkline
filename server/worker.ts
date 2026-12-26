@@ -42,9 +42,9 @@ export default {
     if (!(Number(url.searchParams.get('v')) >= PROTOCOL)) return refuseSocket('A new version of the game is out: please reload the page');
     // a friends-hub ticket proves the player's friend code (shown as a tick to their friends)
     const t = url.searchParams.get('t');
-    let fc = '', name = url.searchParams.get('name') || '';
+    let fc = '', tag = '', name = url.searchParams.get('name') || '';
     if (t) {
-      try { const v = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json() as any; if (v && typeof v.fc === 'string') { fc = v.fc; name = String(v.name || name); } } catch { fc = ''; }
+      try { const v = await (await hubStub(env).fetch('https://hub/ticket?t=' + encodeURIComponent(t))).json() as any; if (v && typeof v.fc === 'string') { fc = v.fc; tag = String(v.tag || ''); name = String(v.name || name); } } catch { fc = ''; }
     }
     if (url.searchParams.get('quick') === '1') {
       // Quick Match: the matchmaker names the fullest open public room (or a new code); a room that has
@@ -55,7 +55,7 @@ export default {
         let pk: any;
         try { pk = await (await mmStub(env).fetch('https://mm/pick?skip=' + skip.join(','))).json(); } catch { break; }
         if (!pk || !validCode(pk.code)) break;
-        const res = await roomStub(env, pk.code).fetch(innerReq(req, pk.code, name, !!pk.create, fc, true));
+        const res = await roomStub(env, pk.code).fetch(innerReq(req, pk.code, name, !!pk.create, fc, tag, true));
         if (res.status !== 409) return res;
         skip.push(pk.code);
       }
@@ -65,25 +65,26 @@ export default {
       if (!creates.allow(ip)) return refuseSocket('Too many new rooms: wait a minute');
       for (let i = 0; i < 8; i++) {
         const code = randomCode();
-        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc));
+        const res = await roomStub(env, code).fetch(innerReq(req, code, name, true, fc, tag));
         if (res.status !== 409) return res;
       }
       return new Response('Busy, try again', { status: 503 });
     }
     const code = (url.searchParams.get('code') || '').toUpperCase();
     if (!validCode(code)) return refuseSocket('That code is not valid');
-    return roomStub(env, code).fetch(innerReq(req, code, name, false, fc));
+    return roomStub(env, code).fetch(innerReq(req, code, name, false, fc, tag));
   },
 };
 
 function roomStub(env: Env, code: string) { return env.ROOMS.get(env.ROOMS.idFromName(code)); }
 function hubStub(env: Env) { return env.FRIENDS.get(env.FRIENDS.idFromName('hub')); }
 function mmStub(env: Env) { return env.MATCH.get(env.MATCH.idFromName('mm')); }
-function innerReq(req: Request, code: string, name: string, create: boolean, fc: string, quick = false) {
+function innerReq(req: Request, code: string, name: string, create: boolean, fc: string, tag: string, quick = false) {
   const u = new URL('https://room/ws');
   u.searchParams.set('code', code); u.searchParams.set('name', name); if (create) u.searchParams.set('create', '1');
   if (quick) u.searchParams.set('quick', '1');
   if (fc) u.searchParams.set('fc', fc);
+  if (tag) u.searchParams.set('tag', tag);
   return new Request(u.toString(), { headers: req.headers });
 }
 function refuseSocket(msg: string) {
@@ -117,7 +118,7 @@ export class RoomDO {
     const room = this.room;
     if (room && !room.closed) room.onResult = r => { this.state.waitUntil?.(hubStub(this.env).fetch('https://hub/result', { method: 'POST', body: JSON.stringify(r) }).catch(() => {})); };
     if (!room || room.closed) { Room.refuse(server, 'No room with that code'); return new Response(null, { status: 101, webSocket: client } as any); }
-    const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '');
+    const id = room.join(server, url.searchParams.get('name'), creating, url.searchParams.get('fc') || '', url.searchParams.get('tag') || '');
     if (id >= 0) {
       server.addEventListener('message', (ev: any) => room.message(id, ev.data));
       server.addEventListener('close', () => room.leave(id));

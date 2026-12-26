@@ -17,6 +17,8 @@ import { playMusic } from './assets';
 import { Guide } from './guide';
 import { PowersUi, myLoadout, isUsual } from './powers-ui';
 import { StoreUi } from './store-ui';
+import { TagUi } from './tag-ui';
+import { myTag, setMyTag, tagSvg, who } from './tags';
 import { STORE, openSides, sideOpen, onUnlock } from './unlocks';
 import { GORE, setBlood } from './vfx';
 import { BFX, saveBfx } from './boomfx';
@@ -64,7 +66,7 @@ resize();
 setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store', '#tag'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -131,6 +133,7 @@ input.menuBack = () => {
   if ($('#training').classList.contains('show')) { closeTraining(); return; }
   if ($('#powers').classList.contains('show')) { closePowers(); return; }
   if ($('#store').classList.contains('show')) { closeStore(); return; }
+  if ($('#tag').classList.contains('show')) { closeTag(); return; }
   if (online.back()) return;
   if ($('#pause').classList.contains('show')) resume();
   else if ($('#join').classList.contains('show') || $('#online').classList.contains('show')) show($('#join').classList.contains('show') ? '#online' : '#start');
@@ -278,6 +281,27 @@ function closePowers() {
 document.querySelectorAll<HTMLElement>('[data-powers]').forEach(b => b.addEventListener('click', () => openPowers(b)));
 $('#b-pw-done').addEventListener('click', closePowers);
 powerLabels();
+// the tag designer: from the Commander panel, the Friends screen or the store. Leaving it saves
+const tagUi = new TagUi({
+  name: () => $<HTMLInputElement>('#on-name').value || 'Commander',
+  member: () => online.friends?.fc.fw?.member || null,
+  save: code => setMyTag(code, !online.friends?.fc.saveTag(code)),
+  focus: b => { const i = menuButtons().indexOf(b); if (i >= 0) { menuIdx = i; focusMenu(); } },
+});
+let tagFrom = { screen: '#start', sheet: false, btn: null as HTMLElement | null };
+function openTag(btn: HTMLElement) {
+  tagFrom = { screen: '#' + openOverlay()!.id, sheet: !!btn.closest('.sh.show'), btn };
+  tagUi.open(); show('#tag');
+  menuIdx = Math.max(0, menuButtons().findIndex(b => b.classList.contains('tgp'))); focusMenu();
+}
+function closeTag() {
+  tagUi.close(); show(tagFrom.screen);
+  if (tagFrom.sheet) openSheet('commander');
+  const i = menuButtons().indexOf(tagFrom.btn!); if (i >= 0) { menuIdx = i; focusMenu(); }
+}
+document.querySelectorAll<HTMLElement>('[data-mytag]').forEach(b => b.addEventListener('click', () => openTag(b)));
+$('#b-tg-done').addEventListener('click', closeTag);
+online.onName = () => tagUi.labels();
 // the store, and what changes in the menus when a side opens or closes
 const storeUi = new StoreUi();
 onUnlock(() => {
@@ -291,7 +315,7 @@ function closeStore() { show('#start'); menuIdx = Math.max(0, menuButtons().inde
 $('#b-store').addEventListener('click', openStore);
 $('#b-store-back').addEventListener('click', closeStore);
 $('#b-store-train').addEventListener('click', () => openTraining());
-$('#store-list').addEventListener('click', e => { const k = (e.target as HTMLElement).closest<HTMLElement>('[data-camp]')?.dataset.camp; if (k) { setCamp(campaignBy(k)); openTraining(); } }); // a pack's free first mission
+$('#store-list').addEventListener('click', e => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-design]'); if (t) { openTag(t); return; } const k = (e.target as HTMLElement).closest<HTMLElement>('[data-camp]')?.dataset.camp; if (k) { setCamp(campaignBy(k)); openTraining(); } }); // a pack's free first mission
 input.menuAlt = () => online.alt();
 function resume() { if (game) game.paused = false; previewTrack(null); show(null); }
 
@@ -622,6 +646,7 @@ function gameOver(g: Game) {
   matchEnd(win && !ongoing);
   document.body.classList.toggle('elim', ongoing);
   setText($('#over h2'), ongoing ? 'Eliminated' : win ? 'Victory' : 'Defeat');
+  $('#over-tag').innerHTML = tagSvg(myTag(), g.nameOf(g.me), PCOL[g.me]);
   setText($('#over .why'), ongoing ? 'Your command base fell. The match goes on: keep watching or leave.' : w.winReason + (w.players.length > 2 ? ` · winner: ${w.players.filter(p => w.teams[p.id] === w.winTeam).map(p => p.name).join(' + ')}` : ''));
   const device = g.mainDevice() as Device;
   // everyone's report: mine from this device, online humans from the stats their browsers sent, AI as AI
@@ -672,8 +697,10 @@ function gameOver(g: Game) {
     t.appendChild(hr);
     for (const p of w.players) {
       const r = reps[p.id]; const tr = el('tr', p.id === g.me ? 'me' : '');
-      const nm = el('td'); const dot = el('i', 'dot'); dot.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${PCOL[p.id]}`;
-      nm.append(dot, document.createTextNode(p.name + (p.id === g.me ? ' (you)' : '') + (new Set(w.teams).size < w.players.length ? ` · ${COLOR_NAMES[g.setup.colors?.[p.id] ?? w.teams[p.id]] || 'team'} team` : '') + (g.session.dropAt.has(p.id) ? ' · left' : '')));
+      const nm = el('td'); let seat: HTMLElement; // people wear their emblem, the AI has a plain dot
+      if (g.setup.players[p.id]?.human) seat = who(p.id === g.me ? myTag() : match?.tags[p.id] || '', p.name + (p.id === g.me ? ' (you)' : ''), PCOL[p.id]);
+      else { seat = el('span'); const dot = el('i', 'dot'); dot.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${PCOL[p.id]}`; seat.append(dot, document.createTextNode(p.name + (p.id === g.me ? ' (you)' : ''))); }
+      nm.append(seat, document.createTextNode((new Set(w.teams).size < w.players.length ? ` · ${COLOR_NAMES[g.setup.colors?.[p.id] ?? w.teams[p.id]] || 'team'} team` : '') + (g.session.dropAt.has(p.id) ? ' · left' : '')));
       tr.append(nm, el('td', '', w.winTeam >= 0 ? (w.teamWon(p.id) ? 'Won' : 'Lost') : p.alive ? 'Playing' : 'Out'), el('td', '', DEVICE_NAMES[r.device] || '?'), el('td', 'g' + r.absGrade[0], r.absGrade), el('td', '', String(Math.round(r.apm))));
       t.appendChild(tr);
     }

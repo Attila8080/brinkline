@@ -23,10 +23,12 @@ export function setupFromCfg(cfg: MatchCfg, myPeer: number): Setup {
 export class OnlineMatch {
   game: Game;
   pidOfPeer = new Map<number, number>();
+  tags: string[]; // insignia of every seat ('' = none, or the AI), for the results screen: kept from the start, as people may leave
   lost = false; // our own connection dropped
   onLost: () => void = () => {};
   constructor(public client: RelayClient, public cfg: MatchCfg, meta: () => [number, string]) {
     this.cfg = cfg = resolveMap(cfg); // a 'random' map is rolled from the relay's seed, the same on every screen
+    this.tags = cfg.players.map(p => (p.peer !== undefined && client.peerTag.get(p.peer)) || '');
     this.game = new Game(setupFromCfg(cfg, client.you));
     for (const p of cfg.players) if (p.peer !== undefined) this.pidOfPeer.set(p.peer, p.pid);
     this.game.session.goOnline({

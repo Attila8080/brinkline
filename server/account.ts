@@ -219,7 +219,7 @@ export class Accounts {
   sweep(): string[] {
     const old = this.sql(`SELECT id, name, code FROM players p WHERE seen < ?
       AND NOT EXISTS (SELECT 1 FROM rec WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM grants WHERE pid = p.id)
-      AND NOT EXISTS (SELECT 1 FROM links WHERE a = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE b = p.id) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices WHERE pid = p.id)
+      AND NOT EXISTS (SELECT 1 FROM tags WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE a = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE b = p.id) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices WHERE pid = p.id)
       AND NOT EXISTS (SELECT 1 FROM fw WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM fwreq WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM acct WHERE pid = p.id) LIMIT 5000`, this.day - EMPTY_DAYS).filter(p => !this.hub.connsOf(p.id).length);
     this.tx(() => { for (const p of old) { this.sql('DELETE FROM tickets WHERE pid = ?', p.id); this.sql('DELETE FROM linkcodes WHERE pid = ?', p.id); this.sql('DELETE FROM recover WHERE pid = ?', p.id); this.sql('DELETE FROM players WHERE id = ?', p.id); } });
     this.sql('DELETE FROM heldtag WHERE until IS NOT NULL AND until <= ?', this.day);
