@@ -90,7 +90,7 @@ export interface Ent {
 export interface Player {
   id: number; name: string; side: Side;
   supply: number; power: number; tier: number; tierProg: number;
-  pop: number; popCap: number; alive: boolean; towers: number; hq: number;
+  pop: number; popCap: number; alive: boolean; outAt: number; towers: number; hq: number;
   derricks: number; // derricks held (counted once a second, for the training speed bonus)
   pts: number; // capture the flag: possession points earned by holding bases
   salvage: boolean; salvageProg: number; // Salvage Protocols research
@@ -227,7 +227,7 @@ export class World {
     this.teams = teams && teams.length === numPlayers ? teams.slice() : Array.from({ length: numPlayers }, (_, i) => i);
     for (let i = 0; i < numPlayers; i++) {
       this.players.push({ id: i, name: names[i] || 'P' + (i + 1), side: sides?.[i] || 'us', supply: RULES.startSupply, power: RULES.startPower, tier: 1, tierProg: 0,
-        pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, towers: 0, derricks: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {}, loadout: LOADOUT[sides?.[i] || 'us'].slice(), bountyT: 0,
+        pop: 0, popCap: SIDES[sides?.[i] || 'us'].popCap ?? RULES.popCap, alive: true, outAt: 0, towers: 0, derricks: 0, pts: 0, hq: 0, salvage: false, salvageProg: 0, camo: false, camoProg: 0, cp: CP.start, pready: {}, loadout: LOADOUT[sides?.[i] || 'us'].slice(), bountyT: 0,
         stats: newStats() });
       if (this.players[i].side === 'ashen') this.sneaky = true;
       const s = map.starts[i];
@@ -995,7 +995,7 @@ export class World {
   // a player's own Command base is gone (destroyed or captured): everything else of theirs goes too
   eliminate(pid: number) {
     const pl = this.players[pid]; if (!pl || !pl.alive) return;
-    pl.alive = false;
+    pl.alive = false; pl.outAt = this.tick;
     for (const o of this.ents.values()) if (o.jackT > 0 && (o.owner === pid || o.jackOf === pid)) this.giveBack(o);
     for (const o of this.ents.values()) if (o.owner === pid && (o.type === 'unit' || o.type === 'bld')) o.hp = 0;
     for (const t of this.ents.values()) if (t.type === 'tower' && t.owner === pid) { t.owner = -1; t.capProg = 0; this.wreckLaser(t); }

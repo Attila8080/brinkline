@@ -190,6 +190,7 @@ export class Game {
   prevPos = new Map<number, { x: number; y: number }>();
   lastHp = new Map<number, number>(); // voices: which of my units just got hit
   paused = false; over = false;
+  onOut: () => void = () => {};  // my base fell and the match goes on
   onOver: () => void = () => {}; // the match was decided (online: report the result for 4-way rankings)
   overviewPrev: { x: number; y: number; zoom: number } | null = null;
   level: string;
@@ -276,7 +277,7 @@ export class Game {
     for (const id of [...this.sel]) { const u = this.world.get(id); if (!u || u.broken || (u.type === 'unit' && u.owner !== this.me)) this.sel.delete(id); } // gone, in pieces, or taken over by a Cipher
     if (this.pendingOutpost && this.world.tick % 5 === 0) this.checkPendingOutpost();
     if (this.selBld && !this.world.get(this.selBld)) { this.selBld = 0; this.radial = null; }
-    if (!this.pl.alive && !this.eliminated && this.world.winTeam < 0) { this.eliminated = true; this.sel.clear(); this.selBld = 0; this.radial = null; sfx('lose'); }
+    if (!this.pl.alive && !this.eliminated && this.world.winTeam < 0) { this.eliminated = true; this.sel.clear(); this.selBld = 0; this.radial = null; sfx('lose'); this.onOut(); }
     if (this.world.winTeam >= 0 && !this.over) { this.over = true; sfx(this.world.teamWon(this.me) ? 'win' : 'lose'); this.onOver(); }
     if (this.world.tick % 4 === 0) this.onChange();
     return true;

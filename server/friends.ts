@@ -1,12 +1,15 @@
 // Friends hub: friend codes, friend requests, who is online, and lobby invites.
 // Shared by the Cloudflare Durable Object (production, SQLite storage) and the Node relay (tests).
 //
-// What it stores per player: a hash of their secret key, their public friend code, their display name,
-// and their friend links. No email, no IP address, no play history. Online status lives only in the
-// open connections and is gone the moment a player disconnects.
+// What it stores per player: a hash of their secret key, their public friend code, their gamer tag, their friend
+// links, and (account.ts) running totals of wins and losses with their last five results, missions won and packs.
+// No email, no IP address, no match history. Online status lives only in the open connections and is gone the
+// moment a player disconnects.
 
 import { CODE_ALPHABET, cleanName, validCode } from './room';
+import { tagNorm } from '../src/record';
 import { verifyCreate, verifyGet, b64u } from './passkey';
+import { Accounts, initAccount, MatchOver } from './account';
 import { initFourway, view as fwView, slotOf, pidOf, rate, slotName, SLOTS, ADMIN_SLOT } from './fourway';
 
 export const FC_LEN = 6;           // friend code letters, shown as ABC-DEF
@@ -19,7 +22,7 @@ export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts
 const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
 const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
-const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
+const ADD_PER_HOUR = 10, AI_PER_HOUR = 120, TAG_PER_HOUR = 20, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
 export type Status = 'menu' | 'lobby' | 'match';
@@ -71,6 +74,7 @@ export function initSchema(sql: Sql) {
   // one-use recovery codes made by the admin (hash only), and ids erased for good (a restored backup leaves them out)
   sql('CREATE TABLE IF NOT EXISTS recover(chash TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS erased(pid TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+  initAccount(sql, Date.now());
 }
 
 interface Player { id: string; code: string; name: string }
@@ -83,7 +87,12 @@ export class Hub {
   fwAdmin = '';
   origins: string[] = [];                 // pages allowed to use passkeys (the relay's allowed origins)                           // friend code of the 4-way admin (Attila), from the relay's settings
 
-  constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) {}
+  acc: Accounts;
+  /** close an account at the player's own wish (set to the admin's softDelete: hidden now, erased 30 days later) */
+  closeAccount: (pid: string) => void = () => { throw new Error('not set up'); };
+
+  constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) { this.acc = new Accounts(this); this.acc.fixNames(); }
+  meMsg(p: Player) { return { k: 'me', code: p.code, name: p.name }; }
 
   // ---------- storage helpers ----------
   player(id: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE id = ?', id)[0] as Player) || null; }
@@ -150,16 +159,16 @@ export class Hub {
     this.sql('UPDATE fw SET pid = ? WHERE slot = ?', pid, slot);
     this.sql('DELETE FROM fwreq WHERE pid = ? OR slot = ?', pid, slot);
     const p = this.player(pid); if (!p) return;
-    this.sql('UPDATE players SET name = ? WHERE id = ?', slotName(slot), pid);
-    this.sendTo(pid, { k: 'me', code: p.code, name: slotName(slot) });
-    for (const o of this.related(pid)) this.pushList(o);
+    this.acc.giveName(pid, slotName(slot)); this.acc.push(pid);
   }
   pushFw(pid: string) {
     const p = this.player(pid); if (!p || !this.connsOf(pid).length) return;
     this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), !!this.fwAdmin && p.code === this.fwAdmin, id => this.player(id)));
   }
   // a finished match, reported by the room: account friend codes of every human, and of the winners
-  result(r: { players?: unknown; winners?: unknown }) {
+  result(r: { players?: unknown; winners?: unknown; over?: MatchOver }) {
+    if (r.over && Array.isArray(r.over.seats)) this.acc.finish(r.over);
+    if (!Array.isArray(r.players) || !r.players.length) return null; // nothing to rate
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter(validFc).map(c => this.byCode(c)?.id).filter(Boolean) as string[] : []);
     const players = ids(r.players), winners = ids(r.winners);
     if (players.length !== (Array.isArray(r.players) ? r.players.length : -1)) return null; // a guest or unknown player: not rated
@@ -190,12 +199,20 @@ export class Hub {
         this.pushStatus(me.id); break;
       }
       case 'name': {
-        const n = cleanName(d.name); if (n === me.name || slotOf(this.sql, me.id)) break; // 4-way members keep their profile name
-        this.sql('UPDATE players SET name = ? WHERE id = ?', n, me.id);
-        c.send(JSON.stringify({ k: 'me', code: me.code, name: n }));
-        for (const o of this.related(me.id)) this.pushList(o);
+        if (typeof d.name !== 'string' || d.name.length > 40) break;
+        if (this.limited('tag:' + me.id, TAG_PER_HOUR, 3600e3)) { err('Too many tries: wait an hour'); break; }
+        const no = this.acc.rename(me.id, d.name);
+        if (no) { c.send(JSON.stringify({ k: 'err', msg: no, tag: true })); c.send(JSON.stringify(this.meMsg(me))); } else { c.send(JSON.stringify({ k: 'tagok' })); this.acc.push(me.id); }
         break;
       }
+      case 'ac': this.acc.push(me.id); break;
+      case 'ai': { // a finished match against the computer, reported by this browser: counted apart from online matches
+        if (!Number.isInteger(d.id) || d.id < 1 || d.id >= 2 ** 30 || typeof d.side !== 'string' || !Number.isInteger(d.secs) || d.secs < 0 || d.secs > 6 * 3600) { c.send(JSON.stringify({ k: 'aiok', id: d.id })); break; }
+        if (this.limited('ai:' + me.id, AI_PER_HOUR, 3600e3)) break; // the browser keeps it and tries again later
+        this.acc.ai(me.id, d.id, d.side, d.won === true, d.secs);
+        c.send(JSON.stringify({ k: 'aiok', id: d.id })); break;
+      }
+      case 'prog': c.send(JSON.stringify({ k: 'prog', d: this.acc.mission(me.id, d.d) })); break; // missions won: joined with what the account has
       case 'add': {
         const code = cleanFc(d.code);
         if (!validFc(code)) { err('A friend code has 6 letters'); break; }
@@ -247,14 +264,6 @@ export class Hub {
         const t = randomHex(16);
         this.sql('INSERT INTO tickets(t, pid, exp) VALUES (?, ?, ?)', t, me.id, now + TICKET_MS);
         c.send(JSON.stringify({ k: 'ticket', t })); break;
-      }
-      case 'newcode': {
-        if (this.limited('newcode:' + me.id, NEWCODE_PER_HOUR, 3600e3)) { err('You changed your code recently: try again later'); break; }
-        const code = this.newCode();
-        this.sql('UPDATE players SET code = ? WHERE id = ?', code, me.id);
-        this.sendTo(me.id, { k: 'me', code, name: me.name });
-        for (const o of this.related(me.id)) this.pushList(o);
-        break;
       }
       case 'rekey': {
         if (!validKey(d.key)) break;
@@ -370,21 +379,9 @@ export class Hub {
         for (const x of this.connsOf(me.id)) if (x.raw !== c.raw) { try { x.send(JSON.stringify({ k: 'signedout' })); } catch { /* gone */ } this.drop(x, 'Signed out from another device'); }
         c.send(JSON.stringify({ k: 'rekeyed', signout: true })); break;
       }
-      case 'forget': {
-        const others = this.related(me.id);
-        this.sql('DELETE FROM links WHERE a = ? OR b = ?', me.id, me.id);
-        this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
-        this.sql('DELETE FROM devices WHERE pid = ?', me.id);
-        this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
-        this.sql('DELETE FROM passkeys WHERE pid = ?', me.id);
-        this.sql('UPDATE fw SET pid = NULL WHERE pid = ?', me.id);
-        this.sql('DELETE FROM fwreq WHERE pid = ?', me.id);
-        this.sql('DELETE FROM recover WHERE pid = ?', me.id);
-        this.sql('DELETE FROM players WHERE id = ?', me.id);
-        this.sql('INSERT OR REPLACE INTO erased(pid, at) VALUES (?, ?)', me.id, now); // stays out of restored backups
-        for (const x of this.connsOf(me.id)) { x.setAtt(null); try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } this.drop(x, 'Forgotten'); }
-        for (const o of others) this.pushList(o);
-        break;
+      case 'forget': { // hidden and signed out now, erased in 30 days; until then the admin can bring it back
+        for (const x of this.connsOf(me.id)) { try { x.send(JSON.stringify({ k: 'forgotten' })); } catch { /* gone */ } }
+        this.closeAccount(me.id); break;
       }
     }
   }
@@ -397,7 +394,7 @@ export class Hub {
     if (!p) { const dv = this.sql('SELECT pid FROM devices WHERE khash = ?', khash)[0]; if (dv) p = this.player(dv.pid) || undefined; }
     const st0 = p ? this.state(p.id) : '';
     if (st0) { c.send(JSON.stringify({ k: 'err', closed: true, msg: st0 === 'deleted' ? 'This account was deleted. Ask Attila within 30 days if you want it back' : 'This account is suspended. Ask Attila about it' })); this.drop(c, 'Account closed'); return; }
-    const name = cleanName(d.name);
+    const day = Math.floor(this.now() / 864e5);
     if (!p && typeof d.link === 'string') { // signing in with a code from another device: this new key joins that player
       const now = this.now(), code = cleanFc(d.link);
       let r = validFc(code) ? this.sql('SELECT pid, exp FROM linkcodes WHERE code = ?', code)[0] : null;
@@ -409,19 +406,20 @@ export class Hub {
       }
       const owner = r && r.exp >= now && !this.state(r.pid) ? this.player(r.pid) : null;
       if (!owner) { c.send(JSON.stringify({ k: 'err', msg: 'That sign-in code is wrong or has run out: make a new one', link: true })); this.drop(c, 'Unknown sign-in code'); return; }
-      this.sql('INSERT OR REPLACE INTO devices(khash, pid) VALUES (?, ?)', khash, owner.id);
+      this.sql('INSERT OR REPLACE INTO devices(khash, pid, dev) VALUES (?, ?, ?)', khash, owner.id, DEVICES.includes(d.dev) ? d.dev : 'device');
       p = owner;
       c.send(JSON.stringify({ k: 'linked' }));
       d.restore = true; // keep the account's name
     }
     if (!p) {
       if (d.restore) { c.send(JSON.stringify({ k: 'err', msg: 'That backup code is not known', restore: true })); this.drop(c, 'Unknown backup code'); return; }
-      p = { id: randomHex(12), code: this.newCode(), name };
-      this.sql('INSERT INTO players(id, khash, code, name, created) VALUES (?, ?, ?, ?, ?)', p.id, khash, p.code, p.name, Math.floor(this.now() / 864e5));
-    } else if (name !== p.name && !d.restore && !slotOf(this.sql, p.id)) { this.sql('UPDATE players SET name = ? WHERE id = ?', name, p.id); p.name = name; }
+      const id = randomHex(12), tag = this.acc.freeTag(cleanName(d.name), id);
+      p = { id, code: this.newCode(), name: tag };
+      this.sql('INSERT INTO players(id, khash, code, name, norm, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?)', id, khash, p.code, tag, tagNorm(tag), day, day);
+    } else this.sql('UPDATE players SET seen = ? WHERE id = ? AND seen IS NOT ?', day, p.id, day); // the name is the account's: only 'name' changes it
     const st: Status = STATUSES.includes(d.st) ? d.st : 'menu';
     c.setAtt({ pid: p.id, st, open: st === 'lobby' && !!d.open });
-    c.send(JSON.stringify({ k: 'me', code: p.code, name: p.name }));
+    c.send(JSON.stringify(this.meMsg(p)));
     c.send(JSON.stringify({ k: 'list', friends: this.list(p.id) }));
     this.pushStatus(p.id);
   }
