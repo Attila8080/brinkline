@@ -357,10 +357,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .tgwork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);gap:8px}
 .tgside{display:grid;grid-auto-rows:1fr;gap:8px}.tgstage{background:#1b2116 center/cover}
 /* textures: the same riveted plate, blue steel when picked, as on the account page */
-#tag{--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
-#tag .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
-#tag .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
-#tag .mb.tgp.on,#tag .mb.primary,#tg-opts .mb.on{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
+#tag,#scores,#clan{--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
+#tag .mb,#scores .mb,#clan .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
+#tag .tgbox,#scores .tgbox,#clan .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
+#tag .mb.tgp.on,#tag .mb.primary,#tg-opts .mb.on,#scores .mb.on,#clan .mb.on,#clan .mb.primary,#scores .fr.me,#clan .fr.me{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
 .tgstage{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;padding:14px 5%;border-radius:5px;background:linear-gradient(#0000,#1a140880),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 44px #3b2508c0,inset 0 0 0 1px #0008}
 #tg-big{width:100%;filter:drop-shadow(0 6px 6px #0009)}.tgstage .mbs{justify-content:center}
 .mb.tgp{display:flex;align-items:center;gap:10px;padding:5px 10px;font-size:14px;line-height:1.15;text-align:left}.r .mb.tgp{flex-direction:row-reverse;text-align:right}
@@ -372,6 +372,17 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .mb.tgp,.r .mb.tgp{flex-direction:column;justify-content:flex-start;gap:3px;padding:5px 2px;font-size:11.5px;text-align:center}.tgp span{flex:none}.tgmesh.wide .mb{width:calc(50% - 4px)}.tgmesh{gap:6px}.tgmesh:not(.wide) .mb{width:calc((100% - (var(--n) - 1)*6px)/var(--n))}}
 @media(max-height:460px){.tgstage{padding:8px 5%}.mb.tgp{min-height:38px;padding:2px 10px}.tgp i{height:28px}.tgp svg.sq,.tgp .tagd{width:28px;height:28px}.tgp u{width:26px;height:26px}#tag .shtop{margin-bottom:4px}}
 @media(max-width:899px){.seat:has(.who){flex-wrap:wrap;gap:2px 8px;padding:8px 10px}.seat .who{max-width:80%;margin-right:auto}.seat .who~span{flex:1 1 100%;font-size:13px;font-weight:500}}
+/* high scores and clans */
+#scores,#clan{align-items:flex-start}#scores .fr.me small,#clan .fr.me small{color:#d6e2f5}.hv small{font-weight:500}
+#scores .panel,#clan .panel{width:min(860px,100%);max-width:none}#scores .sub,#clan .sub{margin:0 0 8px}#scores .fine,#clan .fine{margin:8px 0 0}#hs-filter .tabs .mb,#hs-tabs .mb{padding:0 6px;font-size:15px;line-height:1.15}#cl-note:empty,#hs-note:empty{display:none}#cl-note,#hs-note{color:var(--amber);font-size:14px}
+.hsr{min-height:52px;padding:4px 12px;gap:10px}.hsr.still{cursor:default}.hp{width:30px;flex:none;text-align:center;font-size:17px;color:var(--dim)}.hp.m1{color:#ffd166}.hp.m2{color:#d5dbe0}.hp.m3{color:#d99a62}
+.fr .hv{margin-left:auto;text-align:right;flex:none}.hv strong{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.15}.hv strong.best{color:var(--amber)}.hsgap{margin:0;text-align:center;color:var(--dim);line-height:1}
+.ctag{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--amber);border:1px solid #ffd16666;border-radius:4px;padding:1px 6px;flex:none;background:#0006}
+.hsact{justify-content:center;margin:0 0 4px}.clask{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}.cln{flex:1;min-width:140px;display:flex;align-items:center;gap:8px}.cln b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clask .mb{min-height:44px}
+.clstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.clstats .tgbox{margin:0;padding:12px 6px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.clstat b{font-size:22px;line-height:1.1}.clstat small{color:var(--dim);font-size:12px;line-height:1.2}.clbadge .tagd{width:52px;height:52px}.clbadge b{color:var(--amber);letter-spacing:.06em}
+.clacts{margin-top:8px}.clacts .mb{min-height:52px;line-height:1.15}.clform{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px;align-items:end}.clform label{font-size:13px;color:var(--dim)}.clform input{width:100%;display:block;margin-top:3px;color:var(--ink);font-family:inherit;padding:0 12px;cursor:text}#cl-tag{text-transform:uppercase}
+#over-score{margin:0 0 10px;color:var(--amber);font-weight:600}
+@media(max-width:700px){.clstats{grid-template-columns:repeat(2,minmax(0,1fr))}.clbadge{grid-column:1/-1;flex-direction:row!important;gap:12px!important}.clform{grid-template-columns:minmax(0,1fr) 96px}.clform .mb.primary{grid-column:1/-1}#scores .tgbox,#clan .tgbox{padding-left:8px;padding-right:8px}.clacts{--n:2!important}.hsr{padding:4px 8px;gap:8px}.hp{width:22px}.hv small{font-size:11px}}
 /* unit guide (start menu > About) */
 #guide{padding:0;overflow:hidden;background:#14170f}
 #guide .gwrap{width:min(1080px,100%);height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) 0 calc(12px + var(--sal))}
@@ -483,6 +494,8 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="cards ocards">
     <button class="mb card" data-sheet="commander" id="o-cmd"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" id="b-friends"><b>Friends</b><span class="cs" id="o-fr"></span><small class="cs2" id="o-fr2"></small></button>
+    <button class="mb card" id="b-scores"><b>High scores</b><span class="cs">This season</span><small class="cs2">season, skill, clans and records</small></button>
+    <button class="mb card" id="b-clan"><b>Clan</b><span class="cs">Play for a clan</span><small class="cs2">up to 12 players, free</small></button>
   </div>
   <div class="go-col">
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
@@ -718,6 +731,27 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="fine">Only the four original players can use this area. Your location only suggests a profile and is never stored.</p>
 </div></div>
 
+<div class="overlay bgart" id="scores"><div class="panel scrollable">
+  <div class="shtop"><h2>High scores</h2><button class="mb" id="b-hs-back">Back</button></div>
+  <p class="sub" id="hs-sub"></p>
+  <div class="tabs" id="hs-tabs" role="group" aria-label="Table"><button class="mb" data-t="season">Season</button><button class="mb" data-t="skill">Skill</button><button class="mb" data-t="clans">Clans</button><button class="mb" data-t="records">Records</button></div>
+  <div id="hs-filter"></div>
+  <div class="tgbox"><div class="frlist" id="hs-list"></div></div>
+  <p class="fine" id="hs-how"></p>
+  <p class="fine" id="hs-note" role="status"></p>
+</div></div>
+
+<div class="overlay bgart" id="clan"><div class="panel scrollable">
+  <div class="shtop"><h2 id="cl-title">Clan</h2><button class="mb" id="b-cl-back">Back</button></div>
+  <p class="sub" id="cl-sub"></p>
+  <p class="fine" id="cl-note" role="status"></p>
+  <div id="cl-body"></div>
+  <form class="tgbox" id="cl-form" autocomplete="off" hidden>
+    <h3 id="cl-formt">Start a clan</h3>
+    <div class="clform"><label>Name<input class="mb" id="cl-name" maxlength="20" spellcheck="false" placeholder="3 to 20 letters"></label><label>Tag<input class="mb" id="cl-tag" maxlength="4" spellcheck="false" autocapitalize="characters" placeholder="2 to 4"></label><button class="mb primary" id="b-cl-new" type="submit">Start clan</button></div>
+  </form>
+</div></div>
+
 <div class="overlay bgart" id="pairq"><div class="panel">
   <h2 id="pq-title"></h2>
   <p class="sub" id="pq-text"></p>
@@ -775,6 +809,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div id="over-tag"></div>
   <p class="why"></p>
   <p class="debrief" hidden></p>
+  <p id="over-score" hidden></p>
   <div id="report"></div>
   <div class="stats"></div>
   <div class="mbs">

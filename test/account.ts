@@ -178,7 +178,7 @@ console.log('size on disk');
 {
   const N = 5000, f = (what: string) => { const p = join(mkdtempSync(join(tmpdir(), 'bl-')), what), db = new DatabaseSync(p); const s: Sql = (q, ...a) => (/^\s*select/i.test(q) ? db.prepare(q).all(...a) : (db.prepare(q).run(...a), [])) as any[]; initSchema(s); const zero = 0; db.exec('BEGIN'); return { s, end: () => { db.exec('COMMIT'); db.exec('VACUUM'); return Math.round((statSync(p).size - zero) / N); } }; };
   const id = () => { let h = ''; for (let i = 0; i < 24; i++) h += '0123456789abcdef'[rnd(16)]; return h; }, hash = () => id() + id() + id().slice(0, 16);
-  const player = (s: Sql, i: number) => { const p = id(); s('INSERT INTO players(id, khash, code, name, norm, created, seen, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p, hash(), randomLetters(6), 'Commander ' + i, 'commander' + i, 20800, 20900, 20850); return p; };
+  const player = (s: Sql, i: number) => { const p = id(); s('INSERT INTO players(id, khash, code, name, norm, created, seen, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p, hash(), 'C' + String(i).padStart(5, '0'), 'Commander ' + i, 'commander' + i, 20800, 20900, 20850); return p; };
   const e = f('empty'); for (let i = 0; i < N; i++) player(e.s, i); const empty = e.end();
   const line = (n: number) => { const r = emptyRec(); for (let i = 0; i < n; i++) addResult(r, res(i)); for (let i = 0; i < n; i++) addAi(r, i + 1, rnd(2), true, 900); return pack(r); };
   const g = f('rec'); for (let i = 0; i < N; i++) { const p = player(g.s, i); g.s('INSERT INTO rec(pid, d) VALUES (?, ?)', p, line(10 + (i % 90))); } const played = g.end();

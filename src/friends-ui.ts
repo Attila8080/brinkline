@@ -4,6 +4,7 @@
 
 import qrcode from 'qrcode-generator';
 import { FourwayUi } from './fourway-ui';
+import { ScoresUi } from './scores-ui';
 import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc, hasPasskeys } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
@@ -18,7 +19,7 @@ const store = {
   del: (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 // screens where an invite may pop up; never in a match
-const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq', '#fourway'];
+const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq', '#fourway', '#scores', '#clan'];
 
 export function deviceLabel() {
   const ua = navigator.userAgent;
@@ -42,6 +43,7 @@ export class FriendsUi {
   pendingAdd = '';
   pendingPair = '';
   fw: FourwayUi;
+  sc: ScoresUi;
   pairAsk: { code: string; dev: string } | null = null;
   qrFor = '';
   invited = new Set<string>();
@@ -49,6 +51,8 @@ export class FriendsUi {
   constructor(public on: OnlineUi, url: string) {
     this.fc = new FriendsClient(url, store, () => on.savedName());
     this.fw = new FourwayUi(this, url);
+    this.sc = new ScoresUi(this);
+    this.fc.onScores = m => this.sc.handle(m); this.fc.onHello = () => this.sc.hello();
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
     this.fc.onSignedIn = n => on.saveName(n);
@@ -102,7 +106,7 @@ export class FriendsUi {
   confirm(what: string) { const now = performance.now(); if (this.armed === what && now - this.armedAt < 4000) { this.armed = ''; return true; } this.armed = what; this.armedAt = now; return false; }
 
   note(t: string) {
-    for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note']) $(id).textContent = t;
+    for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note', '#cl-note', '#hs-note']) $(id).textContent = t;
     if (!this.on.host.current()) this.on.host.toast(t);
   }
 
@@ -151,7 +155,7 @@ export class FriendsUi {
     const name = who(f.tag || '', f.name); name.classList.add('plate');
     const em = document.createElement('em');
     em.textContent = f.rel === 'in' ? 'wants to be friends' : f.rel === 'out' ? 'request sent' : f.rel === 'x' ? 'blocked' : STATUS_TEXT[f.st || 'off'] + (f.st === 'lobby' && f.open ? ' · seat free' : '');
-    b.append(dot, name, em);
+    b.append(dot, name); if (f.clan) { const t = document.createElement('i'); t.className = 'ctag'; t.textContent = f.clan; b.append(t); } b.append(em);
     return b;
   }
   focusKey(box: HTMLElement) { const a = document.activeElement as HTMLElement | null; return a && box.contains(a) ? a.dataset.code || '' : ''; }

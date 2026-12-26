@@ -136,6 +136,7 @@ export class OnlineUi {
     const cur = this.host.current();
     if (cur === '#join') { this.host.show(this.pickBack); return true; }
     if (cur === '#friend' || cur === '#me' || cur === '#pairq' || cur === '#fourway') { this.host.show('#online'); return true; }
+    if (cur === '#scores' || cur === '#clan') { this.host.show('#start'); return true; }
     if (cur === '#invite') { this.host.show('#lobby'); return true; }
     if (cur === '#quick') { this.leave(); this.host.show('#start'); return true; }
     if (cur === '#incoming') { this.friends?.answer(false); return true; }
@@ -146,7 +147,7 @@ export class OnlineUi {
 
   // keys while a menu is open: typing a code on the join screen; the name box types normally
   menuKey(e: KeyboardEvent): boolean {
-    if (document.activeElement === $('#on-name')) return e.key !== 'Escape';
+    if (document.activeElement === $('#on-name') || document.activeElement?.closest('#cl-form input')) return e.key !== 'Escape';
     if (this.host.current() === '#lobby' && e.key.toLowerCase() === 'i') { this.alt(); e.preventDefault(); return true; }
     if (!$('#join').classList.contains('show')) return false;
     const k = e.key.toUpperCase();

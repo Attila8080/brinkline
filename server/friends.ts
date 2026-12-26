@@ -10,6 +10,8 @@ import { CODE_ALPHABET, cleanName, validCode } from './room';
 import { tagNorm } from '../src/record';
 import { verifyCreate, verifyGet, b64u } from './passkey';
 import { Accounts, initAccount, MatchOver } from './account';
+import { Scores, initScores } from './scores';
+import { initClans } from './clans';
 import { cleanTag, isFourOnly, FOUR_TAGS } from '../src/tagcode';
 import { initFourway, view as fwView, slotOf, pidOf, rate, slotName, SLOTS, ADMIN_SLOT } from './fourway';
 
@@ -36,7 +38,7 @@ export interface HubConn {
   setAtt(a: Att | null): void;
   seen?(): number;                    // last heartbeat time (ms), 0 if unknown
 }
-export interface Entry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; st?: Status | 'off'; open?: boolean }
+export interface Entry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; clan?: string; st?: Status | 'off'; open?: boolean }
 
 const STATUSES: Status[] = ['menu', 'lobby', 'match'];
 export const validFc = (c: unknown): c is string => typeof c === 'string' && c.length === FC_LEN && [...c].every(ch => CODE_ALPHABET.includes(ch));
@@ -87,7 +89,7 @@ export function initSchema(sql: Sql) {
   // one-use recovery codes made by the admin (hash only), and ids erased for good (a restored backup leaves them out)
   sql('CREATE TABLE IF NOT EXISTS recover(chash TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS erased(pid TEXT PRIMARY KEY, at INTEGER NOT NULL)');
-  initAccount(sql, Date.now());
+  initAccount(sql, Date.now()); initScores(sql); initClans(sql);
 }
 
 interface Player { id: string; code: string; name: string }
@@ -101,10 +103,11 @@ export class Hub {
   origins: string[] = [];                 // pages allowed to use passkeys (the relay's allowed origins)                           // friend code of the 4-way admin (Attila), from the relay's settings
 
   acc: Accounts;
+  scores: Scores;
   /** close an account at the player's own wish (set to the admin's softDelete: hidden now, erased 30 days later) */
   closeAccount: (pid: string) => void = () => { throw new Error('not set up'); };
 
-  constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) { this.acc = new Accounts(this); this.acc.fixNames(); }
+  constructor(public sql: Sql, public conns: () => HubConn[], public now = () => Date.now()) { this.acc = new Accounts(this); this.scores = new Scores(this); this.acc.fixNames(); }
 
   // ---------- storage helpers ----------
   player(id: string): Player | null { return (this.sql('SELECT id, code, name FROM players WHERE id = ?', id)[0] as Player) || null; }
@@ -116,7 +119,7 @@ export class Hub {
     const t = cleanTag(this.sql('SELECT tag FROM tags WHERE pid = ?', id)[0]?.tag), slot = slotOf(this.sql, id);
     return t && (slot || !isFourOnly(t)) ? t : (slot && FOUR_TAGS[slot]) || '';
   }
-  meMsg(p: Player, name = p.name) { return { k: 'me', code: p.code, name, tag: this.tagOf(p.id) }; }
+  meMsg(p: Player, name = p.name) { return { k: 'me', code: p.code, name, tag: this.tagOf(p.id), clan: this.scores.clans.tagOf(p.id) || undefined }; }
   link(a: string, b: string): string | null { const r = this.sql('SELECT s FROM links WHERE a = ? AND b = ?', a, b)[0]; return r ? r.s : null; }
   setLink(a: string, b: string, s: string) { this.sql('INSERT OR REPLACE INTO links(a, b, s) VALUES (?, ?, ?)', a, b, s); }
   dropLink(a: string, b: string) { this.sql('DELETE FROM links WHERE a = ? AND b = ?', a, b); }
@@ -150,7 +153,7 @@ export class Hub {
       if (m === 'f') rel = 'f'; else if (m === 'x') rel = 'x'; else if (m === 'r') rel = 'out'; else if (t === 'r') rel = 'in';
       if (!rel) continue;
       const p = this.player(other); if (!p || this.state(other) === 'deleted') continue;
-      const e: Entry = { code: p.code, name: p.name, rel, tag: this.tagOf(other) || undefined };
+      const e: Entry = { code: p.code, name: p.name, rel, tag: this.tagOf(other) || undefined, clan: this.scores.clans.tagOf(other) || undefined };
       if (rel === 'f') Object.assign(e, this.status(other));
       out.push(e);
     }
@@ -186,7 +189,7 @@ export class Hub {
   }
   // a finished match, reported by the room: account friend codes of every human, and of the winners
   result(r: { players?: unknown; winners?: unknown; over?: MatchOver }) {
-    if (r.over && Array.isArray(r.over.seats)) this.acc.finish(r.over);
+    if (r.over && Array.isArray(r.over.seats)) { this.acc.finish(r.over); this.scores.tell([...this.scores.later.keys()]); }
     if (!Array.isArray(r.players) || !r.players.length) return null; // nothing to rate
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter(validFc).map(c => this.byCode(c)?.id).filter(Boolean) as string[] : []);
     const players = ids(r.players), winners = ids(r.winners);
@@ -225,6 +228,8 @@ export class Hub {
         break;
       }
       case 'ac': this.acc.push(me.id); break;
+      case 'hs': c.send(JSON.stringify(this.scores.table(me.id, d))); break; // a high score table
+      case 'cl': this.scores.clans.message(c, me, d); break;               // clans: look, make, join, run
       case 'ai': { // a finished match against the computer, reported by this browser: counted apart from online matches
         if (!Number.isInteger(d.id) || d.id < 1 || d.id >= 2 ** 30 || typeof d.side !== 'string' || !Number.isInteger(d.secs) || d.secs < 0 || d.secs > 6 * 3600) { c.send(JSON.stringify({ k: 'aiok', id: d.id })); break; }
         if (this.limited('ai:' + me.id, AI_PER_HOUR, 3600e3)) break; // the browser keeps it and tries again later

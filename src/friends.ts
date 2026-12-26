@@ -9,7 +9,7 @@ import { CODE_ALPHABET } from './net';
 export const FC_LEN = 6, KEY_LEN = 20;
 export const RECOVER_LEN = 8; // a one-use recovery code from the admin, typed where a sign-in code goes
 export type Status = 'menu' | 'lobby' | 'match';
-export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; st?: Status | 'off'; open?: boolean }
+export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; clan?: string; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
 export interface FwSlot { id: string; name: string; tag?: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
 export interface FwView { member: string | null; admin: boolean; canAdmin?: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
@@ -50,6 +50,8 @@ export class FriendsClient {
   ticketWait: ((t: string) => void) | null = null;
   lastErr = '';
   onChange: () => void = () => {};
+  onScores: (m: any) => boolean = () => false; // high scores and clans (scores-ui.ts)
+  onHello: () => void = () => {};
   onIncoming: (i: Incoming) => void = () => {};
   onNote: (text: string) => void = () => {};
   takeTag: () => string = () => '';        // a tag designed here that the account does not have yet
@@ -86,6 +88,7 @@ export class FriendsClient {
   restart() { this.stop(); this.retry = 0; this.start(); }
 
   handle(m: any) {
+    if (this.onScores(m)) return;
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
@@ -95,7 +98,7 @@ export class FriendsClient {
         }
         this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
-        this.passkeyPrep();
+        this.passkeyPrep(); this.onHello();
         if (this.linking) { this.linking = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote(`Signed in as ${this.me.name}: welcome back`); }
         break;
       case 'fw': {

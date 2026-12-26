@@ -66,7 +66,7 @@ resize();
 setInterval(() => { if (game) return; const tv = input.padActive && window.innerWidth >= 1200; if (tv !== document.body.classList.contains('tv')) { document.body.classList.toggle('tv', tv); resize(); } }, 300);
 
 // ---------- menus ----------
-const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#guide', '#powers', '#store', '#tag'];
+const overlays = ['#press', '#start', '#training', '#brief', '#pause', '#over', '#online', '#join', '#lobby', '#quick', '#msg', '#friend', '#invite', '#incoming', '#me', '#pairq', '#fourway', '#scores', '#clan', '#guide', '#powers', '#store', '#tag'];
 function show(id: string | null) {
   if (id !== '#start' && id !== '#pause') previewTrack(null); // music previews belong to the settings screens
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -142,7 +142,7 @@ function refocus() { focusMenu(); }
 
 function guessMode(): Game['mode'] { return game?.mode || (input.padActive ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'); }
 function useGame(g: Game | null, m: OnlineMatch | null) {
-  game = g; match = m; reportShown = '';
+  game = g; match = m; reportShown = ''; if (g) $('#over-score').hidden = true;
   document.body.classList.toggle('is-online', !!m);
   document.body.classList.remove('elim');
   if (!g) document.body.classList.remove('has-score');
