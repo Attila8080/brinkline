@@ -4,6 +4,7 @@
 
 import type { FriendsUi } from './friends-ui';
 import { hasPasskeys, type FwView } from './friends';
+import { who } from './tags';
 import { setCore } from './unlocks';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -57,11 +58,14 @@ export class FourwayUi {
 
   confirm(what: string) { const now = performance.now(); if (this.armed === what && now - this.armedAt < 4000) { this.armed = ''; return true; } this.armed = what; this.armedAt = now; return false; }
 
-  btn(label: string, sub: string, onClick: (() => void) | null, key: string) {
+  // plate: a player's row, with their insignia
+  btn(label: string, sub: string, onClick: (() => void) | null, key: string, plate?: HTMLElement) {
     const b = document.createElement('button'); b.className = 'mb fr'; b.dataset.code = key;
     const name = document.createElement('span'); name.textContent = label;
     const em = document.createElement('em'); em.textContent = sub;
-    b.append(name, em);
+    if (plate) { plate.classList.add('plate'); b.append(plate); }
+    if (label) b.append(name);
+    b.append(em);
     if (onClick) b.addEventListener('click', onClick); else b.disabled = true;
     return b;
   }
@@ -81,7 +85,7 @@ export class FourwayUi {
       const l = list();
       [...v.slots].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).forEach((s, i) => {
         const played = (s.w || 0) + (s.l || 0);
-        l.appendChild(this.btn(`${i + 1}. ${s.name}${s.me ? ' (you)' : ''}`, `${s.rating} · ${played ? `${s.w} won, ${s.l} lost` : 'no matches yet'}${s.taken ? '' : ' · not claimed'}`, null, 'r-' + s.id));
+        l.appendChild(this.btn('', `${i + 1}. ${s.me ? 'you · ' : ''}${s.rating} · ${played ? `${s.w} won, ${s.l} lost` : 'no matches yet'}${s.taken ? '' : ' · not claimed'}`, null, 'r-' + s.id, who(s.tag || '', s.name)));
       });
       if (v.recent?.length) {
         head('Recent matches');
@@ -100,7 +104,7 @@ export class FourwayUi {
         const sub = s.taken ? 'taken' : s.asked ? (this.armed === k ? 'press again to cancel' : 'waiting for Attila · press to cancel') : adminSlot ? (mine ? 'claim: this is your account' : "Attila's account only") : mine ? 'not yours' : 'claim' + hint;
         const can = !s.taken && !s.asked && (adminSlot ? mine : !mine);
         const act = s.asked ? () => { if (this.confirm(k)) fc.fwCancel(); this.render(); } : can ? () => fc.fwClaim(s.id) : null;
-        l.appendChild(this.btn(s.name, sub, act, 'c-' + s.id));
+        l.appendChild(this.btn('', sub, act, 'c-' + s.id, who(s.tag || '', s.name)));
       }
     }
     if (hasPasskeys()) { // the way back to your profile on a new or cleared browser

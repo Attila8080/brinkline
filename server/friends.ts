@@ -2,11 +2,12 @@
 // Shared by the Cloudflare Durable Object (production, SQLite storage) and the Node relay (tests).
 //
 // What it stores per player: a hash of their secret key, their public friend code, their display name,
-// and their friend links. No email, no IP address, no play history. Online status lives only in the
+// their player tag and their friend links. No email, no IP address, no play history. Online status lives only in the
 // open connections and is gone the moment a player disconnects.
 
 import { CODE_ALPHABET, cleanName, validCode } from './room';
 import { verifyCreate, verifyGet, b64u } from './passkey';
+import { cleanTag, isFourOnly, FOUR_TAGS } from '../src/tagcode';
 import { initFourway, view as fwView, slotOf, pidOf, rate, slotName, SLOTS, ADMIN_SLOT } from './fourway';
 
 export const FC_LEN = 6;           // friend code letters, shown as ABC-DEF
@@ -19,7 +20,7 @@ export const LINK_MS = 5 * 60 * 1000; // a sign-in code for another device lasts
 const LINK_PER_HOUR = 6, PAIR_PER_HOUR = 6, APPROVE_PER_HOUR = 10;
 const DEVICES = ['Xbox', 'PC', 'Phone', 'Tablet', 'Mac', 'device'];
 export const STALE_MS = 75 * 1000; // a connection that stopped answering heartbeats counts as offline
-const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, INVITE_GAP_MS = 30 * 1000;
+const ADD_PER_HOUR = 10, NEWCODE_PER_HOUR = 3, TAG_PER_HOUR = 60, INVITE_GAP_MS = 30 * 1000;
 
 export type Sql = (q: string, ...args: (string | number | null)[]) => any[];
 export type Status = 'menu' | 'lobby' | 'match';
@@ -32,7 +33,7 @@ export interface HubConn {
   setAtt(a: Att | null): void;
   seen?(): number;                    // last heartbeat time (ms), 0 if unknown
 }
-export interface Entry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
+export interface Entry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; st?: Status | 'off'; open?: boolean }
 
 const STATUSES: Status[] = ['menu', 'lobby', 'match'];
 export const validFc = (c: unknown): c is string => typeof c === 'string' && c.length === FC_LEN && [...c].every(ch => CODE_ALPHABET.includes(ch));
@@ -65,6 +66,8 @@ export function initSchema(sql: Sql) {
   sql('CREATE TABLE IF NOT EXISTS linkcodes(code TEXT PRIMARY KEY, pid TEXT NOT NULL, exp INTEGER NOT NULL)');
   // passkeys: credential id -> player, with the public key (JWK) and its algorithm
   sql('CREATE TABLE IF NOT EXISTS passkeys(cid TEXT PRIMARY KEY, pid TEXT NOT NULL, jwk TEXT NOT NULL, alg INTEGER NOT NULL, created INTEGER NOT NULL)');
+  // player tags (insignia): a short code of picks from fixed lists (src/tagcode.ts), never text or pictures
+  sql('CREATE TABLE IF NOT EXISTS tags(pid TEXT PRIMARY KEY, tag TEXT NOT NULL)');
   initFourway(sql);
   // set by the admin console (server/admin-hub.ts): no row = an ordinary, active account
   sql('CREATE TABLE IF NOT EXISTS acct(pid TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL, purge_at INTEGER)');
@@ -90,6 +93,12 @@ export class Hub {
   byCode(code: string): Player | null { const p = this.sql('SELECT id, code, name FROM players WHERE code = ?', code)[0] as Player | undefined; return p && this.state(p.id) !== 'deleted' ? p : null; }
   /** '' = active; the admin console sets the others */
   state(id: string): '' | 'suspended' | 'deleted' { return this.sql('SELECT state FROM acct WHERE pid = ?', id)[0]?.state || ''; }
+  // the player's own tag, else the insignia of their 4-way profile, else '' (the game then shows its plain one)
+  tagOf(id: string): string {
+    const t = cleanTag(this.sql('SELECT tag FROM tags WHERE pid = ?', id)[0]?.tag), slot = slotOf(this.sql, id);
+    return t && (slot || !isFourOnly(t)) ? t : (slot && FOUR_TAGS[slot]) || '';
+  }
+  meMsg(p: Player, name = p.name) { return { k: 'me', code: p.code, name, tag: this.tagOf(p.id) }; }
   link(a: string, b: string): string | null { const r = this.sql('SELECT s FROM links WHERE a = ? AND b = ?', a, b)[0]; return r ? r.s : null; }
   setLink(a: string, b: string, s: string) { this.sql('INSERT OR REPLACE INTO links(a, b, s) VALUES (?, ?, ?)', a, b, s); }
   dropLink(a: string, b: string) { this.sql('DELETE FROM links WHERE a = ? AND b = ?', a, b); }
@@ -123,7 +132,7 @@ export class Hub {
       if (m === 'f') rel = 'f'; else if (m === 'x') rel = 'x'; else if (m === 'r') rel = 'out'; else if (t === 'r') rel = 'in';
       if (!rel) continue;
       const p = this.player(other); if (!p || this.state(other) === 'deleted') continue;
-      const e: Entry = { code: p.code, name: p.name, rel };
+      const e: Entry = { code: p.code, name: p.name, rel, tag: this.tagOf(other) || undefined };
       if (rel === 'f') Object.assign(e, this.status(other));
       out.push(e);
     }
@@ -151,12 +160,13 @@ export class Hub {
     this.sql('DELETE FROM fwreq WHERE pid = ? OR slot = ?', pid, slot);
     const p = this.player(pid); if (!p) return;
     this.sql('UPDATE players SET name = ? WHERE id = ?', slotName(slot), pid);
-    this.sendTo(pid, { k: 'me', code: p.code, name: slotName(slot) });
+    this.sql('DELETE FROM tags WHERE pid = ?', pid); // start with the profile's own insignia
+    this.sendTo(pid, this.meMsg(p, slotName(slot)));
     for (const o of this.related(pid)) this.pushList(o);
   }
   pushFw(pid: string) {
     const p = this.player(pid); if (!p || !this.connsOf(pid).length) return;
-    this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), !!this.fwAdmin && p.code === this.fwAdmin, id => this.player(id)));
+    this.sendTo(pid, fwView(this.sql, pid, this.isFwAdmin(p), !!this.fwAdmin && p.code === this.fwAdmin, id => this.player(id), id => this.tagOf(id)));
   }
   // a finished match, reported by the room: account friend codes of every human, and of the winners
   result(r: { players?: unknown; winners?: unknown }) {
@@ -192,8 +202,18 @@ export class Hub {
       case 'name': {
         const n = cleanName(d.name); if (n === me.name || slotOf(this.sql, me.id)) break; // 4-way members keep their profile name
         this.sql('UPDATE players SET name = ? WHERE id = ?', n, me.id);
-        c.send(JSON.stringify({ k: 'me', code: me.code, name: n }));
+        c.send(JSON.stringify(this.meMsg(me, n)));
         for (const o of this.related(me.id)) this.pushList(o);
+        break;
+      }
+      case 'tag': { // a new insignia from the tag designer
+        const t = cleanTag(d.t);
+        if (t && t !== this.tagOf(me.id)) {
+          if (isFourOnly(t) && !slotOf(this.sql, me.id)) err('That emblem belongs to one of the four original players');
+          else if (this.limited('tag:' + me.id, TAG_PER_HOUR, 3600e3)) err('You changed your tag many times: try again in an hour');
+          else { this.sql('INSERT OR REPLACE INTO tags(pid, tag) VALUES (?, ?)', me.id, t); for (const o of this.related(me.id)) this.pushList(o); }
+        }
+        this.sendTo(me.id, this.meMsg(me)); // what the account wears now, on all their devices
         break;
       }
       case 'add': {
@@ -252,7 +272,7 @@ export class Hub {
         if (this.limited('newcode:' + me.id, NEWCODE_PER_HOUR, 3600e3)) { err('You changed your code recently: try again later'); break; }
         const code = this.newCode();
         this.sql('UPDATE players SET code = ? WHERE id = ?', code, me.id);
-        this.sendTo(me.id, { k: 'me', code, name: me.name });
+        this.sendTo(me.id, this.meMsg({ ...me, code }));
         for (const o of this.related(me.id)) this.pushList(o);
         break;
       }
@@ -284,7 +304,7 @@ export class Hub {
         x.send(JSON.stringify({ k: 'paired', link, name: me.name }));
         c.send(JSON.stringify({ k: 'approved', dev: xa.dev || 'device' })); break;
       }
-      case 'fw': c.send(JSON.stringify(fwView(this.sql, me.id, this.isFwAdmin(me), !!this.fwAdmin && me.code === this.fwAdmin, id => this.player(id)))); break;
+      case 'fw': c.send(JSON.stringify(fwView(this.sql, me.id, this.isFwAdmin(me), !!this.fwAdmin && me.code === this.fwAdmin, id => this.player(id), id => this.tagOf(id)))); break;
       case 'fwclaim': { // ask for one of the four profiles; the admin approves (the admin's own is checked by code)
         const slot = SLOTS.find(x => x.id === d.slot)?.id; if (!slot) break;
         if (slotOf(this.sql, me.id)) { err('You already have a 4-way profile'); break; }
@@ -344,7 +364,7 @@ export class Hub {
           const was = pidOf(this.sql, slot);
           if (was === me.id) { err('You cannot free your own profile'); break; }
           this.sql('UPDATE fw SET pid = NULL WHERE slot = ?', slot);
-          if (was) this.pushFw(was);
+          if (was) { const o = this.player(was); if (o) this.sendTo(was, this.meMsg(o)); this.pushFw(was); }
         } else {
           const o = this.byCode(cleanFc(d.code)); if (!o) break;
           if (d.yes && !pidOf(this.sql, slot) && !slotOf(this.sql, o.id) && this.sql('SELECT 1 FROM fwreq WHERE slot = ? AND pid = ?', slot, o.id).length) {
@@ -373,6 +393,7 @@ export class Hub {
       case 'forget': {
         const others = this.related(me.id);
         this.sql('DELETE FROM links WHERE a = ? OR b = ?', me.id, me.id);
+        this.sql('DELETE FROM tags WHERE pid = ?', me.id);
         this.sql('DELETE FROM tickets WHERE pid = ?', me.id);
         this.sql('DELETE FROM devices WHERE pid = ?', me.id);
         this.sql('DELETE FROM linkcodes WHERE pid = ?', me.id);
@@ -421,7 +442,7 @@ export class Hub {
     } else if (name !== p.name && !d.restore && !slotOf(this.sql, p.id)) { this.sql('UPDATE players SET name = ? WHERE id = ?', name, p.id); p.name = name; }
     const st: Status = STATUSES.includes(d.st) ? d.st : 'menu';
     c.setAtt({ pid: p.id, st, open: st === 'lobby' && !!d.open });
-    c.send(JSON.stringify({ k: 'me', code: p.code, name: p.name }));
+    c.send(JSON.stringify(this.meMsg(p)));
     c.send(JSON.stringify({ k: 'list', friends: this.list(p.id) }));
     this.pushStatus(p.id);
   }
@@ -450,13 +471,13 @@ export class Hub {
 
   // the relay swaps a one-use ticket for the player's friend code and account name: in rooms the player
   // then appears under that name with their code, and anyone without a ticket is marked as a guest
-  redeem(t: string | null): { fc: string; name: string } | null {
+  redeem(t: string | null): { fc: string; name: string; tag: string } | null {
     if (!t || !/^[0-9a-f]{32}$/.test(t)) return null;
     const r = this.sql('SELECT pid, exp FROM tickets WHERE t = ?', t)[0];
     this.sql('DELETE FROM tickets WHERE t = ?', t);
     if (!r || r.exp < this.now()) return null;
     const p = this.player(r.pid); if (!p || this.state(p.id)) return null;
     const slot = slotOf(this.sql, p.id); // 4-way members always appear under their profile name
-    return { fc: p.code, name: slot ? slotName(slot) : p.name };
+    return { fc: p.code, name: slot ? slotName(slot) : p.name, tag: this.tagOf(p.id) };
   }
 }

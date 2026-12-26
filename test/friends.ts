@@ -4,6 +4,7 @@ import { PROTOCOL } from '../src/net';
 import WebSocket from 'ws';
 import { startRelay } from '../server/node-relay';
 import { Room, STALL_MS } from '../server/room';
+import { DEFAULT_TAG, FOUR_TAGS, PARTS, TAG_LISTS, cleanTag, decodeTag, encodeTag, makeTag } from '../src/tagcode';
 import { randomLetters, KEY_LEN } from '../server/friends';
 
 const PORT = 8799, URL0 = `ws://127.0.0.1:${PORT}`;
@@ -164,6 +165,16 @@ A5.send({ k: 'approve', code: 'QQQQQQ' });
 ok(await A5.wait(m => m.k === 'err'), 'an unknown QR code is refused');
 XB.ws.close(); XB2.close(); A5.ws.close();
 
+console.log('player tags');
+const crown = makeTag('Plain', 'Navy', 'Ribbon', 'Red', 'Sand', 'Crown', 'Sand', 'Maroon', 'Mast Hunter');
+ok(encodeTag(decodeTag(crown)!) === crown && FOUR_TAGS.attila === 'BT10482C238' && FOUR_TAGS.wasp === 'BT325BBA2B9', 'a code reads back as the same tag, and the codes of the prototype still work');
+ok(['', 'BT', crown + '0', crown.toLowerCase(), 'BTZZZZZZZZZ', '<b>', null, 7, {}].every(x => cleanTag(x) === '') && PARTS.every(k => TAG_LISTS[k].length <= 36), 'anything else is no tag');
+A.got = []; B.got = []; A.send({ k: 'tag', t: crown });
+ok((await A.wait(m => m.k === 'me'))?.tag === crown, 'the account keeps the tag');
+await sleep(50); ok(B.rel(A.code)?.tag === crown, 'friends get it');
+A.send({ k: 'tag', t: 'BT<script>' }); ok((await A.wait(m => m.k === 'me'))?.tag === crown, 'a bad code changes nothing');
+C.got = []; C.send({ k: 'tag', t: FOUR_TAGS.wasp });
+ok((await C.wait(m => m.k === 'err')) && (await C.wait(m => m.k === 'me'))?.tag === '', "nobody else can wear one of the four's emblems");
 console.log('4-way');
 relay.hub.fwAdmin = A.code;
 C.got = []; C.send({ k: 'fwclaim', slot: 'attila' });
@@ -200,6 +211,8 @@ ok(relay.hub.result({ players: [A.code, C.code], winners: [A.code] }) === null, 
 const tk = await new Promise<any>(r => { A.send({ k: 'ticket' }); const iv = setInterval(() => { const m = A.got.find(x => x.k === 'ticket'); if (m) { clearInterval(iv); r(m.t); } }, 10); });
 const wfw = await new Promise<any>(r => { const ws = new WebSocket(`${URL0}/ws?v=${PROTOCOL}&create=1&name=Whatever&t=${tk}`); ws.on('message', d => { const m = JSON.parse(String(d)); if (m.k === 'welcome') { r(m); ws.close(); } }); });
 ok(wfw.peers[0].name === 'Attila8080', 'in rooms a member always shows under the profile name');
+ok(wfw.peers[0].tag === FOUR_TAGS.attila, 'and wears his own insignia');
+A.send({ k: 'tag', t: FOUR_TAGS.wasp }); A.got = []; A.send({ k: 'fw' }); ok((await A.wait(m => m.k === 'fw'))?.slots[2].tag === FOUR_TAGS.wasp && DEFAULT_TAG.length === 11, 'a member can change it, with any of the four emblems');
 // end to end: both sign into a room with tickets, the relay starts the match, both report, the hub rates it
 const ticketOf = async (p: P) => { p.got = p.got.filter(m => m.k !== 'ticket'); p.send({ k: 'ticket' }); return (await p.wait(m => m.k === 'ticket'))!.t; };
 const openRoom = (q: string) => new Promise<{ ws: WebSocket; got: any[] }>(r => { const ws = new WebSocket(`${URL0}/ws?v=${PROTOCOL}&${q}`); const got: any[] = []; ws.on('message', d => { const m = JSON.parse(String(d)); got.push(m); if (m.k === 'welcome') r({ ws, got }); }); });

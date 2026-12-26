@@ -168,7 +168,7 @@ const OPS: Record<string, (h: AdminHub, a: any) => any> = {
     const p = h.other(a.pid); if (slotOf(h.sql, p.id)) no('4-way players keep their profile name');
     let n = ''; do n = 'Commander ' + (100 + Math.floor(Math.random() * 9900)); while (h.sql('SELECT 1 FROM players WHERE name = ?', n).length);
     h.sql('UPDATE players SET name = ? WHERE id = ?', n, p.id);
-    h.hub.sendTo(p.id, { k: 'me', code: p.code, name: n }); h.refresh(p.id);
+    h.hub.sendTo(p.id, h.hub.meMsg({ ...p, name: n })); h.refresh(p.id);
     return { note: `Reset the name of ${h.label(p)} to ${n}` };
   },
   rollback(h, a) { // one player back to a backup: name and friends. Sign-ins stay as they are now.
