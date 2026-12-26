@@ -1347,9 +1347,9 @@ function fieldPerks(k: string) {
 const STRIKE_COL: Record<string, string> = { emp: '#8fd0ff', stasis: '#5ff0dc', howl: '#b07cff', quake: '#c79a5a', blackout: '#967cff', drop: '#ffe066' };
 const HEAVY: Record<string, 'light' | 'heavy' | 'lob'> = forRaces({ tank: 'light', mantis: 'light', lance: 'light', warden: 'heavy', tortoise: 'heavy', artillery: 'lob', mortar: 'lob', comet: 'lob', tube: 'light', hauler: 'heavy', drumfire: 'lob', drifter: 'light', needle: 'heavy', strider: 'heavy', riveter: 'light', anvil: 'light', quiver: 'lob', paragon: 'heavy' });
 const ROLE: Record<string, (d: UnitDef) => string> = {
-  runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles',
-  guard: () => 'Six rifles in one squad. Holds the line and shoots down aircraft. Snipers and scouts are its problem',
-  lance: () => 'One heavy missile that outranges tanks, with a slow reload. Put it behind the Guards. Cannot hit air',
+  runner: () => 'Fast and cheap, sees further than other infantry. Grabs masts and crates, weak in a straight fight with vehicles. Hardly hurts buildings',
+  guard: () => 'Six rifles in one squad. Holds the line and shoots down aircraft. Snipers and scouts are its problem. Hardly hurts buildings',
+  lance: () => 'One heavy missile that outranges tanks, with a slow reload. Put it behind the Guards. Half damage to buildings, cannot hit air',
   mortar: () => 'Lobs shells over the front line into infantry and buildings. Useless up close and against air',
   sapper: () => `Digs trenches (tap it again, or A on a controller), heals, captures masts fast and takes enemy buildings (used up). A Command base takes two within 60s`,
   ox: () => `Carries ${UNITS.ox.seats} infantry, more than any other transport, with hardly a gun: with infantry selected, tap or right-click it (X on a controller). Y unloads`,
@@ -1358,7 +1358,7 @@ const ROLE: Record<string, (d: UnitDef) => string> = {
   comet: () => 'Rocket truck: a slow, wide salvo at very long range, great against groups and buildings. Helpless up close and against air',
   tortoise: () => `Super unit, one at a time. A slow fortress: ${UNITS.tortoise.seats} infantry ride inside and shoot out of it. Cannot hit air by itself`,
   hornet: () => 'Six small attack drones. Fast, cheap and good against vehicles; rifles shoot them down',
-  raider: () => 'Four fighters, the cheapest squad there is. Good in numbers and against aircraft, weak against vehicles',
+  raider: () => 'Four fighters, the cheapest squad there is. Good in numbers and against aircraft, weak against vehicles. Hardly hurts buildings',
   tube: () => 'Two men and a rocket tube, for tanks and other vehicles. Cannot hit air, and infantry is its problem',
   coyote: () => 'Pickup with a gun: the fastest thing the Ashen have. Grabs masts and crates, hunts infantry, runs from tanks',
   mole: () => `Carries ${UNITS.mole.seats} infantry and digs in once it has been moving for ${DIG.down / TICK_HZ} seconds: underground it cannot shoot, and enemies cannot see it unless something of theirs is close. With infantry selected, tap or right-click it (X on a controller). Y surfaces and unloads`,
@@ -1370,7 +1370,7 @@ const ROLE: Record<string, (d: UnitDef) => string> = {
   drumfire: () => 'Home-made launcher: a rolling salvo at long range, great against crowds and buildings. Helpless up close and against air',
   hauler: () => `Super unit, one at a time. A rig with welded armour. When it is destroyed it blows up ${BOMB.hauler.fuse / TICK_HZ} seconds later and hurts everything round it, yours too`,
   hound: () => 'Three attack dogs. Fast, and deadly to infantry; they cannot bite vehicles, aircraft or buildings. They sniff out traps, hidden units and disguises. Cannot take masts',
-  trooper: () => 'Two troopers with a shield that comes back when they are left alone. Good against infantry and aircraft; pull them out of a fight to recover',
+  trooper: () => 'Two troopers with a shield that comes back when they are left alone. Good against infantry and aircraft; pull them out of a fight to recover. Hardly hurts buildings',
   piercer: () => 'Two heavy guns against vehicles, with shields. Slow to fire, and infantry is their problem',
   binder: () => 'Heals nearby units and buildings and takes masts fast. Send it at an enemy building to capture it (used up). A Command base takes two within 60s. No weapons',
   skiff: () => `Fast hover scout that carries ${UNITS.skiff.seats} infantry and crosses water and crevasses. Grabs masts and crates, runs from tanks`,
@@ -1379,7 +1379,7 @@ const ROLE: Record<string, (d: UnitDef) => string> = {
   manta: () => 'Flier that hunts vehicles, with a shield. Rifles and anti-air guns bring it down',
   needle: () => 'One huge beam every few seconds, far away. Breaks tanks and super units. Helpless up close and against air',
   strider: () => 'Super unit, one at a time. A walking machine with the strongest shield there is. Watch for aircraft',
-  picket: () => 'Three androids, the core of the army. Good against aircraft, weak against vehicles. Left alone, they rebuild lost members',
+  picket: () => 'Three androids, the core of the army. Good against aircraft, weak against vehicles. Left alone, they rebuild lost members. Hardly hurts buildings',
   riveter: () => 'Two androids with rail guns for vehicles. Slow to fire, and infantry is their problem',
   mender: () => 'Speeds up repair for units and buildings near it. Rebuild puts one broken unit back together at once. No weapons',
   cipher: () => `Takes masts fast. Send it at an enemy building to capture it (used up); a Command base takes two within 60s. Override takes over the nearest enemy vehicle for ${ANDROID.overrideT / TICK_HZ} seconds, never a super unit. No weapons`,
@@ -1394,7 +1394,7 @@ const ROLE: Record<string, (d: UnitDef) => string> = {
 export function unitInfo(k: string) {
   const d = UNITS[k];
   const role = k === 'engineer' ? 'Heals nearby units and buildings, captures masts fast. Send at an enemy building to capture it (used up). A Command base takes two within 60s' : ROLE[baseOf(k)] ? ROLE[baseOf(k)](d)
-    : k === 'apc' ? `Carries ${d.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}`;
+    : k === 'apc' ? `Carries ${d.seats} infantry: with infantry selected, tap or right-click it (X on a controller). Y unloads. Tap it again (A on a controller) for Unload or Build bunker` : k === 'artillery' ? 'Long-range splash, great vs buildings, cannot hit air' : k === 'warden' ? 'Super unit, one at a time' : k === 'sniper' ? `Picks off infantry from long range, engineers first. Cannot hurt vehicles, air or buildings. ${SNIPER.camo.name} (Barracks research) hides it while it keeps still` : k === 'carrier' ? `Air super unit, one at a time. Very slow and very tough: heavy missiles on a long reload, ${CARRIER.drones} drones shoot anything close and slowly repair it. Hunts the Warden` : `Strong vs ${clsNames(d.strong)} · weak vs ${clsNames(d.weak)}${d.vsBld && d.vsBld < 1 ? '. Hardly hurts buildings' : ''}`;
   return `${role}. Y: ${d.ability.name}. Tier ${d.tier}, pop ${d.pop}.`;
 }
 const clockOf = (t: number) => `${Math.floor(t / TICK_HZ / 60)}:${String(Math.floor(t / TICK_HZ) % 60).padStart(2, '0')}`;
