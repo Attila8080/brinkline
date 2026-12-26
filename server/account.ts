@@ -34,14 +34,16 @@ export function initAccount(sql: Sql, now: number) {
 export interface Seat { fc: string; side: string; team: number; foes: string[]; r: R; left: boolean; place: number; score: number; kills: number; lost: number; masts: number; caps: number; powers: number; grade: number; apm: number }
 export interface MatchOver { id: number; secs: number; mode: string; size: string; map: string; versus: boolean; seats: Seat[] } // versus: people against people
 /** what season scoring is told about a match, once, in the same transaction as the totals */
-export interface Scored { id: number; at: number; mode: string; secs: number; players: { pid: string; side: string; team: number; won: boolean; place: number; score: number; left: boolean }[] }
+export interface Scored { id: number; at: number; mode: string; size: string; secs: number; players: { pid: string; side: string; team: number; won: boolean; place: number; score: number; left: boolean }[] }
 
 export class Accounts {
   /** season scoring: returns the small numbers to remember per player (kept in their last five) */
   onMatch: (m: Scored) => Map<string, number[]> | void = () => {};
   onDispute: (pids: string[]) => void = () => {};
-  /** a result in someone's last five was changed: x are the numbers onMatch gave */
-  onAmend: (pid: string, was: Result, now: R) => void = () => {};
+  /** a result in someone's last five is about to be changed: x are the numbers onMatch gave, and may be changed here */
+  onAmend: (pid: string, rec: Rec, id: number, now: R) => void = () => {};
+  /** a player's totals were kept */
+  onSaved: (pid: string, rec: Rec) => void = () => {};
   tx: (f: () => void) => void = f => f();
   constructor(public hub: Hub) {}
   get sql() { return this.hub.sql; }
@@ -126,7 +128,7 @@ export class Accounts {
       if (!m.versus) { for (const { s, pid } of who) if (s.r !== R.none) this.ai(pid, m.id, s.side, s.r === R.win, m.secs); return; }
       const fresh = who.filter(x => !this.rec(x.pid)?.last.some(l => l.id === m.id)), counted = fresh.filter(x => x.s.r !== R.none);
       if (fresh.length && !counted.length) this.onDispute(fresh.map(x => x.pid));
-      const x = (counted.length && this.onMatch({ id: m.id, at: this.hub.now(), mode: m.mode, secs: m.secs, players: counted.map(({ s, pid }) => ({ pid, side: s.side, team: s.team, won: s.r === R.win, place: s.place, score: s.score, left: s.left })) })) || new Map<string, number[]>();
+      const x = (counted.length && this.onMatch({ id: m.id, at: this.hub.now(), mode: m.mode, size: m.size, secs: m.secs, players: counted.map(({ s, pid }) => ({ pid, side: s.side, team: s.team, won: s.r === R.win, place: s.place, score: s.score, left: s.left })) })) || new Map<string, number[]>();
       for (const { s, pid } of fresh) {
         const { r, bad } = this.open(pid);
         addResult(r, {
@@ -135,7 +137,7 @@ export class Accounts {
           kills: s.kills, lost: s.lost, masts: s.masts, caps: s.caps, powers: s.powers, streak: 0, best: 0,
           others: who.filter(o => o.pid !== pid).map(o => ({ p: idPrefix(o.pid), foe: o.s.team !== s.team })), x: x.get(pid) || [],
         });
-        this.save(pid, r, bad);
+        this.save(pid, r, bad); this.onSaved(pid, r);
       }
     });
     for (const x of who) this.push(x.pid);
@@ -160,8 +162,8 @@ export class Accounts {
         const r = this.rec(p), was = r?.last.find(e => e.id === id); if (!r || !was) continue;
         const foe = p !== pid && !!mine.others.find(o => o.p === idPrefix(p))?.foe;
         const now = to === R.none || !foe ? to : to === R.win ? R.loss : R.win; if (was.r === now) continue;
-        this.onAmend(p, { ...was }, now);
-        amend(r, id, now); this.save(p, r); done.push(p);
+        this.onAmend(p, r, id, now);
+        amend(r, id, now); this.save(p, r); this.onSaved(p, r); done.push(p);
       }
     });
     for (const p of done) this.push(p);
@@ -207,7 +209,13 @@ export class Accounts {
   view(pid: string) {
     const p = this.sql('SELECT created, named FROM players WHERE id = ?', pid)[0]; if (!p) return null;
     const row = this.sql('SELECT d, bad FROM rec WHERE pid = ?', pid)[0];
-    return { k: 'ac', rec: row?.d || '', fix: !!row && (!!row.bad || !unpack(row.d)), joined: p.created * DAY, tagIn: slotOf(this.sql, pid) ? -1 : p.named ? Math.max(0, p.named + TAG_DAYS - this.day) : 0,
+    const names: Record<string, string> = {}; // the people in the last five, by the start of their account id
+    const met = new Set<number>(((row && unpack(row.d)?.last) || []).flatMap((e: Result) => e.others.map(x => x.p)));
+    for (const o of met) {
+      const lo = o.toString(16).padStart(7, '0'), q = this.sql('SELECT name FROM players WHERE id >= ? AND id < ? LIMIT 2', lo, lo + 'g');
+      if (q.length === 1) names[o] = q[0].name;
+    }
+    return { k: 'ac', score: this.hub.scores.mine(pid), names, rec: row?.d || '', fix: !!row && (!!row.bad || !unpack(row.d)), joined: p.created * DAY, tagIn: slotOf(this.sql, pid) ? -1 : p.named ? Math.max(0, p.named + TAG_DAYS - this.day) : 0,
       missions: this.sql('SELECT d FROM prog WHERE pid = ?', pid)[0]?.d || '', packs: this.packs(pid),
       devices: this.sql('SELECT dev FROM devices WHERE pid = ?', pid).map(d => d.dev || 'device'), passkeys: this.sql('SELECT COUNT(*) AS n FROM passkeys WHERE pid = ?', pid)[0].n };
   }
@@ -218,7 +226,7 @@ export class Accounts {
   sweep(): string[] {
     const old = this.sql(`SELECT id, name, code FROM players p WHERE seen < ?
       AND NOT EXISTS (SELECT 1 FROM rec WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM prog WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM grants WHERE pid = p.id)
-      AND NOT EXISTS (SELECT 1 FROM tags WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE a = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE b = p.id) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices WHERE pid = p.id)
+      AND NOT EXISTS (SELECT 1 FROM tags WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM score WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM clanpts WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE a = p.id) AND NOT EXISTS (SELECT 1 FROM links WHERE b = p.id) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM devices WHERE pid = p.id)
       AND NOT EXISTS (SELECT 1 FROM fw WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM fwreq WHERE pid = p.id) AND NOT EXISTS (SELECT 1 FROM acct WHERE pid = p.id) LIMIT 5000`, this.day - EMPTY_DAYS).filter(p => !this.hub.connsOf(p.id).length);
     this.tx(() => { for (const p of old) { this.sql('DELETE FROM tickets WHERE pid = ?', p.id); this.sql('DELETE FROM linkcodes WHERE pid = ?', p.id); this.sql('DELETE FROM recover WHERE pid = ?', p.id); this.sql('DELETE FROM players WHERE id = ?', p.id); } });
     this.sql('DELETE FROM heldtag WHERE until IS NOT NULL AND until <= ?', this.day);

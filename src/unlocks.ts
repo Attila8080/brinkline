@@ -4,17 +4,17 @@
 // This only decides what the menus let you pick. Every copy of the game holds everything, so anyone can play against any side.
 import { Side, SIDES, PowerKind, SIDE_KEYS, LAUNCH_POWERS, LOADOUT, LOADOUT_MAX, powersFor } from './data';
 
-const KEY = 'brinkline.unlocks', CORE_KEY = 'brinkline.core';
+const KEY = 'brinkline.unlocks', CORE_KEY = 'brinkline.core', PACKS_KEY = 'brinkline.packs';
 
 // What the store shows, and which sides are open. `state` is the one word to change:
 //   included = everyone has it, soon and later = locked, the store says when. (There is no buying yet: no payments are connected.)
-export interface StoreItem { name: string; price: string; state: 'included' | 'soon' | 'later'; info: string; sides?: Side[]; pics?: string[]; tags?: true }
+export interface StoreItem { id: string; name: string; price: string; state: 'included' | 'soon' | 'later'; info: string; sides?: Side[]; pics?: string[]; tags?: true }
 export const STORE: StoreItem[] = [
-  { name: 'United States and China', price: '', state: 'included', info: 'Two sides, every map and online play.', sides: ['us', 'china'] },
-  { name: 'Ashen expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['ashen'], pics: ['hauler'] },
-  { name: 'Recast expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['android'], pics: ['paragon'] },
-  { name: 'Alien expansion', price: '£2.99', state: 'later', info: 'Three more sides in one pack, each with its own superweapon and campaign.', sides: ['elders', 'shards', 'veil'], pics: ['elders_strider', 'shards_strider', 'strider'] },
-  { name: 'Victory Pack', price: '99p', state: 'soon', info: 'Ways to celebrate a win, and a designer for your own player tag. Looks only.', tags: true },
+  { id: 'base', name: 'United States and China', price: '', state: 'included', info: 'Two sides, every map and online play.', sides: ['us', 'china'] },
+  { id: 'ashen', name: 'Ashen expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['ashen'], pics: ['hauler'] },
+  { id: 'recast', name: 'Recast expansion', price: '£1.49', state: 'soon', info: 'One more side, with its own superweapon and campaign.', sides: ['android'], pics: ['paragon'] },
+  { id: 'alien', name: 'Alien expansion', price: '£2.99', state: 'later', info: 'Three more sides in one pack, each with its own superweapon and campaign.', sides: ['elders', 'shards', 'veil'], pics: ['elders_strider', 'shards_strider', 'strider'] },
+  { id: 'victory', name: 'Victory Pack', price: '99p', state: 'soon', info: 'Ways to celebrate a win, and a designer for your own player tag. Looks only.', tags: true },
 ];
 
 const read = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
@@ -26,7 +26,11 @@ const listeners: (() => void)[] = [];
 export function onUnlock(f: () => void) { listeners.push(f); }
 export function setCore(on: boolean) { if (on === isCore()) return; write(CORE_KEY, on ? 1 : 0); for (const f of listeners) f(); }
 
-export const itemOpen = (i: StoreItem) => i.state === 'included' || (!!i.sides && isCore());
+// packs this account owns, as the server last said (ids of STORE)
+const myPacks = (): string[] => { const v = read(PACKS_KEY); return Array.isArray(v) ? v : []; };
+export function setPacks(ids: string[]) { if (ids.join() === myPacks().join()) return; write(PACKS_KEY, ids); for (const f of listeners) f(); }
+
+export const itemOpen = (i: StoreItem) => i.state === 'included' || (!!i.sides && isCore()) || myPacks().includes(i.id);
 export const sideOpen = (s: Side) => STORE.some(i => i.sides?.includes(s) && itemOpen(i));
 /** the sides this player can pick, in the order of SIDES */
 export const openSides = (): Side[] => SIDE_KEYS.filter(sideOpen);

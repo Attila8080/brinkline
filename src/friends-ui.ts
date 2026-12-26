@@ -3,7 +3,10 @@
 // Works with a controller (menus are plain buttons), touch and keyboard + mouse.
 
 import qrcode from 'qrcode-generator';
+import { AccountUi } from './account-ui';
+import { TAG_RULE, tagOk } from './record';
 import { FourwayUi } from './fourway-ui';
+import { ScoresUi } from './scores-ui';
 import { FriendsClient, FriendEntry, Incoming, fmtFc, fmtKey, validFc, cleanFc, hasPasskeys } from './friends';
 import { WIN_MODES, winOf, teamsLabel } from './data';
 import { playerColors } from './net';
@@ -18,7 +21,7 @@ const store = {
   del: (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 // screens where an invite may pop up; never in a match
-const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq', '#fourway'];
+const MENU_SCREENS = ['#start', '#online', '#lobby', '#join', '#msg', '#friend', '#me', '#invite', '#pairq', '#fourway', '#scores', '#clan'];
 
 export function deviceLabel() {
   const ua = navigator.userAgent;
@@ -42,13 +45,22 @@ export class FriendsUi {
   pendingAdd = '';
   pendingPair = '';
   fw: FourwayUi;
+  sc: ScoresUi;
+  acct: AccountUi; meFrom = '#online'; private wasOn = false; private noteAt = 0;
   pairAsk: { code: string; dev: string } | null = null;
   qrFor = '';
   invited = new Set<string>();
 
   constructor(public on: OnlineUi, url: string) {
     this.fc = new FriendsClient(url, store, () => on.savedName());
+    this.fc.dev = deviceLabel();
     this.fw = new FourwayUi(this, url);
+    this.sc = new ScoresUi(this);
+    this.fc.onScores = m => this.sc.handle(m); this.fc.onHello = () => this.sc.hello();
+    this.acct = new AccountUi(this.fc, store);
+    this.fc.onAccount = m => { if (m.k === 'me') this.acct.ready(); else if (m.k === 'gone') this.acct.clear(); else if (m.k === 'tagok') this.nameNote('Saved: that gamer tag is yours'); else if (m.k === 'err') this.nameNote(m.msg); else { this.acct.handle(m); if (m.k === 'ac' && Date.now() - this.noteAt > 8000) this.nameNote(''); } };
+    $('#b-account').hidden = false;
+    $('#b-account').addEventListener('click', () => this.openMe('#start'));
     this.fc.onChange = () => this.render();
     this.fc.onNote = t => this.note(t);
     this.fc.onSignedIn = n => on.saveName(n);
@@ -59,20 +71,20 @@ export class FriendsUi {
     $('#b-invite').hidden = false;
     $('#b-fr-add').addEventListener('click', () => on.openPicker('friend'));
     $('#b-fr-share').addEventListener('click', () => this.share());
-    $('#b-fr-me').addEventListener('click', () => { this.showKey = false; this.armed = ''; this.renderMe(); on.host.show('#me'); });
+    $('#b-fr-me').addEventListener('click', () => this.openMe('#online'));
+    $('#b-ac-risk').addEventListener('click', () => this.fc.passkeySave());
     $('#b-invite').addEventListener('click', () => this.openInvite());
     $('#b-iv-back').addEventListener('click', () => on.host.show('#lobby'));
     $('#b-in-yes').addEventListener('click', () => this.answer(true));
     $('#b-in-no').addEventListener('click', () => this.answer(false));
     $('#b-me-show').addEventListener('click', () => { this.showKey = !this.showKey; this.renderMe(); });
     $('#b-me-restore').addEventListener('click', () => on.openPicker('restore'));
-    $('#b-me-code').addEventListener('click', () => this.fc.newCode());
     $('#b-me-key').addEventListener('click', () => { if (this.confirm('key')) { this.fc.signOutOthers(); this.showKey = false; } this.renderMe(); });
     $('#b-me-link').addEventListener('click', () => { this.fc.linkCode(); this.renderMe(); });
     $('#b-me-uselink').addEventListener('click', () => on.openPicker('link'));
     $('#b-me-pk').addEventListener('click', () => this.fc.passkeySave());
     $('#b-me-pkin').addEventListener('click', () => this.fc.passkeySignIn());
-    if (!hasPasskeys()) { $('#b-me-pk').hidden = true; $('#b-me-pkin').hidden = true; }
+    if (!hasPasskeys()) { $('#b-me-pk').hidden = true; $('#b-me-pkin').hidden = true; $('#b-ac-risk').hidden = true; }
     $('#b-me-pair').addEventListener('click', () => { this.fc.pairStart(deviceLabel()); this.renderMe(); });
     $('#b-pq-yes').addEventListener('click', () => { if (this.pairAsk) this.fc.approve(this.pairAsk.code); this.pairAsk = null; on.host.show('#online'); });
     $('#b-pq-no').addEventListener('click', () => { this.pairAsk = null; on.host.show('#online'); });
@@ -84,7 +96,7 @@ export class FriendsUi {
       on.host.show('#pairq');
     };
     $('#b-me-forget').addEventListener('click', () => { if (this.confirm('forget')) this.fc.forget(); this.renderMe(); });
-    $('#b-me-back').addEventListener('click', () => on.host.show('#online'));
+    $('#b-me-back').addEventListener('click', () => on.host.show(this.meFrom));
     // a shared link like ...?friend=ABCDEF sends that player a friend request once we are connected
     const q = new URLSearchParams(location.search), f = cleanFc(q.get('friend') || '');
     // a scanned QR code like ...?pair=ABCDEF: once connected, ask whether to sign that device in as us
@@ -98,11 +110,23 @@ export class FriendsUi {
     setInterval(() => this.tick(), 1000);
   }
 
+  openMe(from: string) { this.showKey = false; this.armed = ''; this.meFrom = from; this.note(''); this.on.host.show('#me'); this.acct.draw(); this.renderMe(); this.fc.send({ k: 'ac' }); }
+
+  // ---------- the gamer tag ----------
+  nameNote(t: string) { if (t) this.noteAt = Date.now(); for (const id of ['#nm-note', '#tg-note']) { const e = $(id), days = this.acct?.view?.tagIn || 0; e.textContent = t || (days > 0 ? `You can change it again in ${days} day${days > 1 ? 's' : ''}.` : days < 0 ? '4-way players keep their profile name.' : `Your gamer tag: ${TAG_RULE}. No two players can have the same one.`); } }
+  /** ask for another gamer tag; the server says yes or no */
+  rename(raw: string) {
+    const n = raw.replace(/ +/g, ' ').trim(), at = document.activeElement; if (at instanceof HTMLInputElement) at.blur(); // so the box can show the answer
+    if (!tagOk(n)) { this.on.saveName(this.on.savedName()); this.nameNote(`A gamer tag has ${TAG_RULE}`); return; }
+    if (this.fc.connected && this.fc.me) { if (n !== this.fc.me.name) { this.nameNote('Checking…'); this.fc.rename(n); } }
+    else { this.on.saveName(n); this.fc.wantName = n; this.nameNote('Checked as soon as you are online'); }
+  }
+
   // two presses within 4 seconds for anything that removes or resets
   confirm(what: string) { const now = performance.now(); if (this.armed === what && now - this.armedAt < 4000) { this.armed = ''; return true; } this.armed = what; this.armedAt = now; return false; }
 
   note(t: string) {
-    for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note']) $(id).textContent = t;
+    for (const id of ['#fr-note', '#iv-note', '#me-note', '#fw-note', '#cl-note', '#hs-note']) $(id).textContent = t;
     if (!this.on.host.current()) this.on.host.toast(t);
   }
 
@@ -151,7 +175,7 @@ export class FriendsUi {
     const name = who(f.tag || '', f.name); name.classList.add('plate');
     const em = document.createElement('em');
     em.textContent = f.rel === 'in' ? 'wants to be friends' : f.rel === 'out' ? 'request sent' : f.rel === 'x' ? 'blocked' : STATUS_TEXT[f.st || 'off'] + (f.st === 'lobby' && f.open ? ' · seat free' : '');
-    b.append(dot, name, em);
+    b.append(dot, name); if (f.clan) { const t = document.createElement('i'); t.className = 'ctag'; t.textContent = f.clan; b.append(t); } b.append(em);
     return b;
   }
   focusKey(box: HTMLElement) { const a = document.activeElement as HTMLElement | null; return a && box.contains(a) ? a.dataset.code || '' : ''; }
@@ -247,20 +271,21 @@ export class FriendsUi {
 
   // ---------- my code, backup, privacy ----------
   renderMe() {
+    if (this.wasOn !== this.fc.connected) { this.wasOn = this.fc.connected; this.acct.draw(); }
     const me = this.fc.me;
     $('#me-code').textContent = me ? fmtFc(me.code) : '…';
-    $('#me-key').textContent = this.showKey ? fmtKey(this.fc.key()) : 'hidden';
+    $('#me-key').textContent = this.showKey ? fmtKey(this.fc.key()) : '20 letters to write down, for when nothing else works';
     $('#b-me-show').textContent = this.showKey ? 'Hide backup code' : 'Show backup code';
     $('#b-me-key').textContent = this.armed === 'key' ? 'Press again: other devices and the old backup code stop working' : 'Sign out other devices';
     this.renderLink();
-    $('#b-me-forget').textContent = this.armed === 'forget' ? 'Press again: delete my code and friends list' : 'Forget me';
+    $('#b-me-forget').textContent = this.armed === 'forget' ? 'Press again to close your account' : 'Forget me';
     this.on.host.refocus();
   }
 
   renderLink() {
     const mmss = (ms: number) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
     const now = Date.now(), l = this.fc.link, p = this.fc.pair;
-    $('#me-link').textContent = l && l.exp > now ? `Sign-in code: ${fmtFc(l.code)} · type it on the other device within ${mmss(l.exp - now)}` : '';
+    $('#me-link').textContent = l && l.exp > now ? `Sign-in code: ${fmtFc(l.code)} · type it on the other device within ${mmss(l.exp - now)}` : 'Get a code here and type it there, or let your phone scan this screen';
     const box = $('#me-qr');
     if (p && p.exp > now) {
       if (this.qrFor !== p.code) { this.qrFor = p.code; box.querySelector('.qr')!.innerHTML = qrSvg(location.origin + location.pathname + '?pair=' + p.code); }

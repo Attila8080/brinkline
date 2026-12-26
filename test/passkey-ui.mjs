@@ -23,7 +23,7 @@ const url = 'http://localhost:8090/index.html?relay=' + encodeURIComponent('ws:/
 const openMe = async () => {
   await p.goto(url); await p.tap('#b-press'); await p.evaluate(() => document.querySelector('#b-online').click());
   await p.evaluate(() => document.querySelector('#b-friends').click()); await p.waitForSelector('#online.show'); await waitText(p, '#fr-code', /[A-Z]{3}-[A-Z]{3}/);
-  await p.tap('#b-fr-me'); await p.waitForSelector('#me.show'); await sleep(300);
+  await p.tap('#b-fr-me'); await p.waitForSelector('#me.show'); await p.tap('[data-mtab=signin]'); await sleep(300);
 };
 await openMe();
 const code = await p.textContent('#me-code');

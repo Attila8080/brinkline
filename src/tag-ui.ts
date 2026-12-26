@@ -28,6 +28,7 @@ const PENCIL = '<svg class="ico pen" viewBox="0 0 24 24" aria-hidden="true"><pat
 export interface TagHost {
   name(): string;                    // the name on the plate
   member(): string | null;           // the player's 4-way profile, if they have one
+  rename(name: string): void;        // ask for another gamer tag
   save(code: string): void;
   focus(b: HTMLElement): void;       // move the controller's focus to this button
 }
@@ -44,13 +45,15 @@ export class TagUi {
     })));
     $('#b-tg-rand').addEventListener('click', () => this.set(this.surprise()));
     $('#b-tg-undo').addEventListener('click', () => { const t = this.past.pop(); if (!t) return; this.t = t; if (!this.past.length) this.host.focus($('#b-tg-rand')); this.draw(); });
+    $('#tg-name').addEventListener('change', () => setTimeout(() => this.host.rename($<HTMLInputElement>('#tg-name').value))); // once the box has lost the focus, so it can show the answer
+    $('#tg-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#tg-name').blur(); });
     onMyTag(() => this.labels());
     this.labels();
     document.fonts?.load('700 27px "Chakra Petch"').then(() => this.labels(), () => { /* offline: the system font */ });
   }
 
   /** the buttons elsewhere that show the player's tag and open the designer */
-  labels() { document.querySelectorAll<HTMLElement>('[data-mytag]').forEach(b => { b.innerHTML = tagSvg(myTag(), this.host.name()) + PENCIL; b.setAttribute('aria-label', 'Change your player tag'); }); }
+  labels() { document.querySelectorAll<HTMLElement>('[data-mytag]').forEach(b => { b.innerHTML = tagSvg(myTag(), this.host.name()) + PENCIL; b.setAttribute('aria-label', 'Change your gamer tag and insignia'); }); if ($('#tag').classList.contains('show')) this.draw(); }
 
   open() { this.t = decodeTag(myTag())!; this.past = []; this.tile = 'ready'; this.options(); this.draw(); }
   close() { const code = encodeTag(this.t); if (code !== myTag()) this.host.save(code); }
@@ -98,7 +101,7 @@ export class TagUi {
     document.querySelectorAll<HTMLElement>('#tg-opts .mb').forEach(b => { const on = b.dataset.part ? this.t[b.dataset.part as Part] === +b.dataset.i! : b.dataset.code === code; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   }
   private draw() {
-    const code = encodeTag(this.t);
+    const code = encodeTag(this.t), box = $<HTMLInputElement>('#tg-name'); if (document.activeElement !== box) box.value = this.host.name();
     $('#tg-big').innerHTML = tagSvg(code, this.host.name()); document.querySelectorAll<HTMLElement>('.tgp').forEach(b => { const k = b.dataset.p as Tile; b.querySelector('i')!.innerHTML = k === 'ready' ? discSvg(code) : this.art(k, this.t[k]); });
     $<HTMLButtonElement>('#b-tg-undo').disabled = !this.past.length;
     this.marks();

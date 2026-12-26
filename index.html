@@ -357,10 +357,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .tgwork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);gap:8px}
 .tgside{display:grid;grid-auto-rows:1fr;gap:8px}.tgstage{background:#1b2116 center/cover}
 /* textures: the same riveted plate, blue steel when picked, as on the account page */
-#tag{--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
-#tag .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
-#tag .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
-#tag .mb.tgp.on,#tag .mb.primary,#tg-opts .mb.on{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
+:is(#tag,#me,#scores,#clan){--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
+:is(#tag,#me,#scores,#clan) .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
+:is(#tag,#scores,#clan) .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
+#tag .mb.tgp.on,:is(#tag,#me,#scores,#clan) .mb.primary,#tg-opts .mb.on,:is(#scores,#clan) :is(.mb.on,.fr.me){--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
 .tgstage{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;padding:14px 5%;border-radius:5px;background:linear-gradient(#0000,#1a140880),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 44px #3b2508c0,inset 0 0 0 1px #0008}
 #tg-big{width:100%;filter:drop-shadow(0 6px 6px #0009)}.tgstage .mbs{justify-content:center}
 .mb.tgp{display:flex;align-items:center;gap:10px;padding:5px 10px;font-size:14px;line-height:1.15;text-align:left}.r .mb.tgp{flex-direction:row-reverse;text-align:right}
@@ -372,6 +372,48 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .mb.tgp,.r .mb.tgp{flex-direction:column;justify-content:flex-start;gap:3px;padding:5px 2px;font-size:11.5px;text-align:center}.tgp span{flex:none}.tgmesh.wide .mb{width:calc(50% - 4px)}.tgmesh{gap:6px}.tgmesh:not(.wide) .mb{width:calc((100% - (var(--n) - 1)*6px)/var(--n))}}
 @media(max-height:460px){.tgstage{padding:8px 5%}.mb.tgp{min-height:38px;padding:2px 10px}.tgp i{height:28px}.tgp svg.sq,.tgp .tagd{width:28px;height:28px}.tgp u{width:26px;height:26px}#tag .shtop{margin-bottom:4px}}
 @media(max-width:899px){.seat:has(.who){flex-wrap:wrap;gap:2px 8px;padding:8px 10px}.seat .who{max-width:80%;margin-right:auto}.seat .who~span{flex:1 1 100%;font-size:13px;font-weight:500}}
+/* high scores and clans */
+#scores,#clan{align-items:flex-start}#scores .fr.me small,#clan .fr.me small{color:#d6e2f5}.hv small{font-weight:500}
+#scores .panel,#clan .panel{width:min(860px,100%);max-width:none}#scores .sub,#clan .sub{margin:0 0 8px}#scores .fine,#clan .fine{margin:8px 0 0}#hs-filter .tabs .mb,#hs-tabs .mb{padding:0 6px;font-size:15px;line-height:1.15}#cl-note:empty,#hs-note:empty{display:none}#cl-note,#hs-note{color:var(--amber);font-size:14px}
+.hsr{min-height:52px;padding:4px 12px;gap:10px}.hsr.still{cursor:default}.hp{width:30px;flex:none;text-align:center;font-size:17px;color:var(--dim)}.hp.m1{color:#ffd166}.hp.m2{color:#d5dbe0}.hp.m3{color:#d99a62}
+.fr .hv{margin-left:auto;text-align:right;flex:none}.hv strong{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.15}.hv strong.best{color:var(--amber)}.hsgap{margin:0;text-align:center;color:var(--dim);line-height:1}
+.ctag{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--amber);border:1px solid #ffd16666;border-radius:4px;padding:1px 6px;flex:none;background:#0006}
+.hsact{justify-content:center;margin:0 0 4px}.clask{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}.cln{flex:1;min-width:140px;display:flex;align-items:center;gap:8px}.cln b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clask .mb{min-height:44px}
+.clstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.clstats .tgbox{margin:0;padding:12px 6px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.clstat b{font-size:22px;line-height:1.1}.clstat small{color:var(--dim);font-size:12px;line-height:1.2}.clbadge .tagd{width:52px;height:52px}.clbadge b{color:var(--amber);letter-spacing:.06em}
+.clacts{margin-top:8px}.clacts .mb{min-height:52px;line-height:1.15}.clform{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px;align-items:end}.clform label{font-size:13px;color:var(--dim)}.clform input{width:100%;display:block;margin-top:3px;color:var(--ink);font-family:inherit;padding:0 12px;cursor:text}#cl-tag{text-transform:uppercase}
+#over-score{margin:0 0 10px;color:var(--amber);font-weight:600}
+@media(max-width:700px){.clstats{grid-template-columns:repeat(2,minmax(0,1fr))}.clbadge{grid-column:1/-1;flex-direction:row!important;gap:12px!important}.clform{grid-template-columns:minmax(0,1fr) 96px}.clform .mb.primary{grid-column:1/-1}#scores .tgbox,#clan .tgbox{padding-left:8px;padding-right:8px}.clacts{--n:2!important}.hsr{padding:4px 8px;gap:8px}.hp{width:22px}.hv small{font-size:11px}}
+/* the account page: the same plates, one even grid (account-ui.ts) */
+#me.bgart{background:linear-gradient(#181d12d9,#10140ce6),url(terrain/foundry-ground.jpg) center/460px,#14170f}
+#me .panel{width:min(1160px,100%);max-width:none;margin-block:0 auto}#me .g{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}#me .g>*{margin:0;min-width:0}
+#me .c2{grid-template-columns:repeat(2,minmax(0,1fr))}#me .c3,#me .n3,#me .n6{grid-template-columns:repeat(3,minmax(0,1fr))}#me .c4,#me .n4{grid-template-columns:repeat(4,minmax(0,1fr))}#me .n2{grid-template-columns:repeat(2,minmax(0,1fr))}#me .n5,#me .mtabs{grid-template-columns:repeat(5,minmax(0,1fr))}#me .n6{grid-template-columns:repeat(6,minmax(0,1fr))}
+#me .pl{padding:12px 16px;border:1px solid #0a0c07;border-radius:5px;background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock);box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
+#me .g .mb{min-height:46px;padding:6px 8px;font-size:15px;line-height:1.15;text-align:center}#me .mb.on{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
+#me h3{margin:0 0 4px;font-size:17px;line-height:1.25;color:var(--ink,#eef0e6);text-transform:none;letter-spacing:0}#me p{margin:0}#me .fine{margin:8px 0 0}#me .fine:empty{display:none}#me small,#me .dim{color:#c0c6b2;font-size:14px;font-weight:500;line-height:1.3}
+.mehead{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:8px 26px;align-items:center;padding:16px;margin-bottom:8px;border-radius:5px;background:linear-gradient(90deg,#0000 30%,#1a1408b3),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 40px #3b2508b0,inset 0 0 0 1px #0008}
+.mehead .mb.tagbtn{width:100%;margin:0;padding:0;background:none;border:0;box-shadow:none;filter:drop-shadow(0 6px 5px #2a180699)}
+#me .t{text-align:center;padding:10px 6px;display:grid;align-content:center}#me .t small{display:block}#me .t b{display:block;font-size:20px;line-height:1.2;color:#eef0e6}#me .rec .t b{font-size:24px}#me .big .t b{font-size:38px;line-height:1.05}
+#me #ac-pane,#me #ac-sign{margin-top:8px}#me .flt{margin-bottom:8px}#me .rec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px}#me .col{display:grid;gap:8px;align-content:start;grid-template-rows:1fr auto}#me .col+.col{grid-template-rows:auto auto 1fr}
+#me .plot{padding:10px;border-radius:5px;display:grid;align-content:center;background:radial-gradient(circle at 50% 46%,#10140e99,#10140ee6 72%),url(terrain/desert-ground.jpg) center/420px;box-shadow:inset 0 0 0 1px #0a0c07,inset 0 0 0 2px #ffffff1c,inset 0 0 50px #000b}#me .plot .fine{text-align:center;margin-top:4px}
+.web{display:block;width:100%;max-width:640px;margin:auto}.web text{font:700 15px 'Chakra Petch',sans-serif;fill:#eef0e6;paint-order:stroke;stroke:#10140e;stroke-width:3px;stroke-linejoin:round}.web .n,.web .r{font-weight:500;fill:#d3d8c6}.web .r{font-size:12px}
+.web .ax{stroke:#77806a;fill:none}.web .sp{cursor:pointer}.web .sp.on .ax{stroke:#fff;stroke-width:3}
+#me .key{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:center;font-size:15px}#me .key i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:7px;vertical-align:-2px}
+#me .none{position:relative;display:grid;place-items:center;text-align:center}#me .plot .none .web{opacity:.22}#me .plot .none p{position:absolute;background:#10140ee6;border-radius:5px;padding:12px 18px}#me .pl.none{padding:44px 16px}
+#me u{display:flex;height:12px;background:#0b0d08;border-radius:3px;overflow:hidden;text-decoration:none;box-shadow:inset 0 1px 3px #000}#me u i{display:block;height:100%}#me .bd u i{background:#3b8cff}
+#me .bars{display:grid;gap:12px;padding:20px 8px}#me .bars>div{display:grid;grid-template-columns:110px minmax(0,1fr) 54px;gap:12px;align-items:center}#me .bars u{height:20px}#me .bars b{text-align:right}
+#me table{width:100%;border-collapse:collapse;font-size:16px}#me th{font-size:14px;font-weight:500;color:#c0c6b2;text-align:left;padding:0 0 4px}#me td{padding:4px 0;border-top:1px solid #ffffff1f}#me :is(td,th):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}#me td img{width:38px;height:28px;object-fit:contain;vertical-align:middle;margin-right:8px}#me tbody tr{cursor:pointer}#me tr.on td{background:#3b8cff40}
+#me dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;font-size:15px}#me dl div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid #ffffff1f}#me dl .w2{grid-column:1/-1}#me dt{color:#c0c6b2}#me dd{margin:0;font-weight:700}
+#me .m{display:grid;grid-template-columns:64px minmax(0,1.3fr) minmax(0,1.4fr) 36px 90px;gap:2px 16px;align-items:center}#me .m>b:first-child{border-radius:4px;text-align:center;padding:3px 0;font-size:15px;color:#fff}#me .m .w{background:#1d55a8}#me .m .l{background:#96391a}#me .m .n{background:#4b5145}#me .m>:last-child{text-align:right}
+#me .land{padding:0;overflow:hidden;display:grid;grid-template-rows:auto 1fr}#me .sc{height:104px;display:grid;place-items:center;background-size:260px;background-position:center;box-shadow:inset 0 -26px 26px -14px #000a,inset 0 0 0 1px #0008}#me .sc img{height:92px;max-width:86%;object-fit:contain;filter:drop-shadow(6px 7px 4px #0009)}#me .sc .tagd{width:80px;height:80px}#me .cap{font-size:36px;text-shadow:0 2px 6px #000}
+#me .sm .sc{height:66px}#me .sm img{height:60px}#me .lk .sc{filter:grayscale(.75) brightness(.6)}#me .bd{padding:10px 14px 13px;display:grid;gap:4px;align-content:start}#me .own{color:#9fffb0}#me .lock{color:#ffd166}
+#me .two{grid-column:auto;gap:12px}#me .si{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}#me .si .pl{display:flex;flex-direction:column;gap:10px}#me .si .pl h3{margin:0}#me .si .pl p{flex:1;font-size:15px;line-height:1.4;color:#d3d8c6}#me .si .qr{max-width:220px;margin:0 auto 8px}
+#me .risk{display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center;border:2px solid #ffd166}#me .risk[hidden]{display:none}#me .risk span{flex:1 1 300px}#me .warn{color:#ffd166}
+#b-account{display:flex;align-items:center;gap:10px;margin:0 0 0 auto;padding:4px 14px 4px 6px;order:1;text-align:left;min-height:46px;max-width:230px}#b-account[hidden]{display:none}#b-account .tagd{width:36px;height:36px;flex:none}#b-account span{min-width:0}#b-account b,#b-account small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}#b-account small{font-weight:500;font-size:12px;color:#c0c6b2}
+.tgname{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;width:100%;max-width:440px;padding:10px 12px;border-radius:5px;background:#10140ed9}.tgname label{font-weight:700}#tag .tgname input{margin:0;width:100%;background:#0b0d08;cursor:text}#tag .tgname p{grid-column:1/-1;margin:0}#nm-note{margin:0 0 8px}
+@media(max-width:860px){#me .rec{grid-template-columns:minmax(0,1fr)}#me .c4{grid-template-columns:repeat(3,minmax(0,1fr))}#me .n6{grid-template-columns:repeat(3,minmax(0,1fr))}#me .t:not(.rec *){--rivets:linear-gradient(#0000,#0000)}}
+@media(max-width:600px){.mehead{grid-template-columns:minmax(0,1fr);padding:18px 18px 12px}#me .mtabs{grid-template-columns:repeat(6,minmax(0,1fr))}#me .mtabs .mb{grid-column:span 2}#me .mtabs .mb:nth-child(-n+2){grid-column:span 3}#me .pl{padding:10px 12px}#me .land{padding:0}#me .n4,#me .n6{grid-template-columns:repeat(2,minmax(0,1fr))}#me .n5{grid-template-columns:repeat(6,minmax(0,1fr))}#me .n5 .mb{grid-column:span 2}#me .n5 .mb:nth-child(-n+2){grid-column:span 3}
+#me #ac-pane>.c3,#me #ac-pane>.c4{grid-template-columns:repeat(2,minmax(0,1fr))}#me .si{grid-template-columns:minmax(0,1fr)}#me .mehead .t{padding:8px 0}#me .mehead .t b{font-size:13px;white-space:nowrap}#me .mehead .t small{font-size:12px}#me .bd{padding:8px 10px 11px}
+.web text{font-size:23px}.web .r{font-size:18px}#me .m{grid-template-columns:52px minmax(0,1fr) 74px;gap:2px 10px}#me .m>:nth-child(3){grid-column:2;grid-row:2}#me .m>:nth-child(4){grid-column:3;grid-row:1;text-align:right}#me .m>:nth-child(5){grid-column:3;grid-row:2}#me dl{gap:0 14px;font-size:14px}#b-account{max-width:180px;order:0}.tgname{grid-template-columns:minmax(0,1fr)}}
 /* unit guide (start menu > About) */
 #guide{padding:0;overflow:hidden;background:#14170f}
 #guide .gwrap{width:min(1080px,100%);height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) 0 calc(12px + var(--sal))}
@@ -468,7 +510,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="start"><div class="panel menu3">
-  <div class="logo"><h1>BRINK<span>LINE</span></h1><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Campaign</button></div></div>
+  <div class="logo"><h1>BRINK<span>LINE</span></h1><button class="mb" id="b-account" aria-label="Your account" hidden></button><div class="seg" role="group" aria-label="Mode"><button class="mb segb" data-mode="ai">Vs AI</button><button class="mb segb" data-mode="online">Online</button><button class="mb segb" data-mode="sandbox">Sandbox</button><button class="mb segb" data-mode="training" id="b-training">Campaign</button></div></div>
   <div class="cards">
     <button class="mb card" data-sheet="commander"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" data-sheet="opponents"><b>Opponents</b><span class="cs"></span><small class="cs2"></small></button>
@@ -483,6 +525,8 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="cards ocards">
     <button class="mb card" data-sheet="commander" id="o-cmd"><b>Commander</b><span class="cs"></span><small class="cs2"></small></button>
     <button class="mb card" id="b-friends"><b>Friends</b><span class="cs" id="o-fr"></span><small class="cs2" id="o-fr2"></small></button>
+    <button class="mb card" id="b-scores"><b>High scores</b><span class="cs">This season</span><small class="cs2">season, skill, clans and records</small></button>
+    <button class="mb card" id="b-clan"><b>Clan</b><span class="cs">Play for a clan</span><small class="cs2">up to 12 players, free</small></button>
   </div>
   <div class="go-col">
     <button class="mb primary bigstart" id="b-go" data-autofocus>START<small id="go-sub"></small></button>
@@ -495,8 +539,9 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p id="rotate">Tip: turn your phone sideways for a wider battlefield.</p>
 </div>
   <div class="sh" id="sh-commander"><div class="shp"><div class="shtop"><h2><small>Setup</small>Commander</h2><button class="mb" data-shclose>Done</button></div>
-      <div class="row" id="row-onname"><label for="on-name">Your name</label><input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
-      <div class="row" id="row-tag"><label>Player tag</label><button class="mb tagbtn" data-mytag></button></div>
+      <div class="row" id="row-onname"><label for="on-name">Gamer tag</label><input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
+      <p class="fine" id="nm-note" role="status"></p>
+      <div class="row" id="row-tag"><label>Insignia</label><button class="mb tagbtn" data-mytag></button></div>
       <div class="row" id="row-side"><label>Your side</label><div class="dd" data-dd="side"></div></div>
       <div class="row" id="row-powers"><label>Powers</label><button class="mb pwopen" data-powers></button></div>
       <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
@@ -597,19 +642,18 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 
 <div class="overlay bgart" id="online"><div class="panel scrollable">
   <div class="shtop"><h2><small>Online</small>Friends</h2><button class="mb" id="b-4way" hidden>4-way</button><button class="mb" id="b-on-back">Back</button></div>
-  <p class="sub" id="on-status">Your friends, your friend code, and how to keep this profile safe.</p>
-  <button class="mb tagbtn" id="b-fr-tag" data-mytag></button>
+  <p class="sub" id="on-status">Your friends and your friend code.</p>
   <div class="grp frbox" id="fr-box" hidden>
     <h3>Friends · your code <b id="fr-code">…</b></h3>
     <div class="frlist" id="fr-list"></div>
     <div class="mbs">
       <button class="mb" id="b-fr-add">Add friend</button>
       <button class="mb" id="b-fr-share">Share my code</button>
-      <button class="mb" id="b-fr-me">Backup and privacy</button>
+      <button class="mb" id="b-fr-me">Your account</button>
     </div>
     <p class="fine" id="fr-note"></p>
   </div>
-  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your player tag, your friend code and your friends list.</p>
+  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Your account keeps your gamer tag, insignia, friends, packs, missions won and match totals with your last five results. See or erase it all under Your account.</p>
 </div></div>
 
 <div class="overlay bgart" id="join"><div class="panel">
@@ -640,10 +684,10 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="tag"><div class="panel scrollable">
-  <div class="shtop"><h2><small>Player tag</small>Design your tag</h2><button class="mb primary" id="b-tg-done">Save</button></div>
+  <div class="shtop"><h2><small>Your account</small>Gamer tag and insignia</h2><button class="mb primary" id="b-tg-done">Save</button></div>
   <div class="tgwork">
     <div class="tgside" id="tg-left"></div>
-    <div class="tgstage"><div id="tg-big"></div><div class="mbs"><button class="mb" id="b-tg-rand">Surprise me</button><button class="mb" id="b-tg-undo">Undo</button></div></div>
+    <div class="tgstage"><div id="tg-big"></div><div class="tgname"><label for="tg-name">Gamer tag</label><input class="mb" id="tg-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"><p class="fine" id="tg-note" role="status"></p></div><div class="mbs"><button class="mb" id="b-tg-rand">Surprise me</button><button class="mb" id="b-tg-undo">Undo</button></div></div>
     <div class="tgside r" id="tg-right"></div>
   </div>
   <div class="tgbox"><h3 id="tg-title"></h3><div id="tg-opts"></div></div>
@@ -718,6 +762,27 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <p class="fine">Only the four original players can use this area. Your location only suggests a profile and is never stored.</p>
 </div></div>
 
+<div class="overlay bgart" id="scores"><div class="panel scrollable">
+  <div class="shtop"><h2>High scores</h2><button class="mb" id="b-hs-back">Back</button></div>
+  <p class="sub" id="hs-sub"></p>
+  <div class="tabs" id="hs-tabs" role="group" aria-label="Table"><button class="mb" data-t="season">Season</button><button class="mb" data-t="skill">Skill</button><button class="mb" data-t="clans">Clans</button><button class="mb" data-t="records">Records</button></div>
+  <div id="hs-filter"></div>
+  <div class="tgbox"><div class="frlist" id="hs-list"></div></div>
+  <p class="fine" id="hs-how"></p>
+  <p class="fine" id="hs-note" role="status"></p>
+</div></div>
+
+<div class="overlay bgart" id="clan"><div class="panel scrollable">
+  <div class="shtop"><h2 id="cl-title">Clan</h2><button class="mb" id="b-cl-back">Back</button></div>
+  <p class="sub" id="cl-sub"></p>
+  <p class="fine" id="cl-note" role="status"></p>
+  <div id="cl-body"></div>
+  <form class="tgbox" id="cl-form" autocomplete="off" hidden>
+    <h3 id="cl-formt">Start a clan</h3>
+    <div class="clform"><label>Name<input class="mb" id="cl-name" maxlength="20" spellcheck="false" placeholder="3 to 20 letters"></label><label>Tag<input class="mb" id="cl-tag" maxlength="4" spellcheck="false" autocapitalize="characters" placeholder="2 to 4"></label><button class="mb primary" id="b-cl-new" type="submit">Start clan</button></div>
+  </form>
+</div></div>
+
 <div class="overlay bgart" id="pairq"><div class="panel">
   <h2 id="pq-title"></h2>
   <p class="sub" id="pq-text"></p>
@@ -725,26 +790,24 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div></div>
 
 <div class="overlay bgart" id="me"><div class="panel scrollable">
-  <h2>Your friend code <span id="me-code" class="bigcode"></span></h2>
-  <p class="sub">Friends add you with this code. It is safe to share.</p>
-  <p class="sub">Backup code: <b id="me-key">hidden</b></p>
-  <p class="fine">This is your Brinkline account: your name, friend code and friends. Save a passkey once and you can always get it back with Face ID or your fingerprint, even after clearing the browser (iPhone keeps it in iCloud Keychain, Android in Google Password Manager). To use it on another device, press Sign in on another device here and type the code there. The backup code also works, even after clearing your browser. Anyone who has it can play as you, so keep it private.</p>
-  <p class="sub" id="me-link"></p>
-  <div id="me-qr" hidden><div class="qr"></div><p class="sub" id="me-qr-text"></p></div>
-  <div class="mbs">
-    <button class="mb primary" id="b-me-pk">Save a passkey (Face ID / fingerprint)</button>
-    <button class="mb" id="b-me-pkin">Sign in with passkey</button>
-    <button class="mb" id="b-me-pair">Sign in with your phone (QR)</button>
-    <button class="mb" id="b-me-link">Sign in on another device</button>
-    <button class="mb" id="b-me-uselink">Sign in with a code</button>
-    <button class="mb" id="b-me-show">Show backup code</button>
-    <button class="mb" id="b-me-restore">Use a backup code</button>
-    <button class="mb" id="b-me-code">New friend code</button>
-    <button class="mb" id="b-me-key">Sign out other devices</button>
-    <button class="mb" id="b-me-forget">Forget me</button>
-    <button class="mb" id="b-me-back">Back</button>
+  <div class="shtop"><h2>Your account</h2><button class="mb" id="b-me-back">Back</button></div>
+  <div class="mehead"><button class="mb tagbtn" data-mytag></button>
+    <div class="g c3"><div class="pl t"><small>Friend code</small><b id="me-code">…</b></div><div class="pl t"><small>Playing since</small><b id="ac-since">…</b></div><div class="pl t"><small>Experience</small><b id="ac-xp">0</b></div></div></div>
+  <div class="g mtabs"><button class="mb" data-mtab="record">Record</button><button class="mb" data-mtab="matches">Matches</button><button class="mb" data-mtab="packs">Packs</button><button class="mb" data-mtab="progress">Progress</button><button class="mb" data-mtab="signin">Sign-in</button></div>
+  <p class="fine warn" id="ac-off" hidden></p>
+  <div id="ac-pane"></div>
+  <div id="ac-sign" hidden>
+    <div class="pl risk" id="ac-risk" hidden><span><b>This account could be lost.</b> It has no passkey yet, so clearing this browser could lock you out.</span><button class="mb primary" id="b-ac-risk">Save a passkey now</button></div>
+    <p class="fine" id="me-note" role="status"></p>
+    <div class="g si">
+      <div class="pl"><h3>Passkey</h3><p id="ac-pk"></p><div class="g c2"><button class="mb" id="b-me-pk">Save a passkey</button><button class="mb" id="b-me-pkin">Sign in with a passkey</button></div></div>
+      <div class="pl"><h3>Signed-in devices</h3><p id="ac-dev"></p><div class="g"><button class="mb" id="b-me-key">Sign out other devices</button></div></div>
+      <div class="pl"><h3>Add another device</h3><p id="me-link">Get a code here and type it there, or let your phone scan this screen</p><div id="me-qr" hidden><div class="qr"></div><p id="me-qr-text"></p></div><div class="g c3"><button class="mb" id="b-me-link">Get a code</button><button class="mb" id="b-me-uselink">Type a code</button><button class="mb" id="b-me-pair">Show a QR</button></div></div>
+      <div class="pl"><h3>Backup code</h3><p id="me-key"></p><div class="g c2"><button class="mb" id="b-me-show">Show backup code</button><button class="mb" id="b-me-restore">Use a backup code</button></div></div>
+      <div class="pl"><h3>Your data</h3><p>Everything your account holds, as a file. Settings and power choices stay on each device</p><div class="g"><button class="mb" id="b-me-data">Download my data</button></div></div>
+      <div class="pl"><h3>Forget me</h3><p>Closes your account at once and erases it after 30 days. Until then Attila can bring it back</p><div class="g"><button class="mb" id="b-me-forget">Forget me</button></div></div>
+    </div>
   </div>
-  <p class="fine" id="me-note"></p>
 </div></div>
 
 <div class="overlay" id="msg"><div class="panel">
@@ -775,6 +838,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div id="over-tag"></div>
   <p class="why"></p>
   <p class="debrief" hidden></p>
+  <p id="over-score" hidden></p>
   <div id="report"></div>
   <div class="stats"></div>
   <div class="mbs">
