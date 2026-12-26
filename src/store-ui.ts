@@ -19,7 +19,7 @@ export class StoreUi {
     $('#store-list').innerHTML = [...shut, ...STORE.filter(itemOpen)].map(i => {
       const open = itemOpen(i);
       const pics = i.pics && i.sides ? `<div class="ppics">${i.sides.map((s, n) => `<figure><img src="guide/${i.pics![n]}.webp" alt=""><b>${open ? '' : '🔒 '}${SIDES[s].short}</b><small>${SIDES[s].info}</small></figure>`).join('')}</div>` : '';
-      return `<section class="pack${pics ? ' n' + i.sides!.length : ''}${open ? ' own' : ''}">${pics}<div class="ptxt"><h3>${open || pics ? '' : '🔒 '}${i.name}${i.price && !open ? `<em>${i.price}</em>` : ''}</h3><p>${i.info}</p>${tryIt(i)}</div><div class="pst">${i.state === 'included' ? '✓ Included' : open ? '✓ Open for you' : i.state === 'later' ? 'Arriving later' : 'Coming soon'}</div></section>`;
+      return `<section class="pack${pics ? ' n' + i.sides!.length : ''}${open ? ' own' : ''}">${pics}<div class="ptxt"><h3>${open || pics ? '' : '🔒 '}${i.name}${i.price && !open ? `<em>${i.price}</em>` : ''}</h3><p>${i.info}</p>${tryIt(i)}${i.tags ? '<button class="mb try" data-design>Design your tag, open to everyone for now</button>' : ''}</div><div class="pst">${i.state === 'included' ? '✓ Included' : open ? '✓ Open for you' : i.state === 'later' ? 'Arriving later' : 'Coming soon'}</div></section>`;
     }).join('');
     $('#store-powers').textContent = openSides().map(s => `${SIDES[s].short} ${openPowers(s).length} of ${powersFor(s).length}`).join(' · ') + ' open';
   }

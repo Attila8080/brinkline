@@ -8,9 +8,9 @@ import { CODE_ALPHABET } from './net';
 
 export const FC_LEN = 6, KEY_LEN = 20;
 export type Status = 'menu' | 'lobby' | 'match';
-export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; st?: Status | 'off'; open?: boolean }
+export interface FriendEntry { code: string; name: string; rel: 'f' | 'in' | 'out' | 'x'; tag?: string; st?: Status | 'off'; open?: boolean }
 export interface Incoming { k: 'inv' | 'ask'; from: string; name: string; room?: string; info?: string; exp: number }
-export interface FwSlot { id: string; name: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
+export interface FwSlot { id: string; name: string; tag?: string; taken: boolean; me: boolean; asked: boolean; rating?: number; w?: number; l?: number }
 export interface FwView { member: string | null; admin: boolean; canAdmin?: boolean; slots: FwSlot[]; recent?: { at: number; w: string[]; l: string[]; d: { slot: string; delta: number }[] }[]; reqs?: { slot: string; name: string; code: string; at: number }[] }
 export interface KeyStore { get(k: string): string | null; set(k: string, v: string): void; del(k: string): void }
 
@@ -51,6 +51,8 @@ export class FriendsClient {
   onChange: () => void = () => {};
   onIncoming: (i: Incoming) => void = () => {};
   onNote: (text: string) => void = () => {};
+  takeTag: () => string = () => '';        // a tag designed here that the account does not have yet
+  onTag: (tag: string) => void = () => {}; // the tag the account wears ('' = none)
   onSignedIn: (name: string) => void = () => {}; // this device became an existing player: use that player's name here too
 
   constructor(public url: string, public store: KeyStore, public name: () => string) {}
@@ -86,6 +88,10 @@ export class FriendsClient {
     switch (m.k) {
       case 'me':
         this.me = { code: String(m.code), name: String(m.name) }; this.connected = true;
+        if (typeof m.tag === 'string') { // a tag made while offline goes up, unless we just became another player: then theirs counts
+          const own = this.takeTag();
+          if (own && own !== m.tag && !this.restoring && !this.linking) this.saveTag(own); else this.onTag(m.tag);
+        }
         this.send({ k: 'fw' }); // are we one of the 4-way players? (shows the hidden 4-way button)
         if (this.restoring) { this.restoring = null; this.prevKey = null; this.onSignedIn(this.me.name); this.onNote('Restored: welcome back'); }
         this.passkeyPrep();
@@ -128,9 +134,9 @@ export class FriendsClient {
       case 'pairinfo': this.onPairInfo({ code: String(m.code), dev: String(m.dev), same: !!m.same }); break;
       case 'approved': this.onNote(`Your ${m.dev} is now signed in as you`); break;
       case 'signedout': // another device signed this one out: start again as a new, empty player
-        this.store.del(KEY); this.me = null; this.friends = []; this.link = null;
+        this.store.del(KEY); this.me = null; this.friends = []; this.link = null; this.onTag('');
         this.onNote('You were signed out from another device'); break;
-      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onNote('Your friend code and friends list were deleted'); break;
+      case 'forgotten': this.store.del(KEY); this.me = null; this.friends = []; this.onTag(''); this.onNote('Your friend code and friends list were deleted'); break;
     }
     this.onChange();
   }
@@ -146,6 +152,7 @@ export class FriendsClient {
   send(m: any) { if (this.ws && this.ws.readyState === 1 && this.connected) { this.ws.send(JSON.stringify(m)); return true; } return false; }
   setStatus(st: Status, open: boolean) { if (st === this.st && open === this.open) return; this.st = st; this.open = open; this.send({ k: 'st', st, open }); }
   rename(name: string) { this.send({ k: 'name', name }); }
+  saveTag(t: string) { return this.send({ k: 'tag', t }); }
   add(code: string) { return this.send({ k: 'add', code: cleanFc(code) }); }
   accept(code: string) { this.send({ k: 'accept', code }); }
   remove(code: string) { this.send({ k: 'remove', code }); }

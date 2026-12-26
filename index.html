@@ -341,6 +341,37 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 .bigstart small{font-size:12px;letter-spacing:0;color:#bcd3ff}
 @media(max-width:700px){.menu2{grid-template-columns:minmax(0,1fr)}.grp .row{grid-template-columns:100px minmax(0,1fr)}}
 @media(max-height:430px){.menu2 .logo h1{font-size:30px}.menu2 .logo .sub{display:none}.grp .row{margin:4px 0}.dd .ddb{min-height:38px}.bigstart{min-height:50px;font-size:19px}}
+/* player tags: a full name plate where there is room, the round emblem and the name on a phone */
+.tagp,.tagd{display:block;height:auto}
+.who{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0}.who b{font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .tagd{width:32px;height:32px;flex:none}.who .tagp{display:none}
+@media(min-width:900px){.who.plate .tagp{display:block;width:200px;height:42px;flex:none}.who.plate .tagd{display:none}.who.plate b{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
+#fw-body .fr[disabled]{opacity:1}
+.mb.fr .who{flex:1;overflow:visible}.seat .who{flex:none}.seat:has(.who){gap:8px}.fr:has(.plate){min-height:52px}.qmseats .who .tagd{width:30px;height:30px}.board .who{gap:6px}.board .who .tagd{width:24px;height:24px}
+.mb.tagbtn{padding:5px;display:block;width:min(270px,calc(100% - 12px));position:relative;margin:8px 12px 8px 0}.tagbtn .tagp{width:100%}
+.tagbtn .pen{position:absolute;right:-12px;top:-12px;width:34px;height:34px;padding:7px;border-radius:50%;background:#1f56ad;border:2px solid #eef0e6;color:#fff;opacity:1}
+#over-tag{max-width:260px;margin:4px 0 8px}
+#tag.bgart{background:linear-gradient(#181d12d9,#10140ce6),url(terrain/foundry-ground.jpg) center/460px,#14170f}
+/* the tag designer: the tag on the desert floor, five parts on each side, the choices in an even grid below. A short last row is centred */
+#tag .panel{width:min(1040px,100%);max-width:none}#tag .fine{margin:10px 0 0}
+.tgwork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr) minmax(0,1fr);gap:8px}
+.tgside{display:grid;grid-auto-rows:1fr;gap:8px}.tgstage{background:#1b2116 center/cover}
+/* textures: the same riveted plate, blue steel when picked, as on the account page */
+#tag{--rv:radial-gradient(circle at 35% 30%,#d5d8c8 0 1px,#6d7263 1.6px 2.6px,#0009 3px 3.6px,#0000 4px);--rivets:var(--rv) 5px 5px/9px 9px no-repeat,var(--rv) calc(100% - 5px) 5px/9px 9px no-repeat,var(--rv) 5px calc(100% - 5px)/9px 9px no-repeat,var(--rv) calc(100% - 5px) calc(100% - 5px)/9px 9px no-repeat;--rock:url(terrain/wasteland-rocktop.jpg) center/380px}
+#tag .mb,.tgbox{background:linear-gradient(var(--c1,#232b1cd9),var(--c2,#171c12eb)),var(--rock);border:1px solid #0a0c07;border-radius:5px;box-shadow:inset 0 1px #ffffff2e,inset 0 -2px #0007,inset 0 0 0 1px #ffffff12,0 2px 4px #0008}
+#tag .tgbox{background:var(--rivets),linear-gradient(#232b1cd9,#171c12eb),var(--rock)}
+#tag .mb.tgp.on,#tag .mb.primary,#tg-opts .mb.on{--c1:#2560b8d9;--c2:#143a78eb;box-shadow:inset 0 1px #ffffff55,inset 0 -2px #0007,0 0 0 2px #3b8cff}
+.tgstage{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;padding:14px 5%;border-radius:5px;background:linear-gradient(#0000,#1a140880),url(terrain/desert-ground.jpg) center/460px;box-shadow:inset 0 0 44px #3b2508c0,inset 0 0 0 1px #0008}
+#tg-big{width:100%;filter:drop-shadow(0 6px 6px #0009)}.tgstage .mbs{justify-content:center}
+.mb.tgp{display:flex;align-items:center;gap:10px;padding:5px 10px;font-size:14px;line-height:1.15;text-align:left}.r .mb.tgp{flex-direction:row-reverse;text-align:right}
+.tgp i{width:46px;height:34px;flex:none;display:grid;place-items:center;font-style:normal}.tgp svg{width:46px;height:auto}.tgp svg.sq,.tgp .tagd{width:34px;height:34px}.tgp u,.tgo u{display:block;width:32px;height:32px;border-radius:50%;border:2px solid #0008}.tgp b{font-size:19px;color:var(--amber)}.tgp span{flex:1}
+.tgbox{margin-top:8px;padding:10px 14px 14px}.tgbox h3{margin:0 0 8px;font-size:15px;text-align:center}
+.tgmesh{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.tgmesh .mb{width:calc((100% - (var(--n) - 1)*8px)/var(--n));padding:6px;margin:0;font-size:14px}
+.tgo svg{display:block;width:min(120px,100%);height:auto;margin:0 auto 3px}.tgo svg.sq{width:38px;margin:0 auto}.mb.tgo u{width:100%;height:36px;border-radius:6px}.tgmesh small{font-size:12px;margin-top:3px}
+@media(max-width:700px){.tgwork{grid-template-columns:minmax(0,1fr)}.tgstage{order:-1;padding:12px;position:sticky;top:0;z-index:2}.tgside{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.mb.tgp,.r .mb.tgp{flex-direction:column;justify-content:flex-start;gap:3px;padding:5px 2px;font-size:11.5px;text-align:center}.tgp span{flex:none}.tgmesh.wide .mb{width:calc(50% - 4px)}.tgmesh{gap:6px}.tgmesh:not(.wide) .mb{width:calc((100% - (var(--n) - 1)*6px)/var(--n))}}
+@media(max-height:460px){.tgstage{padding:8px 5%}.mb.tgp{min-height:38px;padding:2px 10px}.tgp i{height:28px}.tgp svg.sq,.tgp .tagd{width:28px;height:28px}.tgp u{width:26px;height:26px}#tag .shtop{margin-bottom:4px}}
+@media(max-width:899px){.seat:has(.who){flex-wrap:wrap;gap:2px 8px;padding:8px 10px}.seat .who{max-width:80%;margin-right:auto}.seat .who~span{flex:1 1 100%;font-size:13px;font-weight:500}}
 /* unit guide (start menu > About) */
 #guide{padding:0;overflow:hidden;background:#14170f}
 #guide .gwrap{width:min(1080px,100%);height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) 0 calc(12px + var(--sal))}
@@ -465,6 +496,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 </div>
   <div class="sh" id="sh-commander"><div class="shp"><div class="shtop"><h2><small>Setup</small>Commander</h2><button class="mb" data-shclose>Done</button></div>
       <div class="row" id="row-onname"><label for="on-name">Your name</label><input class="mb" id="on-name" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
+      <div class="row" id="row-tag"><label>Player tag</label><button class="mb tagbtn" data-mytag></button></div>
       <div class="row" id="row-side"><label>Your side</label><div class="dd" data-dd="side"></div></div>
       <div class="row" id="row-powers"><label>Powers</label><button class="mb pwopen" data-powers></button></div>
       <div class="row" id="row-color"><label>Your colour</label><div class="dd" data-dd="color"></div></div>
@@ -566,6 +598,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 <div class="overlay bgart" id="online"><div class="panel scrollable">
   <div class="shtop"><h2><small>Online</small>Friends</h2><button class="mb" id="b-4way" hidden>4-way</button><button class="mb" id="b-on-back">Back</button></div>
   <p class="sub" id="on-status">Your friends, your friend code, and how to keep this profile safe.</p>
+  <button class="mb tagbtn" id="b-fr-tag" data-mytag></button>
   <div class="grp frbox" id="fr-box" hidden>
     <h3>Friends · your code <b id="fr-code">…</b></h3>
     <div class="frlist" id="fr-list"></div>
@@ -576,7 +609,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
     </div>
     <p class="fine" id="fr-note"></p>
   </div>
-  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your friend code and your friends list.</p>
+  <p class="fine">Rooms save nothing: only your name, the room code and game orders pass through. Friends keep just your name, your player tag, your friend code and your friends list.</p>
 </div></div>
 
 <div class="overlay bgart" id="join"><div class="panel">
@@ -604,6 +637,17 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
   <div class="shtop"><h2><small id="pw-side"></small>Commander powers <span id="pw-count"></span></h2><button class="mb" id="b-pw-usual">Usual set</button><button class="mb primary" id="b-pw-done">Done</button></div>
   <p class="sub" id="pw-note"></p>
   <div id="pw-list"></div>
+</div></div>
+
+<div class="overlay bgart" id="tag"><div class="panel scrollable">
+  <div class="shtop"><h2><small>Player tag</small>Design your tag</h2><button class="mb primary" id="b-tg-done">Save</button></div>
+  <div class="tgwork">
+    <div class="tgside" id="tg-left"></div>
+    <div class="tgstage"><div id="tg-big"></div><div class="mbs"><button class="mb" id="b-tg-rand">Surprise me</button><button class="mb" id="b-tg-undo">Undo</button></div></div>
+    <div class="tgside r" id="tg-right"></div>
+  </div>
+  <div class="tgbox"><h3 id="tg-title"></h3><div id="tg-opts"></div></div>
+  <p class="fine">Others see your tag in rooms, in the friends list and after a match. The ring takes your team colour. It never shows on the battlefield.</p>
 </div></div>
 
 <div class="overlay bgart" id="quick"><div class="panel scrollable">
@@ -728,6 +772,7 @@ body.sheets-inline .sh{display:block;position:static;background:none;padding:0;g
 
 <div class="overlay" id="over"><div class="panel scrollable">
   <h2>Victory</h2>
+  <div id="over-tag"></div>
   <p class="why"></p>
   <p class="debrief" hidden></p>
   <div id="report"></div>
