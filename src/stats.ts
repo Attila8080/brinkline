@@ -5,7 +5,7 @@
 import { In, Out, checksum } from './record';
 
 /** the balance version. Raise it when units, prices, powers or the computer player change, so old and new numbers never mix */
-export const STATS_VER = 1;
+export const STATS_VER = 2;
 
 // These lists: only ever add at the end (a number's place in the list is what is stored).
 export const ST_UNITS = 'scout apc rifle rocket tank gunship engineer sniper artillery warden carrier runner guard lance mortar sapper ox mantis porcupine hornet comet tortoise raider tube coyote mole rigger saboteur rattler flak crow drumfire hauler hound trooper piercer binder skiff drifter aegis manta needle strider picket riveter mender cipher roller mule anvil relay kite quiver paragon elders_hound shards_hound elders_trooper shards_trooper elders_piercer shards_piercer elders_binder shards_binder elders_skiff shards_skiff elders_drifter shards_drifter elders_aegis shards_aegis elders_manta shards_manta elders_needle shards_needle elders_strider shards_strider'.split(' ');
