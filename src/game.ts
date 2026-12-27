@@ -1096,7 +1096,7 @@ export class Game {
 
   // ----- selling -----
   sellRate() { return this.pl.salvage ? 1 : RULES.sellRefund; }
-  sellValue(b: Ent) { const d = this.world.costOf(b.kind, b.owner); const r = b.built ? this.sellRate() : 1; return { s: Math.floor(d.s * r), p: Math.floor(d.p * r) }; }
+  sellValue(b: Ent) { const d = this.world.worthOf(b); const r = b.built ? this.sellRate() : 1; return { s: Math.floor(d.s * r), p: Math.floor(d.p * r) }; }
   sellBlock(b: Ent): string {
     if (!this.world.get(b.id)) return 'Gone';
     if (b.kind === 'hq') return 'The Command base cannot be sold';
@@ -1199,6 +1199,7 @@ export class Game {
         run: () => { this.radial = this.trainRadial(kind, null, r, base.x, base.y); } });
     }
     if (base.kind === 'hq' && base.id === this.pl.hq) {
+      const sc = this.trainRadial('hq', base, r, base.x, base.y).items[0]; sc.info = `Trained here, no factory needed. ${sc.info}`; r.items.push(sc);
       r.items.push({ label: 'Tech up', sub: '', info: '',
         enabled: () => { const p = this.pl; if (p.tier >= 3 || p.tierProg > 0) return false; const t = TIERS[p.tier + 1]!; return this.afford(t.s, t.p); },
         reason: () => { const p = this.pl; if (p.tier >= 3) return 'Max tier reached'; if (p.tierProg) return 'Already researching'; const t = TIERS[p.tier + 1]!; return this.shortReason(t.s, t.p); },
@@ -1420,7 +1421,7 @@ const clockOf = (t: number) => `${Math.floor(t / TICK_HZ / 60)}:${String(Math.fl
 export function bldInfo(k: string, side: Side = 'us') {
   const d = BLDS[k];
   if (d.income) return `+${+(d.income * RULES.supplyMul).toFixed(2)} supply per second`;
-  if (d.pincome) return `+${+d.pincome.toFixed(2)}⚡/s power, as much as ${Math.round(d.pincome / RULES.towerPower)} masts, without holding any. Tech up and rush early. No supply${d.max ? `. Only ${d.max} each` : ''}`;
+  if (d.pincome) return `+${+d.pincome.toFixed(2)}⚡/s power, as much as ${Math.round(d.pincome / RULES.towerPower)} masts, without holding any. No supply. Build as many as you like, each costs ${d.more} more than the last`;
   if (d.trains) return `Trains ${trainsOf(k, side)!.map(t => UNITS[t].name.replace(' (super unit)', '')).join(', ')}${d.tier > 1 ? `. Needs tier ${d.tier}` : ''}`;
   if (k === 'super') return `${SUPERS[side].name}: ${SUPERS[side].info.toLowerCase()}. Charges ${clockOf(SUPER.first)}, then ${clockOf(SUPER.again)} between shots, on ${SUPER.drain}⚡/s. Everybody sees it. Only 1 each`;
   if (d.gun) return 'Defensive gun, hits ground and air';

@@ -16,24 +16,25 @@ export interface AiProfile { thinkEvery: number; apm: number; income: number; ar
   // masts and derricks (MC, 24 Dec: the AI grabbed every mast too fast): at most mastGroups at once, none before mastStart minutes,
   // only its own half of the map (closer to its base than to any enemy's) until mastAll minutes, then anywhere
   dodge: number; // how often it gets its army out of the way of a superweapon (0-1)
-  mastGroups: number; mastStart: number; mastAll: number }
+  mastGroups: number; mastStart: number; mastAll: number;
+  direct: number } // share of its attacks that go straight for a Command base, past the masts (MC, 26 Dec: it only sat on masts)
 export const AI_PROFILES: Record<AiLevel, AiProfile> = {
-  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: 'none', factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 1, mastStart: 2, mastAll: 99 },
-  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: 'first', factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true, dodge: 0.35, mastGroups: 1, mastStart: 1.5, mastAll: 99 },
-  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 12, maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true, dodge: 0.7, mastGroups: 2, mastStart: 0.75, mastAll: 6 },
-  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 9,  maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true, dodge: 1, mastGroups: 3, mastStart: 0.33, mastAll: 0 },
-  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: 'none', factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 2, mastStart: 0, mastAll: 0 },
+  recruit: { thinkEvery: 80, apm: 10, income: 0.55, armyCap: 8,   queue: 1, firstAttack: 13,  attackAt: 8,   grow: 0, waveMax: 8,  pause: 120, retreat: true,  counters: false, tier2: 99,  tier3: 99, maxTier: 1, powers: 'none', factoryMax: 1, engineers: 0, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 1, mastStart: 2, mastAll: 99, direct: 0 },
+  easy:    { thinkEvery: 60, apm: 15, income: 0.9,  armyCap: 18,  queue: 1, firstAttack: 8,   attackAt: 12,  grow: 4, waveMax: 20, pause: 90,  retreat: true,  counters: false, tier2: 8,   tier3: 99, maxTier: 2, powers: 'first', factoryMax: 2, engineers: 1, apcs: 1, captures: false, crates: true, dodge: 0.35, mastGroups: 1, mastStart: 1.5, mastAll: 99, direct: 0.4 },
+  normal:  { thinkEvery: 30, apm: 30, income: 0.95, armyCap: 30,  queue: 2, firstAttack: 6.5, attackAt: 16,  grow: 6, waveMax: 32, pause: 60,  retreat: false, counters: true,  tier2: 5,   tier3: 8.5, maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 1, captures: true, crates: true, dodge: 0.7, mastGroups: 2, mastStart: 0.75, mastAll: 6, direct: 0.6 },
+  hard:    { thinkEvery: 20, apm: 45, income: 0.9,  armyCap: 999, queue: 2, firstAttack: 4.5, attackAt: 14,  grow: 6, waveMax: 44, pause: 0,   retreat: false, counters: true,  tier2: 3.5, tier3: 6.5,  maxTier: 3, powers: 'all', factoryMax: 3, engineers: 2, apcs: 2, captures: true, crates: true, dodge: 1, mastGroups: 3, mastStart: 0.33, mastAll: 0, direct: 0.6 },
+  passive: { thinkEvery: 20, apm: 45, income: 1,    armyCap: 999, queue: 2, firstAttack: 999, attackAt: 999, grow: 0, waveMax: 999, pause: 0, retreat: false, counters: false, tier2: 5,   tier3: 12, maxTier: 3, powers: 'none', factoryMax: 1, engineers: 1, apcs: 0, captures: false, crates: false, dodge: 0, mastGroups: 2, mastStart: 0, mastAll: 0, direct: 0 },
 };
 
 const ORDER: Record<Side, string[]> = {
-  us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'airpad', 'pad', 'turret'],
-  china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'pad', 'turret'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
-  ashen: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'pad', 'garage', 'gen', 'barracks', 'turret', 'airpad'], // cheap troops from two Barracks, then three; bomb cars from the Garage
-  android: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'airpad', 'turret', 'pad'], // slow walkers: a second Barracks early gets enough of them out
+  us: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'turret', 'pad', 'airpad', 'garage', 'gen', 'turret', 'pad'],
+  china: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'pad', 'airpad', 'turret', 'garage', 'gen', 'pad'], // foot soldiers first: the Garage has no fighting vehicle until Tier 2
+  ashen: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'pad', 'garage', 'gen', 'barracks', 'turret', 'airpad', 'garage', 'gen'], // cheap troops from two Barracks, then three; bomb cars from the Garage
+  android: ['pad', 'barracks', 'pad', 'barracks', 'pad', 'garage', 'gen', 'pad', 'airpad', 'turret', 'garage', 'gen', 'pad'], // slow walkers: a second Barracks early gets enough of them out
   // shielded squads first, hover tanks at Tier 2, power for them from the generator. The Veil are quicker into the air.
-  elders: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'garage', 'pad'],
-  shards: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'turret', 'airpad', 'pad'],
-  veil: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'airpad', 'barracks', 'pad', 'turret'],
+  elders: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'pad', 'turret', 'garage', 'gen', 'airpad', 'pad'],
+  shards: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'barracks', 'pad', 'turret', 'airpad', 'garage', 'gen', 'pad'],
+  veil: ['pad', 'barracks', 'pad', 'garage', 'pad', 'gen', 'airpad', 'pad', 'barracks', 'turret', 'garage', 'gen', 'pad'],
 };
 // A side's own habits, on top of the level's profile.
 // taste = how keen it is on each unit (default 1). With one it also leans harder on counters, and never waits for power
@@ -45,7 +46,7 @@ export interface Habits { taste: Record<string, number>; bulk: number; tech: num
 const HABITS: Partial<Record<Side, Habits>> = {
   us: { taste: {}, bulk: 1.15, tech: 0 },
   ashen: { taste: { coyote: 1.3, rattler: 2, raider: 1.1, tube: 2.2, flak: 0.6, rigger: 0.7, saboteur: 0.5, crow: 0.9 }, bulk: 1.9, tech: 0.5, party: 5, hard: { bulk: 2 } },
-  china: { taste: { mortar: 2, lance: 1.5, runner: 0.5 }, bulk: 1.7, tech: 0, party: 4 }, // cheap squads: more of them to a mast and to an attack, with Mortars and Lances to break the base
+  china: { taste: { mortar: 2, lance: 1.5, runner: 0.5 }, bulk: 1.5, tech: 0, party: 4 }, // cheap squads: more of them to a mast and to an attack, with Mortars and Lances to break the base
   android: { taste: { picket: 1.2, anvil: 1.5, cipher: 0.7 }, bulk: 1.1, tech: 0, party: 4 },
   // the Elders walk in with few, heavy troops; the Shards stand behind domes and long beams; the Veil hunt in packs and from the air
   elders: { taste: forRaces({ hound: 0.8, piercer: 1.2, binder: 0.6, skiff: 0.4, drifter: 1.8, manta: 0.8, needle: 0.8, strider: 1.8 }), bulk: 1.35, tech: 0 },
@@ -57,6 +58,7 @@ export class AI {
   rng: Rng;
   attackAt: number;
   attacking = false;
+  direct = false; // this wave goes straight for a Command base, past the masts
   waveStart = 0; // army pop when the current wave set off
   nextWave = 0; // tick before which no new wave starts
   posted = new Set<number>(); // units a mission has given orders of its own: left alone (empty in every other match)
@@ -129,8 +131,8 @@ export class AI {
         if ((have[k] || 0) >= tally[k]) continue;
         const d = BLDS[k], cost = w.costOf(k, this.me);
         if (d.tier > pl.tier) continue;
-        // the power generator only when short of masts: it is worth two, so build it while holding less than that
-        if (d.pincome && towers.reduce((a, t) => a + (t.owner === this.me ? w.mastPower(t) : 0), 0) >= d.pincome) continue;
+        // power generators only while short of power: enough is what four masts make, from masts and generators together
+        if (d.pincome && towers.reduce((a, t) => a + (t.owner === this.me ? w.mastPower(t) : 0), 0) + (have.gen || 0) * d.pincome >= 2 * d.pincome) continue;
         if (pl.supply >= cost.s && pl.power >= cost.p) {
           for (const b of bases) { const slot = b.slots.indexOf(0); if (slot >= 0) { out.push({ t: 'build', base: b.id, slot, kind: k }); break; } }
         }
@@ -188,6 +190,7 @@ export class AI {
     const reserve = (constructing ? 0 : 90) + saveFor + saveSuper;
     for (const b of blds) {
       const trains = trainsOf(b.kind, pl.side);
+      if (b.kind === 'hq' && (b.queue.length || mine.some(u => u.kind === trains![0]))) continue; // the Command base replaces a lost scout, no more
       if (!b.built || !trains || b.queue.length >= this.prof.queue) continue;
       const opts = trains.filter(k => UNITS[k].tier <= pl.tier && !(UNITS[k].unique && w.countUnits(this.me, k, true) > 0));
       if (!opts.length) continue;
@@ -240,7 +243,7 @@ export class AI {
     const earliest = this.prof.firstAttack;
     const targets = [...w.ents.values()].filter(e => e.kind === 'super' && w.isEnemy(this.me, e.owner)); // everybody knows where these stand
     const wave = (targets.length ? 0.8 : 1) * Math.min(Math.min(this.attackAt, this.prof.waveMax, this.prof.armyCap) * size, pl.popCap * 0.75);
-    if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.waveStart = armyPop; this.task.clear(); }
+    if (!this.attacking && armyPop >= wave && minutes >= earliest && w.tick >= this.nextWave) { this.attacking = true; this.direct = this.rng.next() < this.prof.direct; this.waveStart = armyPop; this.task.clear(); }
     if (this.attacking) {
       const beaten = army.length < 3 || (this.prof.retreat && armyPop * 2 < this.waveStart);
       if (beaten) {
@@ -253,7 +256,7 @@ export class AI {
         const enemyTowers = towers.filter(t => w.isEnemy(this.me, t.owner));
         const centre = army.reduce((a, u) => ({ x: a.x + u.x / army.length, y: a.y + u.y / army.length }), { x: 0, y: 0 });
         let goal: { x: number; y: number } | undefined = enemyTowers.sort((a, b) => dd(a, centre) - dd(b, centre))[0];
-        if (!goal || this.rng.next() < 0.002 * minutes) {
+        if (!goal || this.direct || this.rng.next() < 0.002 * minutes) {
           // nearest living enemy command base
           const hqs = w.players.filter(p => p.alive && w.isEnemy(this.me, p.id)).map(p => w.get(p.hq)).filter((e): e is Ent => !!e);
           goal = hqs.sort((a, b) => dd(a, centre) - dd(b, centre))[0];

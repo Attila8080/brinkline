@@ -100,7 +100,7 @@ export const UNITS: Record<string, UnitDef> = {
   runner: { key: 'runner', name: 'Runners', short: 'RUN', cls: 'inf', tier: 1, hp: 190, dmg: 9.5, range: 120, cd: sec(0.6), speed: 92,
     s: 60, p: 0, pop: 1, time: 6, strong: [], weak: ['veh'], vsBld: RIFLE_VS_BLD, capMul: 1.5, radius: 12, from: 'barracks', men: 4, sight: 390, spots: 150,
     resist: { sniper: 0.75 }, ability: { kind: 'speed', name: 'Sprint', cd: 15, dur: 3 } },
-  guard: { key: 'guard', name: 'Guard squad', short: 'GRD', cls: 'inf', tier: 1, hp: 375, dmg: 14, range: 140, cd: sec(0.7), speed: 65,
+  guard: { key: 'guard', name: 'Guard squad', short: 'GRD', cls: 'inf', tier: 1, hp: 350, dmg: 14, range: 140, cd: sec(0.7), speed: 65,
     s: 100, p: 0, pop: 2, time: 10, strong: ['air'], weak: ['veh'], vsBld: RIFLE_VS_BLD, capMul: 1, radius: 13, from: 'barracks', men: 6,
     resist: { sniper: 0.75 }, ability: { kind: 'rate', name: 'Volley fire', cd: 20, dur: 4 } },
   // one heavy missile on a tripod: outranges tanks, reloads slowly. Made for armour, so half damage to buildings: six teams alone took a base
@@ -251,7 +251,7 @@ export const UNITS: Record<string, UnitDef> = {
 export interface BldDef {
   key: string; name: string; short: string; hp: number; s: number; p: number; time: number; radius: number; tier: number;
   same?: boolean; // costs and stands the same whichever side builds it (a shield counts towards its health)
-  trains?: string[]; income?: number; pincome?: number; max?: number; gun?: { dmg: number; range: number; cd: number };
+  trains?: string[]; income?: number; pincome?: number; max?: number; more?: number; gun?: { dmg: number; range: number; cd: number };
 }
 
 export const BLDS: Record<string, BldDef> = {
@@ -263,8 +263,8 @@ export const BLDS: Record<string, BldDef> = {
   airpad: { key: 'airpad', name: 'Airfield', short: 'AIR', hp: 700, s: 200, p: 25, time: 22, radius: 31, tier: 2, trains: ['gunship', 'carrier'] },
   turret: { key: 'turret', name: 'Turret', short: 'TUR', hp: 900, s: 120, p: 0, time: 15, radius: 25, tier: 1, gun: { dmg: 30, range: 230, cd: sec(0.8) } },
   // Power generator: makes the power of two level-1 masts (2 x RULES.towerPower) without holding any, so a side can tech
-  // up and rush without taking masts first. No supply, no upgrades, one per player (`max`). Not a mast: no laser, no score bonus.
-  gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 350, p: 0, time: 40, radius: 29, tier: 1, pincome: 2 * 0.85, max: 1 },
+  // up and rush without taking masts first. No supply, no upgrades. As many as you like, each `more` supply dearer than the last. Not a mast: no laser, no score bonus.
+  gen: { key: 'gen', name: 'Power generator', short: 'PWR', hp: 800, s: 350, p: 0, time: 40, radius: 29, tier: 1, pincome: 2 * 0.85, more: 100 },
   // the superweapon (SUPERS): one per player, and what it fires depends on the side that holds it
   super: { key: 'super', name: 'Superweapon', short: 'SPR', hp: 1500, s: 800, p: 150, time: 60, radius: 34, tier: 3, max: 1, same: true },
   // built in the field by an APC (BUNKER below), never in a base slot
@@ -361,9 +361,11 @@ export const SIDE_KEYS = Object.keys(SIDES) as Side[];
 export const sideOf = (k: unknown): Side => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(SIDES, k) ? k as Side : 'us');
 // Elders, drain: share of the damage done to the health of organic units that heals the attacker. shards: like SHIELD and DOME, but sooner and faster.
 export const RACE_SKILL = { drain: 0.08, shards: { delay: sec(3), rate: 0.2, domeDelay: sec(4) } };
-export const trainsOf = (kind: string, side: Side): string[] | undefined => SIDES[side].trains[kind];
-// what a building costs this side
-export const bldCost = (kind: string, side: Side) => ({ s: Math.round(BLDS[kind].s * (BLDS[kind].same ? 1 : SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
+// the Command base trains its side's scout, so scouting needs no Garage
+export const SCOUTS: Record<Side, string> = { us: 'scout', china: 'runner', ashen: 'coyote', android: 'roller', elders: 'elders_skiff', shards: 'shards_skiff', veil: 'skiff' };
+export const trainsOf = (kind: string, side: Side): string[] | undefined => (kind === 'hq' ? [SCOUTS[side]] : SIDES[side].trains[kind]);
+// what a building costs this side; have: how many it has already (Power generators get dearer)
+export const bldCost = (kind: string, side: Side, have = 0) => ({ s: Math.round((BLDS[kind].s + (BLDS[kind].more ?? 0) * have) * (BLDS[kind].same ? 1 : SIDES[side].bldCost ?? 1)), p: BLDS[kind].p });
 export const SLOT_BUILDS = ['pad', 'barracks', 'garage', 'airpad', 'turret', 'gen', 'super'];
 
 // Derricks (Large maps, MC feedback 24 Dec): neutral bases to take over. Captured like a mast, then switched on for a
@@ -390,7 +392,7 @@ export const RULES = {
   counterMul: 1.5, counteredMul: 0.67,
   vetKills: [2, 5, 9], // kills to reach Sergeant, Major, General (see RANKS)
   inputDelay: 2, // ticks between a command being issued and executed (lockstep buffer)
-  hqSlots: 6, outpostSlots: 3,
+  hqSlots: 8, outpostSlots: 3, // 8 since the 26 Dec playtest: with 6 a base was full for most of a match and hardly anybody reached Tier 3
   outpostRange: 400, // a unit this close to an expansion site lets you build the outpost
   // selling: unfinished = full refund (cancel); finished = sellRefund, or 100% with Salvage Protocols
   sellRefund: 0.75, sellTime: sec(3), sellHitLock: sec(5),

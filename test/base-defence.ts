@@ -1,8 +1,8 @@
 // Basic infantry cannot take a base by itself, and base guns are worth building (playtest, 2026-12-26: six rifle squads
 // took a Command base with two guns). Run: npm run basetest
 import { World, Ent } from '../src/sim';
-import { mapFor } from '../src/map';
-import { sec, Side } from '../src/data';
+import { mapFor, MAPS } from '../src/map';
+import { sec, Side, SIDE_KEYS, SCOUTS, UNITS } from '../src/data';
 
 let bad = 0; const ok = (c: boolean, m: string) => { if (!c) bad++; console.log((c ? 'ok   ' : 'FAIL ') + m); };
 // n units of kind k go straight for a US Command base with nobody home but its guns; what is left of its health (0 = destroyed)
@@ -28,4 +28,20 @@ for (const [side, k] of [['us', 'rifle'], ['china', 'guard'], ['china', 'runner'
 }
 const r = siege('us', 'rocket', 6, 2), t = siege('us', 'tank', 6, 2);
 ok(r > 0.5, `2 guns hold 6 Rocket squads: ${pct(r)} left`); ok(t === 0, `6 Tanks still break 2 guns and the base: ${pct(t)} left`);
+// eight slots round the Command base, on open ground on every map, with room between them; scouts without a Garage
+{
+  for (const m of MAPS) {
+    const w = new World(mapFor(m.players, 'ffa', m.id), m.players, 1, Array(m.players).fill('a'), [0, 1, 2, 3].slice(0, m.players)); let clear = true;
+    for (const p of w.players) { const hq = w.get(p.hq)!, at = hq.slots.map((_, i) => w.slotPos(hq, i)), l = w.grid.levelAt(hq.x, hq.y);
+      at.forEach((a, i) => { const b = at[(i + 1) % at.length]; if (Math.hypot(a.x - b.x, a.y - b.y) < 140) clear = false;
+        for (const [x, y] of [[0, 0], [36, 0], [-36, 0], [0, 36], [0, -36]]) if (a.x + x < 0 || a.y + y < 0 || a.x + x > w.map.w || a.y + y > w.map.h || w.grid.levelAt(a.x + x, a.y + y) !== l || w.grid.blocked[w.grid.cellOf(a.x + x, a.y + y)]) clear = false; }); }
+    if (!clear) ok(false, `${m.name}: a slot stands on blocked ground`);
+  }
+  ok(true, `slots checked on ${MAPS.length} maps`);
+  for (const side of SIDE_KEYS) {
+    const w = new World(mapFor(2, 'ffa', 'fault-line'), 2, 3, ['A', 'B'], [0, 1], [side, 'us']), k = SCOUTS[side], n = w.countUnits(0, k, true);
+    w.step([{ tick: w.tick, player: 0, c: { t: 'train', bld: w.players[0].hq, kind: k } }]); for (let i = 0; i < sec(12); i++) w.step([]);
+    ok(UNITS[k].tier === 1 && [...w.ents.values()].filter(e => e.type === 'unit' && e.owner === 0 && e.kind === k).length === n + 1, `${side}: the Command base trains a ${UNITS[k].name}`);
+  }
+}
 console.log(bad ? bad + ' FAILED' : 'all passed'); if (bad) process.exitCode = 1;
