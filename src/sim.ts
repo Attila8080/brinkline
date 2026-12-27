@@ -76,6 +76,7 @@ export interface Ent {
   jackT: number; jackOf: number; // a vehicle taken over by a Cipher: ticks left, and the player it really belongs to
   // buildings
   base: number; slot: number; slots: number[]; built: boolean; prog: number;
+  paid: number; // supply a Power generator cost its builder: what a sale or a cancelled build is worked out from (0 = the usual price)
   queue: string[]; prodT: number; rallyX: number; rallyY: number;
   lvl: number; upProg: number; // factory level (1-3) and ticks into an upgrade (0 = none)
   // towers / sites
@@ -127,6 +128,8 @@ export interface SimEvent {
 }
 
 // Unit vectors for slot rings (no trig in the sim).
+// around a Command base, turned an eighth so that nothing stands straight in front of it, where its units come out
+const RING_HQ = [[0.9239, 0.3827], [0.3827, 0.9239], [-0.3827, 0.9239], [-0.9239, 0.3827], [-0.9239, -0.3827], [-0.3827, -0.9239], [0.3827, -0.9239], [0.9239, -0.3827]];
 const RING6 = [[1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]];
 const RING3 = [[0, -1], [0.866, 0.5], [-0.866, 0.5]];
 const RING8 = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];
@@ -235,7 +238,7 @@ export class World {
       const hq = this.spawnBld('hq', i, s.x, s.y, 0, -1, true);
       this.players[i].hq = hq.id;
       const toCentre = map.w / 2 - s.x > 0 ? 1 : -1; // starts sit left or right of centre on every map
-      hq.rallyX = s.x + toCentre * 240; hq.rallyY = s.y; // clear of the building ring (slots at 150)
+      hq.rallyX = s.x + toCentre * 240; hq.rallyY = s.y; // clear of the building ring (slots at 196, none straight ahead)
       // starting army (US: two rifle squads and a scout)
       for (const [kind, dx, dy] of SIDES[this.players[i].side].start) { this.spawnUnit(kind, i, s.x + toCentre * dx, s.y + dy); this.players[i].pop += UNITS[kind].pop; }
     }
@@ -253,7 +256,7 @@ export class World {
       order: { t: 'idle', x, y, target: 0 }, path: [], repath: 0, anchorX: x, anchorY: y,
       cd: 0, kills: 0, vet: 0, abilCd: 0, buffT: 0, rallyT: 0, fx: 1, fy: 0, cargo: [], gar: 0, garHp: 1, garArm: 1, garSight: 1, stunT: 0, dcd: 0, laser: 0, gen: 0, upGen: 0, men: 1, stillT: 0, revealT: 0, lx: x, ly: y, moveT: 0, spot: 0, rig: -1, spent: false, sh: 0, shT: -99999, maker: owner, shMax: 0, broken: 0, slowT: 0, jackT: 0, jackOf: -1,
       maskT: 0, fadeT: 0, overT: 0, mirrorT: 0, clockT: 0, bloodT: 0, dashT: 0, howlT: 0, quakeT: 0, dimT: 0, offT: 0, dieT: 0, decoy: false,
-      base: 0, slot: -1, slots: [], built: true, prog: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
+      base: 0, slot: -1, slots: [], built: true, prog: 0, paid: 0, queue: [], prodT: 0, rallyX: x, rallyY: y, lvl: 1, upProg: 0,
       capOwner: -1, capProg: 0, value: 1, taken: 0, lastBy: -1, hitT: -99999, sellT: 0, chg: 0, breachBy: -1, breachEnd: 0, breachEng: 0 };
     this.ents.set(e.id, e);
     return e;
@@ -290,8 +293,8 @@ export class World {
   }
 
   slotPos(base: Ent, i: number) {
-    const ring = base.kind === 'hq' ? RING6 : RING3;
-    const r = base.kind === 'hq' ? 150 : 112; // ring sized so units and tanks still pass between the buildings
+    const ring = base.kind === 'hq' ? RING_HQ : RING3;
+    const r = base.kind === 'hq' ? 196 : 112; // ring sized so units and tanks still pass between the buildings
     const fy = base.y > this.map.h / 2 ? -1 : 1; // mirror the ring on the lower half so every corner gets the same layout
     return { x: base.x + ring[i][0] * r, y: base.y + ring[i][1] * r * fy };
   }
@@ -350,7 +353,7 @@ export class World {
         pl.supply -= cost.s; pl.power -= cost.p;
         const p = this.slotPos(base, c.slot);
         const b = this.spawnBld(c.kind, cmd.player, p.x, p.y, base.id, c.slot, false);
-        base.slots[c.slot] = b.id;
+        base.slots[c.slot] = b.id; if (d.more) b.paid = cost.s;
         if (c.kind === 'super') this.events.push({ t: 'super', owner: cmd.player, x: b.x, y: b.y, kind: pl.side, cls: 'start' });
         break;
       }
@@ -367,7 +370,7 @@ export class World {
       case 'cancel': {
         const b = this.get(c.bld);
         if (!b || b.owner !== cmd.player || FIELD[b.kind]) return; // bunkers cannot be cancelled or sold
-        if (!b.built) { const d = this.costOf(b.kind, b.owner); pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; }
+        if (!b.built) { const d = this.worthOf(b); pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; }
         const k = b.queue.pop();
         if (k) { const d = UNITS[k]; pl.supply += d.s; pl.power += d.p; pl.pop -= d.pop; if (!b.queue.length) b.prodT = 0; }
         break;
@@ -404,7 +407,7 @@ export class World {
       case 'sell': {
         const b = this.get(c.bld);
         if (!b || b.type !== 'bld' || b.owner !== cmd.player || b.kind === 'hq' || FIELD[b.kind] || b.sellT > 0 || b.dieT > 0) return; // bunkers and trenches stay until destroyed; what a power put down is not worth anything
-        if (!b.built) { const d = this.costOf(b.kind, b.owner); pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; } // unfinished: full refund
+        if (!b.built) { const d = this.worthOf(b); pl.supply += d.s; pl.power += d.p; this.removeEnt(b, false); return; } // unfinished: full refund
         if (this.tick - b.hitT < RULES.sellHitLock) return;
         if (b.slots.some(s => s)) return; // an outpost must be empty first
         b.sellT = RULES.sellTime;
@@ -495,7 +498,9 @@ export class World {
   }
 
   // what a building costs this player (the Ashen build cheaper)
-  costOf(kind: string, pid: number) { return bldCost(kind, this.players[pid].side); }
+  costOf(kind: string, pid: number) { return bldCost(kind, this.players[pid].side, BLDS[kind].more ? this.countBlds(pid, kind) : 0); }
+  // what was paid for a building that stands
+  worthOf(b: Ent) { const c = bldCost(b.kind, this.players[b.owner].side); return b.paid ? { s: b.paid, p: c.p } : c; }
 
   formation(us: Ent[], x: number, y: number) {
     const n = us.length; const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
@@ -546,7 +551,7 @@ export class World {
   trainTicks(b: Ent, kind: string) {
     const t = sec(UNITS[kind].time), d = Math.min(DERRICK.buildMax, b.owner >= 0 ? this.players[b.owner].derricks : 0);
     const f = d ? 1 / (1 + DERRICK.build * d) : 1; // each derrick held trains 5% faster
-    return Math.floor(t * (b.lvl >= 2 ? FACTORY.trainMul : 1) * f);
+    return Math.floor(t * (b.lvl >= 2 && b.kind !== 'hq' ? FACTORY.trainMul : 1) * f);
   }
   // the next upgrade step of a factory, supply pad, turret, Command base gun or mast laser (undefined = top level or none)
   nextLevel(b: Ent) {
@@ -1209,7 +1214,7 @@ export class World {
         if (b.sellT === 0) {
           const pl = this.players[b.owner];
           const rate = pl.salvage ? 1 : RULES.sellRefund;
-          const cost = this.costOf(b.kind, b.owner);
+          const cost = this.worthOf(b);
           pl.supply += Math.floor(cost.s * rate); pl.power += Math.floor(cost.p * rate);
           for (const k of b.queue) { pl.supply += UNITS[k].s; pl.power += UNITS[k].p; } // queued units: full refund (pop is returned by removeEnt)
           if (b.upProg > 0) { const nx = this.nextLevel(b)!; pl.supply += nx.s; pl.power += nx.p; } // unfinished upgrade: full refund
@@ -1477,7 +1482,7 @@ export class World {
       const st = pl.stats;
       st.bankSum += pl.supply; st.samples++;
       st.mastShare += towers.filter(t => t.owner === pl.id).reduce((a, t) => a + t.value, 0) / totalMast;
-      for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pl.id && e.built && trainsOf(e.kind, pl.side)) { st.prodTotal++; if (!e.queue.length) st.prodIdle++; }
+      for (const e of this.ents.values()) if (e.type === 'bld' && e.owner === pl.id && e.built && e.kind !== 'hq' && trainsOf(e.kind, pl.side)) { st.prodTotal++; if (!e.queue.length) st.prodIdle++; }
       const r = this.rates(pl.id);
       pl.towers = r.towers;
       pl.derricks = 0; for (const e of this.ents.values()) if (e.type === 'derrick' && e.owner === pl.id) pl.derricks++;

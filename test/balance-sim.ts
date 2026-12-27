@@ -68,7 +68,7 @@ P.spawnUnit = function (kind: string, owner: number, x: number, y: number) { if 
 // ---------- strategies ----------
 // Each strategy is the real AI with a different profile, build list and unit mix. Its orders still pass
 // through the same reaction-time and APM budget as the base AI.
-export interface Strat { name: string; prof: Partial<AiProfile>; builds?: string[]; mix?: Record<string, number> }
+export interface Strat { name: string; prof: Partial<AiProfile>; builds?: string[]; mix?: Record<string, number>; siege?: number } // siege: this many units, then straight at the Command base
 export const BASE: AiProfile = { ...AI_PROFILES.normal, income: 1, armyCap: 40, waveMax: 36, apm: 30 };
 export const STRATS: Record<string, Strat> = {
   balanced: { name: 'Balanced (current AI, counters)', prof: {} },
@@ -86,6 +86,7 @@ const PLAN_BULK: Partial<Record<DATA.Side, number>> = { ashen: 1.4, elders: 1.15
 
 export class StratAI extends AI {
   p: AiProfile;
+  wave = new Set<number>(); // units of a siege plan that have set off
   constructor(me: number, public st: Strat, seed: number, base: AiProfile = BASE) { super(me, 'normal', seed); this.p = { ...base, ...st.prof }; this.attackAt = this.p.attackAt; }
   get prof() { return this.p; }
   // fixed here, apart from the computer player's own habits (ai.ts), so that teaching it something does not move these results
@@ -108,6 +109,21 @@ export class StratAI extends AI {
         continue;
       }
       res.push(c);
+    }
+    if (this.st.siege) { // straight at the Command base with everything, past masts and derricks, and new units follow
+      const army = [...w.ents.values()].filter(e => e.owner === this.me && e.type === 'unit' && UNITS[e.kind].dmg > 0 && this.st.mix![e.kind]), foe = w.players.find(p => p.alive && w.isEnemy(this.me, p.id));
+      const mineIds = new Set(army.map(u => u.id));
+      for (let i = res.length - 1; i >= 0; i--) { const c = res[i] as any; if (c.ids && c.ids.some((id: number) => mineIds.has(id))) { c.ids = c.ids.filter((id: number) => !mineIds.has(id)); if (!c.ids.length) res.splice(i, 1); } }
+      const home = army.filter(u => !this.wave.has(u.id)), goal = foe && w.get(foe.hq);
+      if (home.length >= this.st.siege) for (const u of home) this.wave.add(u.id); // wave after wave, never one by one
+      const d2 = (a: any, b: any) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2, foes = [...w.ents.values()].filter(e => e.type === 'unit' && w.isEnemy(this.me, e.owner) && w.canSee(this.me, e));
+      const fight: number[] = [], hit: number[] = [];
+      if (goal) for (const u of army) if (this.wave.has(u.id)) { // soldiers on the way and round the base first, then the base itself
+        if (d2(u, goal) > 420 ** 2 || foes.some(f => d2(f, u) < 260 ** 2)) { if (u.order.t !== 'amove') fight.push(u.id); } else if (u.order.t !== 'attack') hit.push(u.id);
+      }
+      if (fight.length) res.push({ t: 'amove', ids: fight, x: goal!.x, y: goal!.y });
+      if (hit.length) res.push({ t: 'attack', ids: hit, target: goal!.id });
+      for (const u of army) if (u.abilCd <= 0 && UNITS[u.kind].ability.kind !== 'speed' && foe && w.get(foe.hq) && Math.hypot(u.x - w.get(foe.hq)!.x, u.y - w.get(foe.hq)!.y) < 280) res.push({ t: 'ability', ids: [u.id] });
     }
     if (this.st.builds && !mine.some(b => !b.built)) {
       const have: Record<string, number> = {}, tally: Record<string, number> = {};

@@ -14,7 +14,7 @@ const LATER: string[] = [];
 
 export const TEXT: Record<string, string> = {
   // United States
-  rifle: 'The cheapest all-round squad, and the best early answer to aircraft.',
+  rifle: 'The cheapest all-round squad, and the best early answer to aircraft. Bullets hardly hurt buildings.',
   rocket: 'Soldiers with launchers. They stop tanks and trucks early on, but lose to other infantry.',
   sniper: 'One marksman who outranges other infantry. Shoots only infantry.',
   engineer: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
@@ -26,8 +26,8 @@ export const TEXT: Record<string, string> = {
   gunship: 'A fast attack helicopter that hunts vehicles. Rifle squads bring it down.',
   carrier: `Air super unit, one per player. Very slow, with heavy missiles and ${CARRIER.drones} drones that guard and repair it. Built to beat the Warden.`,
   // China
-  runner: 'Fast, light soldiers who grab masts early and see far.',
-  guard: 'A big rifle squad in long coats, the core of the army. Good against aircraft.',
+  runner: 'Fast, light soldiers who grab masts early and see far. Bullets hardly hurt buildings.',
+  guard: 'A big rifle squad in long coats, the core of the army. Good against aircraft. Bullets hardly hurt buildings.',
   lance: 'One heavy missile on a tripod. Outranges tanks but reloads slowly.',
   mortar: 'Shells infantry from behind the line. Cannot hit anything very close.',
   sapper: 'Unarmed. Dig trenches, heal nearby troops and buildings, take masts quickly and capture enemy buildings.',
@@ -38,7 +38,7 @@ export const TEXT: Record<string, string> = {
   tortoise: `Super unit, one per player. A slow fortress: ${UNITS.tortoise.seats} squads ride inside and shoot out.`,
   hornet: 'A swarm of attack drones that hunts vehicles.',
   // The Ashen
-  raider: 'Four masked fighters, the cheapest squad in the game. Win with numbers.',
+  raider: 'Four masked fighters, the cheapest squad in the game. Win with numbers. Bullets hardly hurt buildings.',
   tube: 'Two people and one rocket tube. The cheap answer to tanks and trucks.',
   coyote: 'A pickup with a gun on the back. Grabs masts, hunts infantry and drives away.',
   mole: `Carries ${UNITS.mole.seats} infantry squads and digs underground after moving for ${DIG.down / TICK_HZ} seconds. Down there it cannot shoot, and the enemy sees it only from close by.`,
@@ -51,7 +51,7 @@ export const TEXT: Record<string, string> = {
   hauler: `Super unit, one per player. A rig with welded armour that blows up ${BOMB.hauler.fuse / TICK_HZ} seconds after it is destroyed. Keep your own troops away from it.`,
   // the alien races
   hound: 'Three attack dogs. Fast and deadly to infantry, but they cannot bite anything else. They smell traps, buried transports and disguised soldiers from far away.',
-  trooper: 'Two soldiers behind a shield. Fight, fall back, and the shield comes back by itself.',
+  trooper: 'Two soldiers behind a shield. Fight, fall back, and the shield comes back by itself. Bullets hardly hurt buildings.',
   piercer: 'Two soldiers with heavy guns that stop tanks and trucks. Weak against infantry.',
   binder: 'Unarmed. Heals nearby troops and buildings, takes masts quickly and captures enemy buildings. A Command base needs two.',
   skiff: 'A fast hover scout with room for one squad. It crosses water and crevasses.',
@@ -61,7 +61,7 @@ export const TEXT: Record<string, string> = {
   needle: 'One huge beam from far away, then a long wait. Made to break tanks and super units. Cannot hit anything very close.',
   strider: 'Super unit, one per player. A walking machine with the strongest shield in the game.',
   // The Recast
-  picket: 'Three androids, the core of the army. They shoot down aircraft and replace lost members when left alone.',
+  picket: 'Three androids, the core of the army. They shoot down aircraft and replace lost members when left alone. Bullets hardly hurt buildings.',
   riveter: 'Two androids with rail guns that stop tanks and trucks. Weak against infantry.',
   mender: 'Unarmed. Speeds up repair for nearby troops and buildings.',
   cipher: 'Unarmed hacker. Takes masts quickly and captures enemy buildings. A Command base needs two.',
@@ -73,14 +73,14 @@ export const TEXT: Record<string, string> = {
   quiver: `Fires ${UNITS.quiver.missiles} missiles from far away, each at a target of its own. Best against crowds. Cannot hit anything very close.`,
   paragon: 'Super unit, one per player. An android as tall as a building that can hit aircraft too. It does not come back when destroyed.',
   // buildings
-  hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots and has its own gun. Lose it and you are out of the match.`,
+  hq: `Your main base. It earns supply, holds ${RULES.hqSlots} building slots, trains scouts and has its own gun. Lose it and you are out of the match.`,
   outpost: `A second base on a marked site. It earns some supply, adds ${RULES.outpostSlots} building slots and has a light gun.`,
   pad: `Earns supply, the money for everything you build. The upgrade earns ${pct(BLD_UP.padIncome - 1)} more.`,
   barracks: 'Upgrades train faster, then send out Sergeants.',
   garage: 'Upgrades build faster, then send out Sergeants.',
   airpad: 'Upgrades build faster, then send out Sergeants.',
   turret: 'A fixed gun that guards your base. The upgrade gives it more damage, reach and health.',
-  gen: `Makes as much power as ${num(BLDS.gen.pincome! / RULES.towerPower)} masts, so you can advance without holding any. One per player.`,
+  gen: `Makes as much power as ${num(BLDS.gen.pincome! / RULES.towerPower)} masts, so you can advance without holding any. Build as many as you like; each costs ${BLDS.gen.more} supply more than the last.`,
   bunker: `Built in the field by an APC. ${BUNKER.seats} squads inside shoot out, see further and take less damage. ${BUNKER.max} per player.`,
   super: `Costs ${BLDS.super.s} supply and ${BLDS.super.p} power whatever your side. It charges for ${num(SUPER.first / TICK_HZ / 60)} minutes, then ${num(SUPER.again / TICK_HZ / 60)} minutes between shots, using ${SUPER.drain} power a second; with no power the countdown stops. Everyone sees where it stands, its countdown, and the target ${SUPER.delay / TICK_HZ} seconds before it lands. It never hurts your own side and takes at most a quarter of a Command base. Captured, it fires the new owner's weapon. One per player, and the lobby can switch superweapons off.`,
   trench: `Dug in the field by Sappers. ${TRENCH.seats} squads inside shoot out and take less damage. ${TRENCH.max} per player.`,

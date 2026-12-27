@@ -8,6 +8,7 @@
 //            (--n games per plan pairing, default 2 = 50 games per pair of sides; --only ashen = just the pairs with that side; --teams us,china,veil = only these; --seed 9000 = other matches than usual;
 //            --ai hard = the game's own computer player on both sides instead of the plans, --n games per pair of sides)
 // Options:  --n 10 (games per pairing)   --patch file.json (as in balance-sim)   --row rush (one plan of a, to split the work)
+//   xsiege  one unit massed, straight at the Command base of the computer player (b): --units rifle,guard --army 6 --levels normal,hard
 //           --supers off (no superweapons)   --control 1 (b's plans on both sides: how even the test itself is)   --levels normal,hard
 import { StratAI, STRATS, Strat } from './balance-sim';
 import { World, Cmd } from '../src/sim';
@@ -65,7 +66,7 @@ const PLANS: Record<Side, Record<string, Strat>> = {
   us: { rush: STRATS.rush, infantry: STRATS.infantry, armour: STRATS.armour, air: STRATS.air,
     combined: { ...STRATS.marks, name: 'Combined', mix: { rifle: 2, rocket: 1, sniper: 1, tank: 3 } } },
   china: {
-    rush: { ...STRATS.rush, builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { runner: 1 } },
+    rush: { ...STRATS.rush, builds: ['barracks', 'pad', 'barracks', 'pad', 'pad'], mix: { runner: 3, lance: 1 } }, // Runners alone cannot take a base
     infantry: { ...STRATS.infantry, mix: { guard: 1, lance: 1 } },
     armour: { ...STRATS.armour, builds: ['pad', 'barracks', 'pad', 'garage', 'pad', 'garage', 'turret'], mix: { mantis: 4, runner: 1, lance: 1 } }, // Barracks first: its Garage has no fighting vehicle before Tier 2
     air: { ...STRATS.air, mix: { hornet: 4, guard: 1 } },
@@ -149,8 +150,29 @@ if (MODE === 'xai') {
   }
 }
 
-// One round: the same seeds and maps every time, so two patches can be compared game by game.
 const SEED = +opt('seed', '3000'), AI_LEVEL = opt('ai', '') as AiLevel | '';
+// One unit massed and sent straight at the Command base, the way people play it, against the computer player. The plans above go for masts first
+// and never showed that six rifle squads took a whole base (found by a playtester, 2026-12-26).
+if (MODE === 'xsiege') {
+  const levels = opt('levels', 'normal,hard').split(',') as AiLevel[], army = +opt('army', '6');
+  const home = (k: string) => (UNITS[k].from === 'barracks' ? ['pad', 'barracks', 'pad', 'barracks', 'pad', 'pad'] : ['pad', 'garage', 'pad', 'garage', 'pad', 'pad']);
+  for (const k of opt('units', 'rifle,rocket,scout,guard,lance,runner').split(',')) {
+    const side = (Object.keys(SIDES) as Side[]).find(s => Object.values(SIDES[s].trains).flat().includes(k))!, out: string[] = [];
+    for (const lv of levels) {
+      let won = 0, mins = 0;
+      for (let g = 0; g < N; g++) {
+        const seat = g % 2, sides: Side[] = [B, B]; sides[seat] = side;
+        const plan: Strat = { name: k, prof: { maxTier: UNITS[k].tier, tier2: UNITS[k].tier > 1 ? 3 : 99 }, builds: home(k), mix: { [k]: 1 }, siege: army };
+        const w = match(x => { x.incomeMul[1 - seat] = AI_PROFILES[lv].income; return [0, 1].map(p => (p === seat ? new StratAI(p, plan, SEED + g * 53) : new AI(p, lv, SEED + g * 53 + 1))); }, SEED + g * 53, g, sides);
+        if (w.winner === seat) { won++; mins += w.tick / sec(60); }
+      }
+      out.push(`${lv} ${won}/${N}${won ? ` in ${(mins / won).toFixed(1)} min` : ''}`.padEnd(26));
+    }
+    console.log(k.padEnd(10) + out.join(''));
+  }
+}
+
+// One round: the same seeds and maps every time, so two patches can be compared game by game.
 interface Job { a: Side; b: Side; pa: string; pb: string; i: number }
 interface Done { job: Job; score: number; min: number; made: Record<string, number>[]; lost: Record<string, number>[]; tier: number[] }
 function play(j: Job): Done {
